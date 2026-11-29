@@ -16,16 +16,16 @@ export function useOnlineUser() {
   let requestVersion = 0
   const ellipsis = { tooltip: true }
   const columns: DataTableColumns<OnlineUserSession> = [
-    { title: '用户名', key: 'username', minWidth: 100, ellipsis },
-    { title: '客户端', key: 'clientType', minWidth: 100, ellipsis },
-    { title: '设备类型', key: 'deviceType', minWidth: 100, ellipsis },
-    { title: '所属部门', key: 'deptName', minWidth: 96, ellipsis },
-    { title: '主机 IP', key: 'ipAddress', minWidth: 134, ellipsis },
-    { title: '登录地点', key: 'loginLocation', minWidth: 110, ellipsis },
-    { title: '操作系统', key: 'os', minWidth: 112, ellipsis },
-    { title: '浏览器', key: 'browser', minWidth: 96, ellipsis },
-    { title: '登录时间', key: 'loginTime', minWidth: 168, ellipsis },
-    { title: '最后活动时间', key: 'lastActiveTime', minWidth: 168, ellipsis },
+    { title: '用户名', key: 'username', ellipsis },
+    { title: '客户端', key: 'clientType', ellipsis },
+    { title: '设备类型', key: 'deviceType', ellipsis },
+    { title: '所属部门', key: 'deptName', ellipsis },
+    { title: '主机 IP', key: 'ipAddress', ellipsis },
+    { title: '登录地点', key: 'loginLocation', ellipsis },
+    { title: '操作系统', key: 'os', ellipsis },
+    { title: '浏览器', key: 'browser', ellipsis },
+    { title: '登录时间', key: 'loginTime', ellipsis },
+    { title: '最后活动时间', key: 'lastActiveTime', ellipsis },
     {
       title: '操作',
       key: 'action',

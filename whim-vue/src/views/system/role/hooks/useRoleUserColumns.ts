@@ -7,26 +7,23 @@ import type { RoleUserItem } from './types'
 export function useRoleUserColumns(): DataTableColumns<RoleUserItem> {
   const dictionary = useDictStore()
   return [
-    { title: '用户名', key: 'username', minWidth: 120, ellipsis: { tooltip: true } },
-    { title: '姓名', key: 'name', minWidth: 100, ellipsis: { tooltip: true } },
+    { title: '用户名', key: 'username', ellipsis: { tooltip: true } },
+    { title: '姓名', key: 'name', ellipsis: { tooltip: true } },
     {
       title: '所属部门',
       key: 'deptName',
-      minWidth: 140,
       ellipsis: { tooltip: true },
       render: (row) => row.deptName || '未分配部门',
     },
     {
       title: '联系电话',
       key: 'phone',
-      minWidth: 140,
       ellipsis: { tooltip: true },
       render: (row) => row.phone || '—',
     },
     {
       title: '状态',
       key: 'status',
-      width: 84,
       align: 'center',
       render: (row) => {
         const status = dictionary.getDictData('sys_common_status', row.status)

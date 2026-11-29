@@ -70,7 +70,7 @@ export function useDictType() {
       columns.push({
         title: '操作',
         key: 'action',
-        fixed: 'right',
+        width: 120,
         render: (row) =>
           h(NSpace, { size: 6, wrap: false }, () => [
             canViewData.value

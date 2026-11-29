@@ -59,14 +59,14 @@ function createConfigTab(builtIn: boolean) {
   const canDelete = computed(() => !builtIn && user.hasPermission('system:config:delete'))
   const columns = computed<DataTableColumns<ConfigItem>>(() => {
     const items: DataTableColumns<ConfigItem> = [
-      { title: '配置名称', key: 'configName', minWidth: 135, ellipsis: { tooltip: true } },
-      { title: '配置键', key: 'configKey', minWidth: 190, ellipsis: { tooltip: true } },
+      { title: '配置名称', key: 'configName', ellipsis: { tooltip: true } },
+      { title: '配置键', key: 'configKey', ellipsis: { tooltip: true } },
       {
-        title: '值类型', key: 'valueType', minWidth: 88,
+        title: '值类型', key: 'valueType',
         render: (row) => h(ConfigValueTypeTag, { value: row.valueType }),
       },
       {
-        title: '配置值', key: 'configValue', minWidth: 130, ellipsis: { tooltip: true },
+        title: '配置值', key: 'configValue', ellipsis: { tooltip: true },
         render: (row) => {
           const value = getEffectiveConfigValue(row)
           if (row.valueType === 'IMAGE') {
@@ -79,7 +79,7 @@ function createConfigTab(builtIn: boolean) {
           return value || '—'
         },
       },
-      { title: '备注', key: 'remark', minWidth: 100, ellipsis: { tooltip: true } },
+      { title: '备注', key: 'remark', ellipsis: { tooltip: true } },
     ]
     if (canUpdate.value || canDelete.value) {
       items.push({

@@ -71,7 +71,7 @@ export function usePost() {
       columns.push({
         title: '操作',
         key: 'action',
-        fixed: 'right',
+        width: 86,
         render: (row) =>
           h(NSpace, { size: 6, wrap: false }, () => [
             can('system:post:detail') && can('system:post:update')

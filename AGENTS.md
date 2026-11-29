@@ -142,6 +142,8 @@ Apifox 操作使用 MCP；未经用户明确要求，不读取屏幕或操作 Ap
 
 - 前端业务请求统一连接真实后端，不得引入 Mock 模式、模拟业务数据、固定验证码或演示账号提示。
 
+- 管理后台的常规列表由可见业务列均分剩余宽度。操作列按单行按钮数量定宽并固定在最右侧，横向滚动时保持可见。详见[前端项目规范](whim-vue/AGENTS.md)。
+
 - 默认运行环境通过 Maven 资源过滤设置：`spring.profiles.active: @profiles_active@`。
 - 根 Maven 配置以 `dev` 为默认环境，`prod` 为可选环境。
 - 应用主配置位于 `whim-start/src/main/resources/application.yml`。

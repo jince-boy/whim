@@ -56,7 +56,7 @@ export function useNotice() {
       result.push({
         title: '操作',
         key: 'actions',
-        fixed: 'right',
+        width: 120,
         render: (row) =>
           h(NSpace, { size: 6, wrap: false }, () => [
             can('detail') &&

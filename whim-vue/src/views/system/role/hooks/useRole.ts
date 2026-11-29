@@ -93,9 +93,8 @@ export function useRole() {
         key: 'action',
         align: 'center',
         cellProps: () => ({ style: { verticalAlign: 'middle' } }),
-        // 列宽均分，四个操作按可用空间换行，不为操作列固定宽度。
         render: (row) =>
-          h(NSpace, { size: 6, justify: 'center', align: 'center' }, () => [
+          h(NSpace, { size: 6, wrap: false, justify: 'center', align: 'center' }, () => [
             canEdit
               ? h(TableAction, {
                   label: '编辑',

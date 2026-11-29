@@ -115,7 +115,7 @@ export function useMenu() {
       columns.push({
         title: '操作',
         key: 'action',
-        fixed: 'right',
+        width: 120,
         render: (row) => {
           const node = catalog.value.byId.get(String(row.id))!
           const deleteReason =

@@ -96,9 +96,9 @@ export function useOperLog() {
       result.push({
         title: '操作',
         key: 'action',
-        fixed: 'right',
+        width: 86,
         render: (row) =>
-          h(NSpace, { size: 6 }, () => [
+          h(NSpace, { size: 6, wrap: false }, () => [
             canDetail.value &&
               h(TableAction, {
                 label: '查看',

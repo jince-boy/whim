@@ -12,18 +12,16 @@ export function useRoleForm(props: RoleFormProps) {
   const formModel = ref<RoleFormModel>({ id: props.initialModel.id, roleIds: [] })
   const columns: DataTableColumns<UserRoleOption> = [
     { type: 'selection', width: 44, disabled: (row) => row.disabled },
-    { title: '角色名称', key: 'roleName', minWidth: 220, ellipsis: { tooltip: true } },
+    { title: '角色名称', key: 'roleName', ellipsis: { tooltip: true } },
     {
       title: '角色编码',
       key: 'roleCode',
-      minWidth: 240,
       ellipsis: { tooltip: true },
       render: (row) => h(NText, { depth: 3 }, () => row.roleCode),
     },
     {
       title: '状态',
       key: 'status',
-      width: 84,
       align: 'center',
       render: (row) => {
         const status = dictionary.getDictData('sys_common_status', row.status)

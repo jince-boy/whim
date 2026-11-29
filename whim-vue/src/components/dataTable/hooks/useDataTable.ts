@@ -1,6 +1,6 @@
 import { computed, onScopeDispose, ref, shallowRef, toValue, watch } from 'vue'
 import type { MaybeRefOrGetter } from 'vue'
-import type { DataTableProps, DataTableRowKey } from 'naive-ui'
+import type { DataTableColumns, DataTableProps, DataTableRowKey } from 'naive-ui'
 import { useSearchForm } from '../../searchForm/hooks/useSearchForm'
 import { useThemeStore } from '@/stores/modules/theme'
 import type {
@@ -56,10 +56,21 @@ export function useDataTable<Row extends object, Query extends object = Record<s
   let started = false
   let disposed = false
 
-  const columns = computed(() => toValue(options.value.columns))
+  const columns = computed(() => {
+    const regular: DataTableColumns<Row> = []
+    const actions: DataTableColumns<Row> = []
+    for (const column of toValue(options.value.columns)) {
+      if ('key' in column && (column.key === 'action' || column.key === 'actions')) {
+        actions.push({ ...column, width: column.width ?? 154, fixed: 'right' })
+      } else {
+        regular.push(column)
+      }
+    }
+    return { regular, actions }
+  })
   const columnOptions = computed(() =>
-    columns.value.flatMap((column) =>
-      'key' in column && column.key !== undefined && column.key !== 'action'
+    columns.value.regular.flatMap((column) =>
+      'key' in column && column.key !== undefined
         ? [
             {
               key: column.key,
@@ -74,12 +85,17 @@ export function useDataTable<Row extends object, Query extends object = Record<s
       .map((column) => column.key)
       .filter((key) => !hiddenColumns.value.includes(key)),
   )
-  const visibleColumns = computed(() =>
-    columns.value.filter(
-      (column) =>
-        !('key' in column) || column.key === 'action' || !hiddenColumns.value.includes(column.key),
-    ),
-  )
+  const visibleColumns = computed(() => {
+    const { regular, actions } = columns.value
+    const visible = regular.filter(
+      (column) => !('key' in column) || !hiddenColumns.value.includes(column.key),
+    )
+    if (actions.length && !visible.some((column) => 'key' in column)) {
+      // 全部业务列隐藏时，留白占据剩余空间，避免浏览器将操作列拉满整张表。
+      visible.push({ key: '__tableSpacer', title: '', render: () => null })
+    }
+    return [...visible, ...actions]
+  })
 
   /** 只记录主动隐藏的列，因此异步新增的列默认可见。 */
   function setVisibleColumns(keys: DataTableRowKey[]) {

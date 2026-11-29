@@ -44,19 +44,17 @@ export function useFile() {
     {
       title: '缩略图',
       key: 'thumbnail',
-      width: 80,
       align: 'center',
       render: (row) => h(FileThumbnail, { file: row, canPreview: can('download') }),
     },
-    { title: '文件名称', key: 'fileName', minWidth: 220, ellipsis: { tooltip: true } },
-    { title: '原文件名称', key: 'originalName', minWidth: 220, ellipsis: { tooltip: true } },
-    { title: '文件后缀', key: 'fileSuffix', width: 90, render: (row) => row.fileSuffix || '—' },
-    { title: '大小', key: 'fileSize', width: 100, render: (row) => formatSize(row.fileSize) },
-    { title: '文件类型', key: 'contentType', width: 170, ellipsis: { tooltip: true } },
+    { title: '文件名称', key: 'fileName', ellipsis: { tooltip: true } },
+    { title: '原文件名称', key: 'originalName', ellipsis: { tooltip: true } },
+    { title: '文件后缀', key: 'fileSuffix', render: (row) => row.fileSuffix || '—' },
+    { title: '大小', key: 'fileSize', render: (row) => formatSize(row.fileSize) },
+    { title: '文件类型', key: 'contentType', ellipsis: { tooltip: true } },
     {
       title: '上传途径',
       key: 'uploadSource',
-      width: 140,
       ellipsis: { tooltip: true },
       render: (row) => {
         if (!row.uploadSource) return '—'
@@ -64,11 +62,10 @@ export function useFile() {
         return h(NTag, { size: 'small', bordered: false, type: item.listClass }, () => item.label)
       },
     },
-    { title: '存储配置', key: 'storageName', width: 150, ellipsis: { tooltip: true } },
+    { title: '存储配置', key: 'storageName', ellipsis: { tooltip: true } },
     {
       title: '存储类型',
       key: 'platform',
-      width: 120,
       render: (row) => {
         const item = platformLabel(row.platform)
         return h(NTag, { size: 'small', bordered: false, type: item.listClass }, () => item.label)
@@ -77,15 +74,14 @@ export function useFile() {
     {
       title: '上传人',
       key: 'createByName',
-      width: 140,
       ellipsis: { tooltip: true },
       render: (row) => row.createByName || row.createBy || '—',
     },
-    { title: '上传时间', key: 'createTime', width: 180 },
+    { title: '上传时间', key: 'createTime' },
     {
       title: '操作',
       key: 'actions',
-      width: 150,
+      width: 86,
       fixed: 'right',
       render: (row) =>
         h(NSpace, { size: 6, align: 'center', wrap: false, wrapItem: false }, () => [
@@ -181,7 +177,6 @@ export function useFile() {
     {
       title: '配置名称',
       key: 'name',
-      minWidth: 160,
       render: (row) =>
         h(NSpace, { align: 'center', size: 8 }, () => [
           row.name,
@@ -193,27 +188,23 @@ export function useFile() {
     {
       title: '存储类型',
       key: 'platform',
-      width: 120,
       render: (row) => platformLabel(row.platform).label,
     },
     {
       title: '目录 / 对象前缀',
       key: 'basePath',
-      minWidth: 180,
       ellipsis: { tooltip: true },
       render: (row) => row.basePath || '—',
     },
     {
       title: '服务地址',
       key: 'endpoint',
-      minWidth: 190,
       ellipsis: { tooltip: true },
       render: (row) => row.endpoint || '—',
     },
     {
       title: '存储桶',
       key: 'bucket',
-      width: 140,
       ellipsis: { tooltip: true },
       render: (row) => row.bucket || '—',
     },
@@ -221,7 +212,7 @@ export function useFile() {
       title: '操作',
       key: 'actions',
       fixed: 'right',
-      width: 230,
+      width: 120,
       render: (row) =>
         h(NSpace, { size: 6, wrap: false }, () => [
           can('updateStorage')

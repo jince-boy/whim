@@ -141,10 +141,9 @@ export function useUser() {
       columns.push({
         title: '操作',
         key: 'action',
-        // 操作列与数据列均分宽度，空间不足时换行，编辑和删除优先排列。
         render: (row) => {
           const protectedAccount = row.superAdministrator && !currentUser.superAdministrator
-          return h(NSpace, { size: 6, align: 'center' }, () => [
+          return h(NSpace, { size: 6, wrap: false, align: 'center' }, () => [
             canEdit
               ? h(TableAction, {
                   label: '编辑',

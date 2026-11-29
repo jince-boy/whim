@@ -55,7 +55,7 @@ export function useLoginLog() {
       result.push({
         title: '操作',
         key: 'action',
-        fixed: 'right',
+        width: 60,
         render: (row) =>
           h(TableAction, {
             label: '删除',
