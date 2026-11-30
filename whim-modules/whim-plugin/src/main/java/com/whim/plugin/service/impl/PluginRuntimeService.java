@@ -1,0 +1,279 @@
+package com.whim.plugin.service.impl;
+
+import com.whim.core.auth.AuthenticationContext;
+import com.whim.core.exception.AccessDeniedException;
+import com.whim.core.exception.ServiceException;
+import com.whim.plugin.model.dto.PluginActivationDTO;
+import com.whim.plugin.model.dto.PluginOperationDTO;
+import com.whim.plugin.model.entity.InstalledPlugin;
+import com.whim.plugin.model.entity.PluginWorkspace;
+import com.whim.plugin.service.IInstalledPluginService;
+import com.whim.plugin.support.PluginAttachmentStore;
+import com.whim.plugin.support.PluginSqlRuntime;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * @author Jince
+ * @date 2026/11/30
+ * @description 管理插件生命周期、能力授权及受限操作的执行。
+ */
+@Service
+@RequiredArgsConstructor
+public class PluginRuntimeService {
+    private final IInstalledPluginService installations;
+    private final PluginWorkspaceService workspaces;
+    private final PluginPackagePartService packages;
+    private final PluginMenuService menus;
+    private final PluginSqlRuntime runtime;
+    private final PluginAttachmentStore attachments;
+    private final AuthenticationContext authentication;
+    private final JsonMapper mapper;
+
+    /**
+     * 在同一事务中启停版本、变更管理员同意的能力并登记角色操作。
+     *
+     * @param change 安装记录、目标状态和所选能力
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void configurePlugin(PluginActivationDTO change) {
+        InstalledPlugin plugin = installations.lambdaQuery().eq(InstalledPlugin::getId, change.getId())
+                .last("FOR UPDATE").one();
+        if (plugin == null) {
+            throw new IllegalArgumentException("安装记录不存在");
+        }
+        JsonNode manifest = mapper.readTree(plugin.getManifest());
+        if (!change.getEnabled()) {
+            if (!plugin.getEnabled()) {
+                return;
+            }
+            installations.lambdaUpdate().eq(InstalledPlugin::getId, plugin.getId())
+                    .set(InstalledPlugin::getEnabled, false).set(InstalledPlugin::getActivePluginId, null)
+                    .set(InstalledPlugin::getRuntimeGrants, "[]").set(InstalledPlugin::getGrantedCapabilityCount, 0)
+                    .update(new InstalledPlugin());
+            menus.updatePluginMenus(plugin.getPluginId(), manifest, false);
+            return;
+        }
+        if (!"sqlite-v1".equals(manifest.path("runtime").asString("")) || manifest.has("backendEntry")
+                || manifest.has("migrationDirectory") || !manifest.has("frontendEntry")) {
+            throw new IllegalArgumentException("此运行器支持声明式私有数据库插件，入口须为独立 HTML 页面");
+        }
+        Set<String> grants = change.getGrants();
+        JsonNode requested = manifest.get("capabilities");
+        if (!grants.contains("plugin.storage") || !Set.of("plugin.storage", "plugin.files", "plugin.public").containsAll(grants)
+                || grants.stream().anyMatch(code -> !requested.has(code))
+                || requested.properties().stream().anyMatch(item -> item.getValue().path("required").asBoolean(false)
+                        && !grants.contains(item.getKey()))) {
+            throw new IllegalArgumentException("请选择全部必需能力，只能授予插件已申请且运行器支持的能力");
+        }
+        String entry = manifest.get("frontendEntry").asString();
+        Map<String, String> resources = packages.getRuntimeResources(plugin.getId(), plugin.getSha256(),
+                Set.of(entry, "runtime/program.json"));
+        String programText = resources.get("runtime/program.json");
+        JsonNode program = mapper.readTree(programText);
+        JsonNode ops = program.path("operations");
+        JsonNode declared = manifest.get("operations");
+        if (!ops.isObject() || ops.size() != declared.size() || ops.size() > 64
+                || declared.properties().stream().anyMatch(item -> !ops.has(item.getKey())
+                    || item.getValue().get("title").asString().length() > 64
+                    || plugin.getPluginId().length() + item.getKey().length() > 120)
+                || declared.properties().stream().filter(item -> item.getValue().path("showInMenu").asBoolean(false)).count() != 1
+                || manifest.get("name").asString().length() > 64) {
+            throw new IllegalArgumentException("插件操作与清单不一致，或缺少唯一的菜单入口");
+        }
+        // 数据库唯一键保证每个插件同时只有一个启用版本，授权绑定到具体安装记录。
+        try {
+            installations.lambdaUpdate().eq(InstalledPlugin::getId, plugin.getId())
+                    .set(InstalledPlugin::getActivePluginId, plugin.getPluginId()).set(InstalledPlugin::getEnabled, true)
+                    .set(InstalledPlugin::getRuntimeGrants, mapper.writeValueAsString(grants))
+                    .set(InstalledPlugin::getGrantedCapabilityCount, grants.size())
+                    .set(InstalledPlugin::getRuntimeProgram, programText).set(InstalledPlugin::getRuntimePage, resources.get(entry))
+                    .update(new InstalledPlugin());
+        } catch (DuplicateKeyException exception) {
+            throw new IllegalArgumentException("请先停用该插件的其他版本", exception);
+        }
+        PluginWorkspace space = workspaces.lambdaQuery().eq(PluginWorkspace::getPluginId, plugin.getPluginId()).one();
+        Map<String, Object> request = new HashMap<>(Map.of("action", "enable", "program", program));
+        if (space != null) {
+            request.put("database", space.getDatabaseImage());
+        } else {
+            space = new PluginWorkspace();
+            space.setPluginId(plugin.getPluginId());
+        }
+        space.setDatabaseImage(Base64.getDecoder().decode(runtime.executeOperation(request).get("database").asString()));
+        if (!workspaces.saveOrUpdate(space)) {
+            throw new ServiceException("保存插件私有数据库失败");
+        }
+        menus.updatePluginMenus(plugin.getPluginId(), manifest, true);
+    }
+
+    /**
+     * 返回当前用户有权打开的页面以及允许操作与授权的能力。
+     *
+     * @param pluginId 插件标识
+     * @return 沙箱页面和权限信息
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> getPluginPage(String pluginId) {
+        InstalledPlugin plugin = installations.lambdaQuery().eq(InstalledPlugin::getActivePluginId, pluginId).one();
+        if (plugin == null) {
+            throw new IllegalArgumentException("插件尚未启用");
+        }
+        JsonNode ops = mapper.readTree(plugin.getManifest()).get("operations");
+        List<String> allowed = ops.properties().stream().filter(item -> hasOperation(plugin.getPluginId(), item.getKey()))
+                .map(Map.Entry::getKey).toList();
+        if (allowed.stream().noneMatch(code -> ops.get(code).path("showInMenu").asBoolean(false))) {
+            throw new AccessDeniedException("没有插件页面权限");
+        }
+        return Map.of("html", plugin.getRuntimePage(), "operations", allowed, "grants", mapper.readTree(plugin.getRuntimeGrants()));
+    }
+
+    /**
+     * 在插件启用状态和角色权限约束下执行后台操作。
+     *
+     * @param command 插件、操作和业务参数
+     * @param file 当前操作可选的上传附件
+     * @return 插件操作结果
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public JsonNode invokePlugin(PluginOperationDTO command, MultipartFile file) {
+        return execute(command, file, null);
+    }
+
+    /**
+     * 根据公开接口参数执行已获授权的只读操作。
+     *
+     * @param query 包含插件标识、操作码和各业务字段的查询参数
+     * @param kind 公开结果类型
+     * @return 插件公开的数据或下载描述
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public JsonNode getPublicResult(Map<String, String> query, String kind) {
+        if (query.size() > 32 || !query.containsKey("pluginId") || !query.containsKey("operation")) {
+            throw new IllegalArgumentException("缺少插件或操作标识");
+        }
+        PluginOperationDTO command = new PluginOperationDTO();
+        command.setPluginId(query.get("pluginId"));
+        command.setOperation(query.get("operation"));
+        ObjectNode input = mapper.createObjectNode();
+        query.forEach((name, value) -> {
+            if (!name.equals("pluginId") && !name.equals("operation")) {
+                input.put(name, value);
+            }
+        });
+        command.setInput(input);
+        return execute(command, null, kind);
+    }
+
+    /**
+     * 锁定当前版本后检查授权并执行参数化操作，写入结果随宿主事务提交。
+     *
+     * @param command 插件及输入
+     * @param file 私有附件
+     * @param publicKind 公开调用类型，后台调用时为空
+     * @return 插件返回的数据
+     */
+    private JsonNode execute(PluginOperationDTO command, MultipartFile file, String publicKind) {
+        // 共享读锁允许并发检查更新；后台写操作与停用、撤权串行。
+        InstalledPlugin plugin = installations.lambdaQuery().eq(InstalledPlugin::getActivePluginId, command.getPluginId())
+                .last(publicKind == null ? "FOR UPDATE" : "LOCK IN SHARE MODE").one();
+        if (plugin == null) {
+            throw new IllegalArgumentException("插件尚未启用");
+        }
+        JsonNode grants = mapper.readTree(plugin.getRuntimeGrants());
+        JsonNode program = mapper.readTree(plugin.getRuntimeProgram());
+        String name = command.getOperation();
+        JsonNode op = program.get("operations").path(name);
+        if (!op.isObject() || !hasGrant(grants, "plugin.storage")) {
+            throw new AccessDeniedException("插件操作不存在或缺少存储授权");
+        }
+        if (publicKind == null) {
+            if (!hasOperation(plugin.getPluginId(), name)) {
+                throw new AccessDeniedException("没有该插件操作权限");
+            }
+        } else if (!hasGrant(grants, "plugin.public") || !"read".equals(op.path("mode").asString(""))
+                || !publicKind.equals(op.path("public").asString(""))) {
+            throw new AccessDeniedException("插件未开放该操作");
+        }
+        JsonNode input = command.getInput() == null ? mapper.createObjectNode() : command.getInput();
+        if (!input.isObject() || input.toString().length() > 32768) {
+            throw new IllegalArgumentException("插件操作输入须为不超过 32 KiB 的 JSON 对象");
+        }
+        if (publicKind != null) {
+            for (String key : op.path("inputs").propertyNames()) {
+                if (input.has(key) && "integer".equals(op.path("inputs").get(key).path("type").asString(""))) {
+                    try {
+                        ((ObjectNode) input).put(key, Integer.parseInt(input.get(key).asString()));
+                    } catch (NumberFormatException exception) {
+                        throw new IllegalArgumentException("整数格式错误：" + key, exception);
+                    }
+                }
+            }
+        }
+        Map<String, Object> context = new HashMap<>();
+        context.put("_fileKey", null);
+        context.put("_fileName", null);
+        if (file != null) {
+            if (!op.path("acceptFile").asBoolean(false) || !hasGrant(grants, "plugin.files")) {
+                throw new AccessDeniedException("当前操作未获上传附件权限");
+            }
+            context.putAll(attachments.addAttachment(plugin.getPluginId(), file));
+        }
+        context.put("_filesAllowed", hasGrant(grants, "plugin.files") ? 1 : 0);
+        PluginWorkspace space = workspaces.lambdaQuery().eq(PluginWorkspace::getPluginId, plugin.getPluginId()).one();
+        if (space == null) {
+            throw new ServiceException("插件私有数据库不存在");
+        }
+        JsonNode response = runtime.executeOperation(Map.of("action", "call", "name", name, "args", input,
+                "context", context, "program", program, "database", space.getDatabaseImage()));
+        if (response.has("database")) {
+            space.setDatabaseImage(Base64.getDecoder().decode(response.get("database").asString()));
+            if (!workspaces.updateById(space)) {
+                throw new ServiceException("保存插件业务数据失败");
+            }
+            for (JsonNode released : response.path("released")) {
+                attachments.releaseAttachment(plugin.getPluginId(), released.asString());
+            }
+        }
+        JsonNode data = response.get("data");
+        if ("download".equals(publicKind) && data != null && data.path("fileKey").isString() && !hasGrant(grants, "plugin.files")) {
+            throw new AccessDeniedException("插件附件分发授权已关闭");
+        }
+        return data;
+    }
+
+    /**
+     * 按服务端登录快照核对精确的插件操作权限。
+     *
+     * @param pluginId 插件标识
+     * @param operation 插件操作码
+     * @return 当前账号是否有权执行
+     */
+    private boolean hasOperation(String pluginId, String operation) {
+        return authentication.isSuperAdministrator()
+                || authentication.getCurrentUserInfo().getPermissionCodeSet().contains("plugin:" + pluginId + ":" + operation);
+    }
+
+    /**
+     * 判断当前安装版本是否获准指定宿主能力。
+     *
+     * @param grants 当前版本已同意的能力
+     * @param code 能力码
+     * @return 是否已授权
+     */
+    private boolean hasGrant(JsonNode grants, String code) {
+        return grants.valueStream().anyMatch(value -> code.equals(value.asString()));
+    }
+}

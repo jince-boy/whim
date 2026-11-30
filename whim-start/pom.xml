@@ -51,6 +51,11 @@
             <groupId>com.whim</groupId>
             <artifactId>whim-system</artifactId>
         </dependency>
+        <!-- 插件管理业务模块 -->
+        <dependency>
+            <groupId>com.whim</groupId>
+            <artifactId>whim-plugin</artifactId>
+        </dependency>
         <!-- Flyway 数据库版本迁移 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

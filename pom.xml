@@ -58,6 +58,11 @@
     <dependencyManagement>
         <dependencies>
             <dependency>
+                <groupId>com.networknt</groupId>
+                <artifactId>json-schema-validator</artifactId>
+                <version>3.0.9</version>
+            </dependency>
+            <dependency>
                 <groupId>com.github.oshi</groupId>
                 <artifactId>oshi-core-ffm</artifactId>
                 <version>${oshi.version}</version>
@@ -273,6 +278,18 @@
             <dependency>
                 <groupId>com.whim</groupId>
                 <artifactId>whim-system</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <!-- 插件开发者 SDK 使用独立的发布版本 -->
+            <dependency>
+                <groupId>com.whim</groupId>
+                <artifactId>whim-plugin-sdk</artifactId>
+                <version>0.1.0</version>
+            </dependency>
+            <!-- 插件管理业务模块 -->
+            <dependency>
+                <groupId>com.whim</groupId>
+                <artifactId>whim-plugin</artifactId>
                 <version>${revision}</version>
             </dependency>
         </dependencies>

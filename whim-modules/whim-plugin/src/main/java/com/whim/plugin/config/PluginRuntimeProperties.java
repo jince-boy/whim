@@ -1,0 +1,18 @@
+package com.whim.plugin.config;
+
+import lombok.Data;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+import java.nio.file.Path;
+
+/**
+ * @author Jince
+ * @date 2026/11/30
+ * @description 插件运行器的 Python 命令和私有附件目录。
+ */
+@Data
+@ConfigurationProperties("whim.plugin")
+public class PluginRuntimeProperties {
+    private String python = System.getProperty("os.name").startsWith("Windows") ? "py" : "python3";
+    private Path directory = Path.of("data", "pluginFiles");
+}

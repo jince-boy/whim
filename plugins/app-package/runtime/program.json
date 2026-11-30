@@ -1,0 +1,306 @@
+{
+  "format": 1,
+  "fileReferences": "SELECT DISTINCT fileKey FROM releases WHERE deleted=0 AND fileKey IS NOT NULL",
+  "schema": [
+    "CREATE TABLE IF NOT EXISTS releases (id INTEGER PRIMARY KEY, platform TEXT NOT NULL, versionName TEXT NOT NULL, versionCode INTEGER NOT NULL, minimumVersionCode INTEGER NOT NULL, releaseNotes TEXT NOT NULL, fileKey TEXT, fileName TEXT, downloadUrl TEXT, status INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 0, publishTime TEXT, deleted INTEGER NOT NULL DEFAULT 0, UNIQUE(platform,versionCode,deleted))",
+    "CREATE INDEX IF NOT EXISTS release_lookup ON releases(platform,status,deleted,versionCode)"
+  ],
+  "operations": {
+    "page": {
+      "mode": "read",
+      "inputs": {
+        "platform": {
+          "type": "text",
+          "length": 12,
+          "required": true,
+          "enum": [
+            "HARMONY",
+            "IOS",
+            "ANDROID",
+            "WINDOWS"
+          ]
+        },
+        "pageNum": {
+          "type": "integer",
+          "min": 1,
+          "required": false,
+          "default": 1
+        },
+        "pageSize": {
+          "type": "integer",
+          "min": 1,
+          "required": false,
+          "default": 10,
+          "max": 100
+        }
+      },
+      "query": "SELECT id,platform,versionName,versionCode,minimumVersionCode,releaseNotes,fileName,downloadUrl,status,revision,publishTime, (status=1 AND versionCode=(SELECT max(versionCode) FROM releases WHERE platform=:platform AND status=1 AND deleted=0)) AS currentRelease FROM releases WHERE platform=:platform AND deleted=0 ORDER BY versionCode DESC LIMIT :pageSize OFFSET (:pageNum-1)*:pageSize",
+      "total": "SELECT count(*) FROM releases WHERE platform=:platform AND deleted=0",
+      "booleans": [
+        "currentRelease"
+      ]
+    },
+    "add": {
+      "mode": "write",
+      "acceptFile": true,
+      "inputs": {
+        "platform": {
+          "type": "text",
+          "length": 12,
+          "required": true,
+          "enum": [
+            "HARMONY",
+            "IOS",
+            "ANDROID",
+            "WINDOWS"
+          ]
+        },
+        "versionName": {
+          "type": "text",
+          "length": 40,
+          "required": true
+        },
+        "versionCode": {
+          "type": "integer",
+          "min": 1,
+          "required": true
+        },
+        "minimumVersionCode": {
+          "type": "integer",
+          "min": 1,
+          "required": true
+        },
+        "releaseNotes": {
+          "type": "text",
+          "length": 2000,
+          "required": true
+        },
+        "delivery": {
+          "type": "text",
+          "length": 4,
+          "required": true,
+          "enum": [
+            "LINK",
+            "FILE",
+            "KEEP"
+          ]
+        },
+        "downloadUrl": {
+          "type": "url",
+          "length": 2048
+        }
+      },
+      "checks": [
+        {
+          "sql": "SELECT :minimumVersionCode <= :versionCode",
+          "error": "最低支持版本码不能大于目标版本码"
+        },
+        {
+          "sql": "SELECT (:delivery='LINK' AND :downloadUrl IS NOT NULL AND :_fileKey IS NULL) OR (:delivery='FILE' AND :downloadUrl IS NULL AND :_fileKey IS NOT NULL) OR (:delivery='KEEP' AND :downloadUrl IS NULL AND :_fileKey IS NULL)",
+          "error": "请选择安装包或填写一个外部下载地址"
+        },
+        {
+          "sql": "SELECT :delivery<>'FILE' OR (:platform='HARMONY' AND ((length(:_fileName)>4 AND substr(lower(:_fileName),-4)='.app') OR (length(:_fileName)>4 AND substr(lower(:_fileName),-4)='.hap'))) OR (:platform='IOS' AND ((length(:_fileName)>4 AND substr(lower(:_fileName),-4)='.ipa'))) OR (:platform='ANDROID' AND ((length(:_fileName)>4 AND substr(lower(:_fileName),-4)='.apk'))) OR (:platform='WINDOWS' AND ((length(:_fileName)>4 AND substr(lower(:_fileName),-4)='.exe') OR (length(:_fileName)>4 AND substr(lower(:_fileName),-4)='.msi') OR (length(:_fileName)>5 AND substr(lower(:_fileName),-5)='.msix') OR (length(:_fileName)>11 AND substr(lower(:_fileName),-11)='.msixbundle') OR (length(:_fileName)>5 AND substr(lower(:_fileName),-5)='.appx') OR (length(:_fileName)>11 AND substr(lower(:_fileName),-11)='.appxbundle') OR (length(:_fileName)>4 AND substr(lower(:_fileName),-4)='.zip')))",
+          "error": "安装包扩展名与平台不匹配"
+        },
+        {
+          "sql": "SELECT :delivery<>'KEEP'",
+          "error": "新增版本必须选择分发方式"
+        },
+        {
+          "sql": "SELECT NOT EXISTS (SELECT 1 FROM releases WHERE platform=:platform AND versionCode>=:versionCode AND (deleted=0 OR publishTime IS NOT NULL))",
+          "error": "新版本码必须大于该平台现存版本和历史发布版本"
+        }
+      ],
+      "statements": [
+        "INSERT INTO releases(platform,versionName,versionCode,minimumVersionCode,releaseNotes,fileKey,fileName,downloadUrl) VALUES(:platform,:versionName,:versionCode,:minimumVersionCode,:releaseNotes,:_fileKey,:_fileName,:downloadUrl)"
+      ]
+    },
+    "update": {
+      "mode": "write",
+      "acceptFile": true,
+      "inputs": {
+        "platform": {
+          "type": "text",
+          "length": 12,
+          "required": true,
+          "enum": [
+            "HARMONY",
+            "IOS",
+            "ANDROID",
+            "WINDOWS"
+          ]
+        },
+        "versionName": {
+          "type": "text",
+          "length": 40,
+          "required": true
+        },
+        "versionCode": {
+          "type": "integer",
+          "min": 1,
+          "required": true
+        },
+        "minimumVersionCode": {
+          "type": "integer",
+          "min": 1,
+          "required": true
+        },
+        "releaseNotes": {
+          "type": "text",
+          "length": 2000,
+          "required": true
+        },
+        "delivery": {
+          "type": "text",
+          "length": 4,
+          "required": true,
+          "enum": [
+            "LINK",
+            "FILE",
+            "KEEP"
+          ]
+        },
+        "downloadUrl": {
+          "type": "url",
+          "length": 2048
+        },
+        "id": {
+          "type": "integer",
+          "min": 1,
+          "required": true
+        },
+        "revision": {
+          "type": "integer",
+          "min": 0,
+          "required": true
+        }
+      },
+      "checks": [
+        {
+          "sql": "SELECT :minimumVersionCode <= :versionCode",
+          "error": "最低支持版本码不能大于目标版本码"
+        },
+        {
+          "sql": "SELECT (:delivery='LINK' AND :downloadUrl IS NOT NULL AND :_fileKey IS NULL) OR (:delivery='FILE' AND :downloadUrl IS NULL AND :_fileKey IS NOT NULL) OR (:delivery='KEEP' AND :downloadUrl IS NULL AND :_fileKey IS NULL)",
+          "error": "请选择安装包或填写一个外部下载地址"
+        },
+        {
+          "sql": "SELECT :delivery<>'FILE' OR (:platform='HARMONY' AND ((length(:_fileName)>4 AND substr(lower(:_fileName),-4)='.app') OR (length(:_fileName)>4 AND substr(lower(:_fileName),-4)='.hap'))) OR (:platform='IOS' AND ((length(:_fileName)>4 AND substr(lower(:_fileName),-4)='.ipa'))) OR (:platform='ANDROID' AND ((length(:_fileName)>4 AND substr(lower(:_fileName),-4)='.apk'))) OR (:platform='WINDOWS' AND ((length(:_fileName)>4 AND substr(lower(:_fileName),-4)='.exe') OR (length(:_fileName)>4 AND substr(lower(:_fileName),-4)='.msi') OR (length(:_fileName)>5 AND substr(lower(:_fileName),-5)='.msix') OR (length(:_fileName)>11 AND substr(lower(:_fileName),-11)='.msixbundle') OR (length(:_fileName)>5 AND substr(lower(:_fileName),-5)='.appx') OR (length(:_fileName)>11 AND substr(lower(:_fileName),-11)='.appxbundle') OR (length(:_fileName)>4 AND substr(lower(:_fileName),-4)='.zip')))",
+          "error": "安装包扩展名与平台不匹配"
+        },
+        {
+          "sql": "SELECT EXISTS (SELECT 1 FROM releases WHERE id=:id AND status=0 AND deleted=0 AND revision=:revision AND versionCode=:versionCode AND platform=:platform AND (:delivery<>'KEEP' OR fileKey IS NOT NULL))",
+          "error": "草稿状态或修订号已变更，平台和版本码不可修改"
+        }
+      ],
+      "statements": [
+        "UPDATE releases SET versionName=:versionName,minimumVersionCode=:minimumVersionCode,releaseNotes=:releaseNotes,downloadUrl=:downloadUrl,fileKey=CASE WHEN :delivery='KEEP' THEN fileKey ELSE :_fileKey END,fileName=CASE WHEN :delivery='KEEP' THEN fileName ELSE :_fileName END,revision=revision+1 WHERE id=:id"
+      ]
+    },
+    "delete": {
+      "mode": "write",
+      "inputs": {
+        "id": {
+          "type": "integer",
+          "min": 1,
+          "required": true
+        }
+      },
+      "checks": [
+        {
+          "sql": "SELECT EXISTS (SELECT 1 FROM releases WHERE id=:id AND deleted=0 AND status IN (0,2))",
+          "error": "只能删除草稿或已下架版本"
+        }
+      ],
+      "statements": [
+        "UPDATE releases SET deleted=id WHERE id=:id"
+      ]
+    },
+    "publish": {
+      "mode": "write",
+      "inputs": {
+        "id": {
+          "type": "integer",
+          "min": 1,
+          "required": true
+        }
+      },
+      "checks": [
+        {
+          "sql": "SELECT EXISTS (SELECT 1 FROM releases WHERE id=:id AND deleted=0 AND status IN (0,2) AND (fileKey IS NULL OR :_filesAllowed=1))",
+          "error": "只能上架草稿或已下架版本，附件分发需要授权"
+        }
+      ],
+      "statements": [
+        "UPDATE releases SET status=1,publishTime=coalesce(publishTime,datetime('now')) WHERE id=:id"
+      ]
+    },
+    "withdraw": {
+      "mode": "write",
+      "inputs": {
+        "id": {
+          "type": "integer",
+          "min": 1,
+          "required": true
+        }
+      },
+      "checks": [
+        {
+          "sql": "SELECT EXISTS (SELECT 1 FROM releases WHERE id=:id AND deleted=0 AND status=1)",
+          "error": "只能下架已发布版本"
+        }
+      ],
+      "statements": [
+        "UPDATE releases SET status=2 WHERE id=:id"
+      ]
+    },
+    "checkUpdate": {
+      "mode": "read",
+      "public": "json",
+      "one": true,
+      "inputs": {
+        "platform": {
+          "type": "text",
+          "length": 12,
+          "required": true,
+          "enum": [
+            "HARMONY",
+            "IOS",
+            "ANDROID",
+            "WINDOWS"
+          ]
+        },
+        "versionCode": {
+          "type": "integer",
+          "min": 0,
+          "required": true
+        }
+      },
+      "booleans": [
+        "updateAvailable",
+        "forceUpdate"
+      ],
+      "query": "SELECT coalesce(:versionCode<r.versionCode,0) AS updateAvailable,coalesce(:versionCode<r.minimumVersionCode,0) AS forceUpdate,r.versionName,r.versionCode,r.minimumVersionCode,r.releaseNotes,CASE WHEN :versionCode<r.versionCode THEN coalesce(r.downloadUrl,'download?pluginId=appPackage&operation=download&platform='||:platform) END AS downloadUrl FROM (SELECT 1) AS seed LEFT JOIN (SELECT * FROM releases WHERE platform=:platform AND status=1 AND deleted=0 AND (fileKey IS NULL OR :_filesAllowed=1) ORDER BY versionCode DESC LIMIT 1) AS r ON 1=1"
+    },
+    "download": {
+      "mode": "read",
+      "public": "download",
+      "one": true,
+      "inputs": {
+        "platform": {
+          "type": "text",
+          "length": 12,
+          "required": true,
+          "enum": [
+            "HARMONY",
+            "IOS",
+            "ANDROID",
+            "WINDOWS"
+          ]
+        }
+      },
+      "query": "SELECT fileKey,fileName,downloadUrl FROM releases WHERE platform=:platform AND status=1 AND deleted=0 AND (fileKey IS NULL OR :_filesAllowed=1) ORDER BY versionCode DESC LIMIT 1"
+    }
+  }
+}

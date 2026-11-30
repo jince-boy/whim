@@ -1,0 +1,127 @@
+package com.whim.plugin.service.impl;
+
+import com.whim.system.model.dto.permission.SysMenuUpdateDTO;
+import com.whim.system.model.entity.SysPermission;
+import com.whim.system.service.ISysPermissionService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
+
+import java.util.Map;
+import java.util.List;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * @author Jince
+ * @date 2026/11/30
+ * @description 为插件页面及操作登记宿主角色可以显式授予的权限码。
+ */
+@Service
+@RequiredArgsConstructor
+public class PluginMenuService {
+    private final ISysPermissionService permissions;
+
+    /**
+     * 建立或恢复插件页面和按钮，停用时关闭页面并保留角色关联。
+     *
+     * @param pluginId 插件标识
+     * @param manifest 此次安装的清单
+     * @param enabled 插件是否启用
+     */
+    public void updatePluginMenus(String pluginId, JsonNode manifest, boolean enabled) {
+        String prefix = "plugin:" + pluginId + ":";
+        JsonNode operations = manifest.get("operations");
+        String entry = operations.properties().stream()
+                .filter(item -> item.getValue().path("showInMenu").asBoolean(false))
+                .map(Map.Entry::getKey).findFirst().orElseThrow(() -> new IllegalArgumentException("插件需要一个页面操作"));
+        String path = "/plugins/" + pluginId;
+        SysPermission page = permissions.lambdaQuery().eq(SysPermission::getPath, path).one();
+        SysMenuUpdateDTO menu = new SysMenuUpdateDTO();
+        menu.setParentId(100L);
+        menu.setMenuType(2);
+        menu.setMenuName(manifest.get("name").asString());
+        menu.setRouteName("Plugin_" + pluginId);
+        menu.setPath(path);
+        menu.setComponent("plugin/workspace/index");
+        menu.setIcon("package");
+        menu.setPerms(prefix + entry);
+        menu.setStatus(enabled ? 0 : 1);
+        Long parentId;
+        if (page == null) {
+            if (!enabled) {
+                return;
+            }
+            parentId = permissions.addMenu(menu);
+        } else {
+            if (!menu.getPerms().equals(page.getPerms()) || !menu.getComponent().equals(page.getComponent())) {
+                throw new IllegalArgumentException("插件页面路由已被占用或入口操作已改变");
+            }
+            parentId = page.getId();
+            if (!enabled) {
+                // 系统菜单按子节点到父节点的顺序停用，保留按钮主键和角色关联供重新启用。
+                List<SysPermission> children = permissions.lambdaQuery().eq(SysPermission::getParentId, parentId)
+                        .eq(SysPermission::getStatus, 0).list();
+                for (SysPermission child : children) {
+                    if (child.getPerms() == null || !child.getPerms().startsWith(prefix) || child.getMenuType() != 3) {
+                        throw new IllegalArgumentException("插件页面下存在其他菜单，请先调整其归属");
+                    }
+                    updateButton(child, child.getMenuName(), 1);
+                }
+            }
+            if (!menu.getStatus().equals(page.getStatus()) || !menu.getMenuName().equals(page.getMenuName())) {
+                menu.setId(parentId);
+                permissions.updateMenu(menu);
+            }
+        }
+        if (enabled) {
+            Map<String, SysPermission> buttons = permissions.lambdaQuery().eq(SysPermission::getParentId, parentId)
+                    .eq(SysPermission::getMenuType, 3).list().stream().filter(item -> item.getPerms() != null)
+                    .collect(Collectors.toMap(SysPermission::getPerms, Function.identity()));
+            for (Map.Entry<String, JsonNode> item : operations.properties()) {
+                String code = prefix + item.getKey();
+                if (item.getKey().equals(entry)) {
+                    continue;
+                }
+                String title = item.getValue().get("title").asString();
+                SysPermission previous = buttons.remove(code);
+                if (previous != null) {
+                    if (previous.getStatus() != 0 || !title.equals(previous.getMenuName())) {
+                        updateButton(previous, title, 0);
+                    }
+                    continue;
+                }
+                SysMenuUpdateDTO button = new SysMenuUpdateDTO();
+                button.setParentId(parentId);
+                button.setMenuType(3);
+                button.setPerms(code);
+                button.setMenuName(title);
+                permissions.addMenu(button);
+            }
+            for (SysPermission retired : buttons.values()) {
+                if (retired.getPerms().startsWith(prefix) && retired.getStatus() == 0) {
+                    updateButton(retired, retired.getMenuName(), 1);
+                }
+            }
+        }
+    }
+
+    /**
+     * 使用系统菜单服务变更按钮状态，保留角色关联并触发已授权会话刷新。
+     *
+     * @param existing 已登记的按钮权限
+     * @param title 当前操作名称
+     * @param status 目标状态
+     */
+    private void updateButton(SysPermission existing, String title, int status) {
+        SysMenuUpdateDTO button = new SysMenuUpdateDTO();
+        button.setId(existing.getId());
+        button.setParentId(existing.getParentId());
+        button.setMenuType(3);
+        button.setMenuName(title);
+        button.setPerms(existing.getPerms());
+        button.setSort(existing.getSort());
+        button.setStatus(status);
+        permissions.updateMenu(button);
+    }
+}

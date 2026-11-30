@@ -1,0 +1,52 @@
+{
+  "manifestVersion": 1,
+  "pluginId": "appPackage",
+  "name": "软件包管理",
+  "version": "1.0.0",
+  "supportedApiVersions": [
+    1
+  ],
+  "runtime": "sqlite-v1",
+  "frontendEntry": "ui/index.html",
+  "operations": {
+    "page": {
+      "title": "软件包管理",
+      "showInMenu": true
+    },
+    "add": {
+      "title": "新增版本草稿"
+    },
+    "update": {
+      "title": "修改草稿"
+    },
+    "delete": {
+      "title": "删除版本"
+    },
+    "publish": {
+      "title": "上架版本"
+    },
+    "withdraw": {
+      "title": "下架版本"
+    },
+    "checkUpdate": {
+      "title": "检查客户端更新"
+    },
+    "download": {
+      "title": "下载当前发行版"
+    }
+  },
+  "capabilities": {
+    "plugin.storage": {
+      "required": true,
+      "reason": "保存本插件四个平台的版本、草稿、发布状态和更新说明。"
+    },
+    "plugin.files": {
+      "required": false,
+      "reason": "上传和分发本插件的安装文件。拒绝后仍可使用商店或外部下载链接。"
+    },
+    "plugin.public": {
+      "required": false,
+      "reason": "允许未登录的客户端检查更新和下载当前已上架版本。"
+    }
+  }
+}

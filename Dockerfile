@@ -23,7 +23,7 @@ WORKDIR /app
 
 # 验证码依赖字体；curl 用于健康检查，util-linux 提供启动时降权使用的 setpriv。
 RUN timeout 180 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update \
-    && timeout 180 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends curl fontconfig fonts-dejavu-core util-linux \
+    && timeout 180 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends curl fontconfig fonts-dejavu-core util-linux python3 \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 whim \
     && useradd --uid 10001 --gid whim --no-create-home --shell /usr/sbin/nologin whim \

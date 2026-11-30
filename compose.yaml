@@ -17,6 +17,7 @@ services:
       - |
         install -d -m 0750 -o 10001 -g 10001 /app/data/files /app/logs
         install -d -m 0700 -o 10001 -g 10001 /app/data/keys
+        install -d -m 0700 -o 10001 -g 10001 /app/data/pluginFiles
         exec setpriv --reuid=10001 --regid=10001 --init-groups -- java -jar /app/app.jar
     environment:
       TZ: Asia/Shanghai
@@ -78,6 +79,11 @@ services:
       # 宿主机使用 9192；同网络的前端仍通过 whim-api:8089 访问后端。
       - "9192:8089"
     volumes:
+      - type: bind
+        source: /opt/whim/backend/pluginFiles
+        target: /app/data/pluginFiles
+        bind:
+          create_host_path: true
       - type: bind
         source: /opt/whim/backend/keys
         target: /app/data/keys

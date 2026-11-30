@@ -1,0 +1,102 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Whim 插件清单 v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["manifestVersion", "pluginId", "name", "version", "supportedApiVersions", "operations", "capabilities"],
+  "properties": {
+    "manifestVersion": { "const": 1 },
+    "pluginId": { "$ref": "#/definitions/code" },
+    "name": { "$ref": "#/definitions/label" },
+    "version": {
+      "description": "插件发布版本，使用语义化版本号。",
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "supportedApiVersions": {
+      "description": "插件明确支持的平台 API 主版本。启用时选择双方共同支持的最高版本。",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "integer", "minimum": 1 }
+    },
+    "backendEntry": {
+      "description": "实现 WhimPlugin 的公开 Java 入口类全名。",
+      "type": "string",
+      "pattern": "^(?:[A-Za-z_][A-Za-z0-9_]*\\.)+[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "runtime": {
+      "description": "使用包内 runtime/program.json 定义的插件私有数据库和参数化操作。",
+      "const": "sqlite-v1"
+    },
+    "frontendEntry": {
+      "description": "插件包 ui 目录中的 HTML 入口，宿主向页面传递当前操作码。",
+      "type": "string",
+      "pattern": "^ui/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\\.html$"
+    },
+    "migrationDirectory": {
+      "description": "提供迁移时声明包内约定目录，由宿主在启用流程中处理。",
+      "const": "db/migration"
+    },
+    "operations": {
+      "description": "键是本插件内的操作码。由宿主纳入角色授权，显示为菜单时使用该操作的名称。",
+      "type": "object",
+      "propertyNames": { "$ref": "#/definitions/code" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title"],
+        "properties": {
+          "title": { "$ref": "#/definitions/label" },
+          "showInMenu": { "type": "boolean", "default": false }
+        }
+      }
+    },
+    "capabilities": {
+      "description": "键是平台能力码。每项声明都是待审批的申请，批准状态由宿主保存。",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "employee.summary.read": { "$ref": "#/definitions/capabilityRequest" },
+        "plugin.storage": { "$ref": "#/definitions/capabilityRequest" },
+        "plugin.files": { "$ref": "#/definitions/capabilityRequest" },
+        "plugin.public": { "$ref": "#/definitions/capabilityRequest" }
+      }
+    }
+  },
+  "anyOf": [
+    { "required": ["backendEntry"] },
+    { "required": ["frontendEntry"] }
+  ],
+  "if": { "required": ["frontendEntry"] },
+  "then": { "properties": { "operations": { "minProperties": 1 } } },
+  "else": {
+    "properties": {
+      "operations": {
+        "additionalProperties": { "properties": { "showInMenu": { "const": false } } }
+      }
+    }
+  },
+  "definitions": {
+    "code": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z][A-Za-z0-9]*$"
+    },
+    "label": {
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "\\S"
+    },
+    "capabilityRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["required", "reason"],
+      "properties": {
+        "required": { "type": "boolean" },
+        "reason": { "type": "string", "maxLength": 500, "pattern": "\\S" }
+      }
+    }
+  }
+}
