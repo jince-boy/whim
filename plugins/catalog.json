@@ -1,0 +1,10 @@
+[
+  {
+    "pluginId": "appPackage",
+    "name": "软件包管理",
+    "version": "1.1.0",
+    "description": "管理鸿蒙、iOS、安卓和 Windows 客户端的版本、安装包和更新说明。",
+    "file": "app-package-1.1.0.zip",
+    "sha256": "4244b03c99edc10b5babc5e5ddedd9456c903ec88c59456e4b134422b897a3e2"
+  }
+]

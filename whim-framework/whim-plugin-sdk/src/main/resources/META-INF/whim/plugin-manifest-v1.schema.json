@@ -31,9 +31,9 @@
       "const": "sqlite-v1"
     },
     "frontendEntry": {
-      "description": "插件包 ui 目录中的 HTML 入口，宿主向页面传递当前操作码。",
+      "description": "插件包 ui 目录中的原生页面描述（JSON），旧版 HTML 入口用于识别历史安装。",
       "type": "string",
-      "pattern": "^ui/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\\.html$"
+      "pattern": "^ui/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\\.(?:json|html)$"
     },
     "migrationDirectory": {
       "description": "提供迁移时声明包内约定目录，由宿主在启用流程中处理。",

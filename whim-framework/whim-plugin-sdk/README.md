@@ -23,7 +23,7 @@
   "version": "1.0.0",
   "supportedApiVersions": [1],
   "backendEntry": "com.example.asset.AssetPlugin",
-  "frontendEntry": "ui/index.html",
+  "frontendEntry": "ui/page.json",
   "operations": {
     "getHolderSummary": { "title": "查看领用人", "showInMenu": true }
   },
@@ -47,7 +47,11 @@
 
 ### 当前宿主可执行的声明式插件
 
-清单声明 `"runtime": "sqlite-v1"` 和一个独立 HTML 入口，并在 `runtime/program.json` 定义私有表及以清单操作码命名的参数化查询、写入和校验。一个菜单操作使用 `showInMenu`。宿主通过沙箱页面的 MessagePort 转发操作并重新校验当前账号的角色权限和插件授权。宿主只执行自己随应用发布的 Python 运行器。每次调用只提供该插件的 SQLite 数据库快照；文件、宿主 MySQL 连接和其他插件的数据均不进入 SQL 运行环境。
+清单声明 `"runtime": "sqlite-v1"` 和原生页面入口，例如 `"frontendEntry": "ui/page.json"`。页面按 [whim.table.v1 规范](src/main/resources/META-INF/whim/plugin-page-v1.schema.json) 描述列表、筛选、字段、确认操作和详情。宿主使用自己的 Vue 组件渲染，按钮只绑定本插件清单中的操作码。列表操作应对应唯一的 `showInMenu` 入口。启用时宿主校验页面格式及操作引用，每次调用时服务端检查角色和能力授权。
+
+`runtime/program.json` 定义私有表及参数化查询、写入和校验。每次调用只提供该插件的 SQLite 数据库快照。原生页面使用宿主预定义控件，ZIP 中无需打包 Vue、JavaScript 或全局样式。
+
+已安装的历史 HTML 页面需要升级到带 JSON 入口的版本。升级时沿用插件 ID、菜单操作码和数据结构，停用旧版本后再启用新版本。
 
 `plugin.storage` 是该运行方式必需的授权。`plugin.files` 允许操作携带私有附件，`plugin.public` 允许匿名调用清单对应的公开只读操作。管理员可以在运行中撤回可选项。具体的参数约束、版本事务和页面通信可见 [软件包插件源码](../../plugins/app-package/)。
 

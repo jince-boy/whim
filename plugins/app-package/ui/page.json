@@ -1,0 +1,251 @@
+{
+  "format": "whim.table.v1",
+  "title": "软件包管理",
+  "rowKey": "id",
+  "list": "page",
+  "filter": {
+    "key": "platform",
+    "label": "客户端平台",
+    "options": [
+      {
+        "value": "HARMONY",
+        "label": "鸿蒙"
+      },
+      {
+        "value": "IOS",
+        "label": "iOS"
+      },
+      {
+        "value": "ANDROID",
+        "label": "安卓"
+      },
+      {
+        "value": "WINDOWS",
+        "label": "Windows"
+      }
+    ]
+  },
+  "columns": [
+    {
+      "key": "versionName",
+      "label": "版本名称",
+      "badge": {
+        "field": "currentRelease",
+        "label": "当前发行版"
+      }
+    },
+    {
+      "key": "versionCode",
+      "label": "版本码"
+    },
+    {
+      "key": "minimumVersionCode",
+      "label": "最低支持版本码"
+    },
+    {
+      "key": "status",
+      "label": "状态",
+      "options": [
+        {
+          "value": 0,
+          "label": "草稿",
+          "tone": "warning"
+        },
+        {
+          "value": 1,
+          "label": "已发布",
+          "tone": "success"
+        },
+        {
+          "value": 2,
+          "label": "已下架",
+          "tone": "default"
+        }
+      ]
+    },
+    {
+      "key": "fileName",
+      "label": "安装文件",
+      "fallback": "外部链接"
+    }
+  ],
+  "details": [
+    {
+      "key": "versionName",
+      "label": "版本名称"
+    },
+    {
+      "key": "releaseNotes",
+      "label": "更新说明"
+    },
+    {
+      "key": "fileName",
+      "label": "安装文件"
+    },
+    {
+      "key": "downloadUrl",
+      "label": "下载地址"
+    },
+    {
+      "key": "publishTime",
+      "label": "首次发布（UTC）"
+    }
+  ],
+  "create": {
+    "operation": "add",
+    "label": "新增版本"
+  },
+  "fields": [
+    {
+      "key": "versionName",
+      "label": "版本名称",
+      "kind": "text",
+      "required": true,
+      "maxLength": 40
+    },
+    {
+      "key": "versionCode",
+      "label": "版本码",
+      "kind": "integer",
+      "required": true,
+      "min": 1,
+      "lockedOnEdit": true
+    },
+    {
+      "key": "minimumVersionCode",
+      "label": "最低支持版本码",
+      "kind": "integer",
+      "required": true,
+      "min": 1,
+      "initial": 1
+    },
+    {
+      "key": "releaseNotes",
+      "label": "更新说明",
+      "kind": "textarea",
+      "required": true,
+      "maxLength": 2000
+    },
+    {
+      "key": "delivery",
+      "label": "分发方式",
+      "kind": "select",
+      "required": true,
+      "initial": "LINK",
+      "options": [
+        {
+          "value": "LINK",
+          "label": "商店或外部下载链接"
+        },
+        {
+          "value": "FILE",
+          "label": "上传安装文件",
+          "grant": "plugin.files"
+        },
+        {
+          "value": "KEEP",
+          "label": "保留当前安装文件",
+          "requiresRow": "fileName"
+        }
+      ]
+    },
+    {
+      "key": "downloadUrl",
+      "label": "下载链接",
+      "kind": "url",
+      "required": true,
+      "maxLength": 2048,
+      "when": {
+        "field": "delivery",
+        "equals": "LINK"
+      }
+    },
+    {
+      "key": "file",
+      "label": "安装文件",
+      "kind": "file",
+      "required": true,
+      "when": {
+        "field": "delivery",
+        "equals": "FILE"
+      },
+      "acceptByFilter": {
+        "HARMONY": ".app,.hap",
+        "IOS": ".ipa",
+        "ANDROID": ".apk",
+        "WINDOWS": ".exe,.msi,.msix,.msixbundle,.appx,.appxbundle,.zip"
+      }
+    }
+  ],
+  "editKeys": [
+    "id",
+    "revision"
+  ],
+  "actions": [
+    {
+      "operation": "update",
+      "label": "编辑",
+      "kind": "edit",
+      "icon": "pencil",
+      "when": {
+        "field": "status",
+        "values": [
+          0
+        ]
+      }
+    },
+    {
+      "operation": "delete",
+      "label": "删除",
+      "kind": "delete",
+      "icon": "trash",
+      "when": {
+        "field": "status",
+        "values": [
+          0,
+          2
+        ]
+      }
+    },
+    {
+      "operation": "publish",
+      "label": "上架",
+      "kind": "command",
+      "icon": "upload",
+      "when": {
+        "field": "status",
+        "values": [
+          0,
+          2
+        ]
+      }
+    },
+    {
+      "operation": "withdraw",
+      "label": "下架",
+      "kind": "command",
+      "icon": "download",
+      "when": {
+        "field": "status",
+        "values": [
+          1
+        ]
+      }
+    }
+  ],
+  "publicLinks": [
+    {
+      "label": "检查更新",
+      "operation": "checkUpdate",
+      "endpoint": "query",
+      "params": {
+        "versionCode": 1
+      }
+    },
+    {
+      "label": "下载安装包",
+      "operation": "download",
+      "endpoint": "download"
+    }
+  ]
+}

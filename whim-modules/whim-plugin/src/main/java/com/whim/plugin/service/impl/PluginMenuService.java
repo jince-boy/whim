@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.List;
 import java.util.function.Function;
@@ -103,6 +104,46 @@ public class PluginMenuService {
                     updateButton(retired, retired.getMenuName(), 1);
                 }
             }
+        }
+    }
+
+    /**
+     * 移除最后一个版本的页面、操作按钮及对应角色授权。
+     *
+     * @param pluginId 插件标识
+     */
+    public void deletePluginMenus(String pluginId) {
+        String prefix = "plugin:" + pluginId + ":";
+        String path = "/plugins/" + pluginId;
+        SysPermission page = permissions.lambdaQuery().eq(SysPermission::getPath, path).one();
+        // 权限表的排序规则忽略大小写，只处理标识完全一致的插件权限。
+        List<SysPermission> owned = permissions.lambdaQuery().likeRight(SysPermission::getPerms, prefix).list()
+                .stream().filter(node -> node.getPerms().startsWith(prefix)).toList();
+        boolean hasPluginPage = page != null && path.equals(page.getPath())
+                && ("Plugin_" + pluginId).equals(page.getRouteName())
+                && "plugin/workspace/index".equals(page.getComponent());
+        if (owned.isEmpty() && !hasPluginPage) {
+            return;
+        }
+        // 管理员可能移动了按钮或更改了页面用途，不能遗留角色授权或删除其他业务的菜单。
+        if (!hasPluginPage || page.getPerms() == null
+                || !page.getPerms().startsWith(prefix) || owned.stream().anyMatch(node ->
+                        !page.getId().equals(node.getId()) && !page.getId().equals(node.getParentId()))) {
+            throw new IllegalArgumentException("插件权限节点已调整，请先恢复插件页面和按钮的归属");
+        }
+        List<SysPermission> buttons = permissions.lambdaQuery().eq(SysPermission::getParentId, page.getId()).list();
+        if (page.getBuiltIn() != 0 || page.getMenuType() != 2 || buttons.stream().anyMatch(button ->
+                button.getBuiltIn() != 0 || button.getMenuType() != 3
+                        || button.getPerms() == null || !button.getPerms().startsWith(prefix))) {
+            throw new IllegalArgumentException("插件页面包含非插件菜单，请先调整菜单归属");
+        }
+        List<Long> ids = new ArrayList<>(buttons.stream().map(SysPermission::getId).toList());
+        ids.add(page.getId());
+        // 权限码在历史行中也全局唯一，先释放本插件的权限码，重装后才能重新登记并单独授权。
+        permissions.lambdaUpdate().in(SysPermission::getId, ids).set(SysPermission::getPerms, null).update();
+        for (Long id : ids) {
+            // 子按钮先于页面删除，系统菜单服务按节点主键移除角色关联并在提交后失效会话。
+            permissions.deleteMenu(id);
         }
     }
 

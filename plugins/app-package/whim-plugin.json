@@ -2,12 +2,12 @@
   "manifestVersion": 1,
   "pluginId": "appPackage",
   "name": "软件包管理",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "supportedApiVersions": [
     1
   ],
   "runtime": "sqlite-v1",
-  "frontendEntry": "ui/index.html",
+  "frontendEntry": "ui/page.json",
   "operations": {
     "page": {
       "title": "软件包管理",

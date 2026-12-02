@@ -30,6 +30,25 @@ import org.apache.commons.codec.digest.DigestUtils;
 public class PluginPackagePartService extends ServiceImpl<PluginPackagePartMapper, PluginPackagePart> {
 
     /**
+     * 清空指定版本的 ZIP 内容并删除分块记录。
+     *
+     * @param installationId 安装记录主键
+     */
+    public void deletePackageParts(Long installationId) {
+        List<Long> ids = lambdaQuery().select(PluginPackagePart::getId)
+                .eq(PluginPackagePart::getInstallationId, installationId).list().stream()
+                .map(PluginPackagePart::getId).toList();
+        if (!ids.isEmpty()) {
+            // 逻辑删除仍保留行，先清空二进制内容，再使用批量删除填充审计字段。
+            lambdaUpdate().eq(PluginPackagePart::getInstallationId, installationId)
+                    .set(PluginPackagePart::getContent, new byte[0]).update(new PluginPackagePart());
+            if (!removeByIds(ids)) {
+                throw new ServiceException("删除插件安装包分块失败");
+            }
+        }
+    }
+
+    /**
      * 重组并核对已安装 ZIP，仅取运行器声明的文本资源。
      *
      * @param id 安装记录主键

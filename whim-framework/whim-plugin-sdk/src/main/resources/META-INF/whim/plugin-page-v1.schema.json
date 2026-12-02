@@ -1,0 +1,401 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "whim.table.v1"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "rowKey": {
+      "type": "string",
+      "pattern": "^(?!(?:constructor|prototype|toString|valueOf|hasOwnProperty|isPrototypeOf|propertyIsEnumerable|toLocaleString)$)[a-z][A-Za-z0-9]{0,63}$"
+    },
+    "list": {
+      "type": "string",
+      "pattern": "^(?!(?:constructor|prototype|toString|valueOf|hasOwnProperty|isPrototypeOf|propertyIsEnumerable|toLocaleString)$)[a-z][A-Za-z0-9]{0,63}$"
+    },
+    "filter": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^(?!(?:constructor|prototype|toString|valueOf|hasOwnProperty|isPrototypeOf|propertyIsEnumerable|toLocaleString)$)[a-z][A-Za-z0-9]{0,63}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/option"
+          },
+          "minItems": 1,
+          "maxItems": 32
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "options"
+      ]
+    },
+    "columns": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/column"
+      },
+      "minItems": 1,
+      "maxItems": 16
+    },
+    "details": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/column"
+      },
+      "minItems": 1,
+      "maxItems": 32
+    },
+    "create": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "operation": {
+          "type": "string",
+          "pattern": "^(?!(?:constructor|prototype|toString|valueOf|hasOwnProperty|isPrototypeOf|propertyIsEnumerable|toLocaleString)$)[a-z][A-Za-z0-9]{0,63}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      },
+      "required": [
+        "operation",
+        "label"
+      ]
+    },
+    "fields": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/field"
+      },
+      "minItems": 1,
+      "maxItems": 32
+    },
+    "editKeys": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^(?!(?:constructor|prototype|toString|valueOf|hasOwnProperty|isPrototypeOf|propertyIsEnumerable|toLocaleString)$)[a-z][A-Za-z0-9]{0,63}$"
+      },
+      "minItems": 0,
+      "maxItems": 32
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/action"
+      },
+      "minItems": 0,
+      "maxItems": 8
+    },
+    "publicLinks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "operation": {
+            "type": "string",
+            "pattern": "^(?!(?:constructor|prototype|toString|valueOf|hasOwnProperty|isPrototypeOf|propertyIsEnumerable|toLocaleString)$)[a-z][A-Za-z0-9]{0,63}$"
+          },
+          "endpoint": {
+            "enum": [
+              "query",
+              "download"
+            ]
+          },
+          "params": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^(?!(?:constructor|prototype|toString|valueOf|hasOwnProperty|isPrototypeOf|propertyIsEnumerable|toLocaleString)$)[a-z][A-Za-z0-9]{0,63}$"
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "integer",
+                "boolean"
+              ]
+            }
+          }
+        },
+        "required": [
+          "label",
+          "operation",
+          "endpoint"
+        ]
+      },
+      "minItems": 0,
+      "maxItems": 8
+    }
+  },
+  "required": [
+    "format",
+    "title",
+    "rowKey",
+    "list",
+    "columns",
+    "actions"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "key": {
+      "type": "string",
+      "pattern": "^(?!(?:constructor|prototype|toString|valueOf|hasOwnProperty|isPrototypeOf|propertyIsEnumerable|toLocaleString)$)[a-z][A-Za-z0-9]{0,63}$"
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "option": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "label": {
+          "$ref": "#/definitions/label"
+        },
+        "grant": {
+          "$ref": "#/definitions/label"
+        },
+        "requiresRow": {
+          "$ref": "#/definitions/key"
+        },
+        "tone": {
+          "enum": [
+            "info",
+            "success",
+            "warning",
+            "error",
+            "default"
+          ]
+        }
+      },
+      "required": [
+        "label",
+        "value"
+      ]
+    },
+    "field": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "$ref": "#/definitions/key"
+        },
+        "label": {
+          "$ref": "#/definitions/label"
+        },
+        "kind": {
+          "enum": [
+            "text",
+            "integer",
+            "textarea",
+            "select",
+            "file",
+            "url"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "initial": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "lockedOnEdit": {
+          "type": "boolean"
+        },
+        "min": {
+          "type": "integer"
+        },
+        "maxLength": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32768
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/option"
+          },
+          "minItems": 1,
+          "maxItems": 32
+        },
+        "when": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "field": {
+              "$ref": "#/definitions/key"
+            },
+            "equals": {
+              "type": [
+                "string",
+                "integer",
+                "boolean"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "equals"
+          ]
+        },
+        "acceptByFilter": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 180
+          }
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "kind"
+      ]
+    },
+    "column": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "$ref": "#/definitions/key"
+        },
+        "label": {
+          "$ref": "#/definitions/label"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/option"
+          },
+          "minItems": 1,
+          "maxItems": 32
+        },
+        "fallback": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "badge": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "field": {
+              "type": "string",
+              "pattern": "^(?!(?:constructor|prototype|toString|valueOf|hasOwnProperty|isPrototypeOf|propertyIsEnumerable|toLocaleString)$)[a-z][A-Za-z0-9]{0,63}$"
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          "required": [
+            "field",
+            "label"
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "label"
+      ]
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "operation": {
+          "type": "string",
+          "pattern": "^(?!(?:constructor|prototype|toString|valueOf|hasOwnProperty|isPrototypeOf|propertyIsEnumerable|toLocaleString)$)[a-z][A-Za-z0-9]{0,63}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "kind": {
+          "enum": [
+            "edit",
+            "command",
+            "delete"
+          ]
+        },
+        "icon": {
+          "type": "string",
+          "pattern": "^(?!(?:constructor|prototype|toString|valueOf|hasOwnProperty|isPrototypeOf|propertyIsEnumerable|toLocaleString)$)[a-z][A-Za-z0-9]{0,63}$"
+        },
+        "when": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "field": {
+              "type": "string",
+              "pattern": "^(?!(?:constructor|prototype|toString|valueOf|hasOwnProperty|isPrototypeOf|propertyIsEnumerable|toLocaleString)$)[a-z][A-Za-z0-9]{0,63}$"
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "integer",
+                  "boolean"
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 32
+            }
+          },
+          "required": [
+            "field",
+            "values"
+          ]
+        }
+      },
+      "required": [
+        "operation",
+        "label",
+        "kind"
+      ]
+    }
+  }
+}

@@ -1,5 +1,6 @@
 package com.whim.plugin.service.impl;
 
+import com.baomidou.lock.annotation.Lock4j;
 import com.whim.core.auth.AuthenticationContext;
 import com.whim.core.exception.AccessDeniedException;
 import com.whim.core.exception.ServiceException;
@@ -9,6 +10,7 @@ import com.whim.plugin.model.entity.InstalledPlugin;
 import com.whim.plugin.model.entity.PluginWorkspace;
 import com.whim.plugin.service.IInstalledPluginService;
 import com.whim.plugin.support.PluginAttachmentStore;
+import com.whim.plugin.support.NativePluginPage;
 import com.whim.plugin.support.PluginSqlRuntime;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
@@ -47,6 +49,7 @@ public class PluginRuntimeService {
      *
      * @param change 安装记录、目标状态和所选能力
      */
+    @Lock4j(name = "system:organization")
     @Transactional(rollbackFor = Exception.class)
     public void configurePlugin(PluginActivationDTO change) {
         InstalledPlugin plugin = installations.lambdaQuery().eq(InstalledPlugin::getId, change.getId())
@@ -68,7 +71,7 @@ public class PluginRuntimeService {
         }
         if (!"sqlite-v1".equals(manifest.path("runtime").asString("")) || manifest.has("backendEntry")
                 || manifest.has("migrationDirectory") || !manifest.has("frontendEntry")) {
-            throw new IllegalArgumentException("此运行器支持声明式私有数据库插件，入口须为独立 HTML 页面");
+            throw new IllegalArgumentException("此运行器需要声明式私有数据库插件及前端入口");
         }
         Set<String> grants = change.getGrants();
         JsonNode requested = manifest.get("capabilities");
@@ -82,6 +85,9 @@ public class PluginRuntimeService {
         Map<String, String> resources = packages.getRuntimeResources(plugin.getId(), plugin.getSha256(),
                 Set.of(entry, "runtime/program.json"));
         String programText = resources.get("runtime/program.json");
+        if (entry.endsWith(".json")) {
+            NativePluginPage.validatePage(resources.get(entry), manifest);
+        }
         JsonNode program = mapper.readTree(programText);
         JsonNode ops = program.path("operations");
         JsonNode declared = manifest.get("operations");
@@ -120,10 +126,45 @@ public class PluginRuntimeService {
     }
 
     /**
+     * 卸载一个安装版本并收回其能力，保留各版本共用的插件私有库和附件。
+     *
+     * @param id 安装记录主键
+     */
+    @Lock4j(name = "system:organization")
+    @Transactional(rollbackFor = Exception.class)
+    public void uninstallPlugin(Long id) {
+        // 与运行调用争用同一安装行，确保已开始的操作先完成，卸载提交后不能再发起调用。
+        InstalledPlugin plugin = installations.lambdaQuery().select(InstalledPlugin::getId, InstalledPlugin::getPluginId,
+                        InstalledPlugin::getEnabled, InstalledPlugin::getManifest)
+                .eq(InstalledPlugin::getId, id).last("FOR UPDATE").one();
+        if (plugin == null) {
+            throw new IllegalArgumentException("插件安装记录不存在");
+        }
+        // 与启停及角色管理共用组织锁，防止清理最后一个版本时并发登记菜单或授予角色权限。
+        boolean hasOtherVersion = installations.lambdaQuery().eq(InstalledPlugin::getPluginId, plugin.getPluginId())
+                .ne(InstalledPlugin::getId, id).exists();
+        if (!hasOtherVersion) {
+            menus.deletePluginMenus(plugin.getPluginId());
+        } else if (plugin.getEnabled()) {
+            menus.updatePluginMenus(plugin.getPluginId(), mapper.readTree(plugin.getManifest()), false);
+        }
+        packages.deletePackageParts(id);
+        // 逻辑删除保留安装审计，须显式释放活动版本唯一键并清除运行内容和授权。
+        installations.lambdaUpdate().eq(InstalledPlugin::getId, id)
+                .set(InstalledPlugin::getActivePluginId, null).set(InstalledPlugin::getEnabled, false)
+                .set(InstalledPlugin::getRuntimePage, null).set(InstalledPlugin::getRuntimeProgram, null)
+                .set(InstalledPlugin::getRuntimeGrants, null).set(InstalledPlugin::getGrantedCapabilityCount, 0)
+                .update(new InstalledPlugin());
+        if (!installations.removeById(id)) {
+            throw new ServiceException("删除插件安装记录失败");
+        }
+    }
+
+    /**
      * 返回当前用户有权打开的页面以及允许操作与授权的能力。
      *
      * @param pluginId 插件标识
-     * @return 沙箱页面和权限信息
+     * @return 原生页面描述或历史 HTML 入口，以及当前账号可用的操作和插件能力
      */
     @Transactional(readOnly = true)
     public Map<String, Object> getPluginPage(String pluginId) {
@@ -131,13 +172,18 @@ public class PluginRuntimeService {
         if (plugin == null) {
             throw new IllegalArgumentException("插件尚未启用");
         }
-        JsonNode ops = mapper.readTree(plugin.getManifest()).get("operations");
+        JsonNode manifest = mapper.readTree(plugin.getManifest());
+        JsonNode ops = manifest.get("operations");
         List<String> allowed = ops.properties().stream().filter(item -> hasOperation(plugin.getPluginId(), item.getKey()))
                 .map(Map.Entry::getKey).toList();
         if (allowed.stream().noneMatch(code -> ops.get(code).path("showInMenu").asBoolean(false))) {
             throw new AccessDeniedException("没有插件页面权限");
         }
-        return Map.of("html", plugin.getRuntimePage(), "operations", allowed, "grants", mapper.readTree(plugin.getRuntimeGrants()));
+        JsonNode grants = mapper.readTree(plugin.getRuntimeGrants());
+        if (manifest.get("frontendEntry").asString().endsWith(".json")) {
+            return Map.of("page", mapper.readTree(plugin.getRuntimePage()), "operations", allowed, "grants", grants);
+        }
+        return Map.of("html", plugin.getRuntimePage(), "operations", allowed, "grants", grants);
     }
 
     /**

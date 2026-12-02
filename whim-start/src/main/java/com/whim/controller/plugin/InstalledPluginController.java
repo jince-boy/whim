@@ -6,7 +6,9 @@ import com.whim.mybatisplus.model.dto.PageQueryDTO;
 import com.whim.mybatisplus.model.vo.PageDataVO;
 import com.whim.plugin.model.vo.InstalledPluginDetailVO;
 import com.whim.plugin.model.vo.InstalledPluginVO;
+import com.whim.plugin.model.vo.PluginMarketVO;
 import com.whim.plugin.service.IInstalledPluginService;
+import com.whim.plugin.service.impl.PluginMarketService;
 import com.whim.satoken.annotation.SystemCheckPermission;
 import com.whim.web.model.Result;
 import jakarta.validation.Valid;
@@ -29,6 +31,18 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/system/plugin")
 public class InstalledPluginController {
     private final IInstalledPluginService pluginService;
+    private final PluginMarketService marketService;
+
+    /**
+     * 查询插件市场清单及各版本在当前部署的安装状态。
+     *
+     * @return 配置的仓库地址和可浏览的插件版本
+     */
+    @GetMapping("/market")
+    @SystemCheckPermission("system:plugin:page")
+    public Result<PluginMarketVO> getPluginMarket() {
+        return Result.success("插件市场查询成功", marketService.getPluginMarket());
+    }
 
     /**
      * 分页查询本机所属部署的已安装插件版本。

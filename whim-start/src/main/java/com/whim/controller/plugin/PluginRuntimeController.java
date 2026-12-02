@@ -44,6 +44,20 @@ public class PluginRuntimeController {
     }
 
     /**
+     * 卸载指定的插件安装版本。
+     *
+     * @param id 安装记录主键
+     * @return 卸载结果
+     */
+    @DeleteMapping("/uninstall")
+    @SystemCheckPermission("system:plugin:uninstall")
+    @Log(title = "卸载插件版本", type = LogType.DELETE)
+    public Result<Void> uninstallPlugin(@RequestParam Long id) {
+        runtime.uninstallPlugin(id);
+        return Result.success("插件版本已卸载");
+    }
+
+    /**
      * 加载角色获准打开的插件页面。
      *
      * @param pluginId 插件标识
