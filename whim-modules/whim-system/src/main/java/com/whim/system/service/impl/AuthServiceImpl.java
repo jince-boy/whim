@@ -60,17 +60,21 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.codec.digest.DigestUtils;
 import org.redisson.api.RateType;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.OptionalLong;
 import java.util.Set;
@@ -116,6 +120,9 @@ public class AuthServiceImpl implements IAuthService {
     private final AuthenticationSession authenticationSession;
     private final LoginLogPublisher loginLogPublisher;
     private final TotpVerificationService totpVerification;
+    private final LoginProtectionService loginProtectionService;
+    private final SecurityBanService securityBanService;
+    private final PlatformTransactionManager transactionManager;
 
     /**
      * 查询当前账号资料，并刷新部门、岗位、角色及完整授权快照。
@@ -255,9 +262,7 @@ public class AuthServiceImpl implements IAuthService {
      */
     @Override
     public LoginCaptchaVO createCaptcha(String clientAddress) {
-        if (RedisUtils.rateLimiter("auth:captchaIssue:" + clientAddress, RateType.OVERALL, 60, 60, 120) < 0) {
-            throw new TooManyRequestsException("验证码获取过于频繁，请稍后重试");
-        }
+        loginProtectionService.checkRequest("CAPTCHA", clientAddress, null);
         LoginCaptchaVO result = new LoginCaptchaVO();
         result.setEnabled(configService.isLoginCaptchaEnabled());
         // 关闭时只告知页面当前状态，避免签发无用的挑战和 Redis 记录。
@@ -280,14 +285,13 @@ public class AuthServiceImpl implements IAuthService {
      * @return 登录结果
      */
     @Override
-    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public LoginResultVO login(AuthLoginDTO loginDTO) {
         String clientAddress = IPUtils.getClientIpAddress();
-        if (RedisUtils.rateLimiter("auth:loginIp:" + clientAddress, RateType.OVERALL, 60, 60, 120) < 0
-                || RedisUtils.rateLimiter("auth:loginUser:" + loginDTO.getUsername(), RateType.OVERALL, 10, 60, 120) < 0) {
+        loginProtectionService.checkRequest("LOGIN", clientAddress, loginDTO.getUsername());
+        String loginName = loginDTO.getUsername().toLowerCase(Locale.ROOT);
+        if (RedisUtils.rateLimiter("auth:loginUser:" + loginName, RateType.OVERALL, 10, 60, 120) < 0) {
             throw new TooManyRequestsException("登录请求过于频繁，请稍后重试");
         }
-        // 通过限流的认证尝试只发布一次结果，异常详情及登录凭据不进入事件。
         LogStatus status = LogStatus.FAILURE;
         String remark = "认证服务异常";
         Long credentialFailureUserId = null;
@@ -298,38 +302,70 @@ public class AuthServiceImpl implements IAuthService {
                 throw new IllegalArgumentException(remark);
             }
             SysUser user = sysUserService.getByUsername(loginDTO.getUsername());
+            // 使用数据库确认的账号归集不同写法的登录，避免同一账号被拆成多个限流主体。
+            String username = user == null ? loginDTO.getUsername() : user.getUsername();
+            try {
+                loginProtectionService.checkAccountRestrictions(clientAddress, username);
+            } catch (TooManyRequestsException exception) {
+                remark = null;
+                throw exception;
+            }
             if (user == null || !BCryptUtils.matches(loginDTO.getPassword(), user.getPassword())) {
-                // 仅已存在账号的凭据错误参与安全提醒，客户端仍收到相同的认证结果。
                 credentialFailureUserId = user == null ? null : user.getId();
                 remark = "用户名不存在或密码错误";
+                loginProtectionService.addCredentialFailure(clientAddress, username);
                 throw new UserPasswordNotMatchException(remark);
             }
             if (SysUserStatus.DISABLED.matches(user.getStatus())) {
                 remark = "用户已被禁用";
                 throw new UserDisableException(remark);
             }
-            // 密码验证期间可能发生改密、启停或首次绑定，签发前在同一账号行锁下读取最新状态。
-            SysUser current = lockActiveUser(user.getId());
-            if (!current.getPassword().equals(user.getPassword())) {
-                throw new IllegalArgumentException("密码已变更，请重新登录");
-            }
-            Long bindingId = getTwoFactorBindingId(current.getId());
-            if (bindingId != null) {
-                LoginResultVO pending = new LoginResultVO();
-                pending.setChallengeId(issueLoginChallenge(current, bindingId, clientAddress));
-                // 密码通过只进入待验证状态，成功日志与正式令牌一起在第二步产生。
+            // 只在最终签发阶段持有账号行锁，验证码、密码计算和拒绝事件均不占用登录事务连接。
+            LoginResultVO result = getLoginTransaction().execute(transaction -> issuePasswordLogin(user, clientAddress));
+            if (result.getChallengeId() != null) {
                 remark = null;
-                return pending;
+            } else {
+                status = LogStatus.SUCCESS;
+                remark = "登录成功";
             }
-            LoginResultVO token = completeLogin(current, clientAddress);
-            status = LogStatus.SUCCESS;
-            remark = "登录成功";
-            return token;
+            return result;
         } finally {
             if (remark != null) {
                 publishLoginResult(loginDTO.getUsername(), clientAddress, status, remark, credentialFailureUserId);
             }
         }
+    }
+
+    /**
+     * 创建使用已提交读隔离级别的会话签发事务。
+     *
+     * @return 登录事务模板
+     */
+    private TransactionTemplate getLoginTransaction() {
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        return transaction;
+    }
+
+    /**
+     * 核对锁定后的最新账号资料，再签发令牌或登录挑战。
+     *
+     * @param user 已通过密码核验的账号
+     * @param clientAddress 本次登录的客户端地址
+     * @return 登录结果
+     */
+    private LoginResultVO issuePasswordLogin(SysUser user, String clientAddress) {
+        SysUser current = lockActiveUser(user.getId());
+        if (!current.getPassword().equals(user.getPassword())) {
+            throw new IllegalArgumentException("密码已变更，请重新登录");
+        }
+        Long bindingId = getTwoFactorBindingId(current.getId());
+        if (bindingId != null) {
+            LoginResultVO pending = new LoginResultVO();
+            pending.setChallengeId(issueLoginChallenge(current, bindingId, clientAddress));
+            return pending;
+        }
+        return completeLogin(current, clientAddress);
     }
 
     /**
@@ -339,9 +375,10 @@ public class AuthServiceImpl implements IAuthService {
      * @return 正式登录结果或恢复完成状态
      */
     @Override
-    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public LoginResultVO verifyLogin(TwoFactorLoginDTO parameter) {
         String address = IPUtils.getClientIpAddress();
+        // 密码校验后新增的封禁同样约束已签发的短时挑战凭证。
+        securityBanService.checkSecurityBan("LOGIN", address);
         String challengeKey = TWO_FACTOR_LOGIN_PREFIX + parameter.getChallengeId() + ":" + address;
         Map<String, String> challenge = RedisUtils.getCacheObject(challengeKey);
         if (challenge == null) {
@@ -349,8 +386,30 @@ public class AuthServiceImpl implements IAuthService {
         }
         Long userId = Long.valueOf(challenge.get("userId"));
         limitTwoFactorAttempts(userId);
+        try {
+            return getLoginTransaction().execute(status -> authenticateChallenge(parameter, address, challengeKey, challenge, userId));
+        } catch (LoginCodeMismatchException exception) {
+            // 只有动态码实际错误才影响策略，过期挑战、并发消费或账号变更均不计入。
+            loginProtectionService.addCredentialFailure(address, exception.username);
+            throw exception;
+        }
+    }
+
+    /**
+     * 在账号行锁下核对并消费两步验证挑战。
+     *
+     * @param parameter 二次验证请求
+     * @param address 已核实的客户端地址
+     * @param challengeKey 待消费的挑战键
+     * @param challenge 已签发的凭证快照
+     * @param userId 挑战所属用户
+     * @return 正式会话或找回结果
+     */
+    private LoginResultVO authenticateChallenge(TwoFactorLoginDTO parameter, String address, String challengeKey,
+                                                Map<String, String> challenge, Long userId) {
         SysUser user = lockActiveUser(userId);
         LogStatus status = LogStatus.FAILURE;
+        loginProtectionService.checkAccountRestrictions(address, user.getUsername());
         String remark = "两步验证失败";
         Long credentialFailureUserId = null;
         try {
@@ -364,7 +423,7 @@ public class AuthServiceImpl implements IAuthService {
                 step = verifySecondFactor(binding, parameter.getCode());
             } catch (IllegalArgumentException exception) {
                 credentialFailureUserId = userId;
-                throw exception;
+                throw new LoginCodeMismatchException(user.getUsername(), exception);
             }
             // 在账号行锁下原子消费凭证，失败的动态码可以重试，过期或已消费的凭证不能换取会话。
             if (RedisUtils.takeCacheObject(challengeKey) == null) {
@@ -653,6 +712,26 @@ public class AuthServiceImpl implements IAuthService {
     }
 
     /**
+     * @author Jince
+     * @date 2026/12/02
+     * @description 携带已核实账号的动态码错误，供登录事务结束后记录失败。
+     */
+    private static final class LoginCodeMismatchException extends IllegalArgumentException {
+        private final String username;
+
+        /**
+         * 保留原动态码错误的客户端提示。
+         *
+         * @param username 挑战所属账号
+         * @param cause 动态码校验异常
+         */
+        private LoginCodeMismatchException(String username, IllegalArgumentException cause) {
+            super(cause.getMessage(), cause);
+            this.username = username;
+        }
+    }
+
+    /**
      * 全部认证步骤通过后签发正式会话，并在登录事务中保存本人提醒。
      *
      * @param user 已通过全部认证的账号
@@ -677,7 +756,7 @@ public class AuthServiceImpl implements IAuthService {
      * @param credentialFailureUserId 凭据校验失败的已知账号，其他结果为空
      */
     private void publishLoginResult(String username, String address, LogStatus status, String remark, Long credentialFailureUserId) {
-        if (status == LogStatus.FAILURE) {
+        if (status == LogStatus.FAILURE || !TransactionSynchronizationManager.isSynchronizationActive()) {
             loginLogPublisher.publishLoginLog(username, address, status, remark, credentialFailureUserId);
             return;
         }

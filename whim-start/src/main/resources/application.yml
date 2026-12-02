@@ -160,6 +160,9 @@ sa-token:
 
 # 请求加密：首次启动自动生成私钥并持久保存，前端运行时自动获取公钥。
 whim:
+  plugin:
+    # 公开市场仓库，默认分支根目录提供 catalog.json 和版本化插件 ZIP。
+    market-repository: https://github.com/jince-boy/whim-plugin.git
   monitor:
     database:
       # SQL 执行达到此耗时后计入本实例的慢 SQL 统计，单位毫秒。

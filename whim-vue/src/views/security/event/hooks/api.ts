@@ -1,0 +1,6 @@
+import { request, RequestMethod } from '@/api'
+import type { TablePage, TablePageQuery } from '@/components/dataTable'
+import type { SecurityEvent, SecurityEventFilters } from './types'
+
+export const getEventPage = (params: SecurityEventFilters & TablePageQuery) =>
+  request<TablePage<SecurityEvent>>('/system/security/event/page', RequestMethod.GET, { params })

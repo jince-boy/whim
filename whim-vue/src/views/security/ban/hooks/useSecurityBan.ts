@@ -1,0 +1,140 @@
+import { computed, h, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { NSpace, NTag, type DataTableColumns } from 'naive-ui'
+import { TableAction, useDataTable } from '@/components/dataTable'
+import { useFormDialog } from '@/components/formDialog'
+import { useUserStore } from '@/stores/modules/user'
+import { banStatusLabels, scopeLabels, type SecurityBan, type SecurityBanFilters } from './types'
+import { addBan, getBanPage, releaseBan } from './api'
+import BanForm from '../form.vue'
+import ReleaseBanForm from '../ReleaseBanForm.vue'
+
+export function useSecurityBan() {
+  const user = useUserStore()
+  const route = useRoute()
+  const router = useRouter()
+  const { openFormDialog } = useFormDialog()
+  const canView = computed(() => user.hasPermission('system:securityBan:page'))
+  const canRelease = computed(() => user.hasPermission('system:securityBan:release'))
+  const canViewEvent = computed(() => user.hasPermission('system:securityEvent:page'))
+  const selected = ref<SecurityBan>()
+  const showDetail = ref(false)
+  const statusOptions = Object.entries(banStatusLabels).map(([value, label]) => ({ value, label }))
+  const columns = computed<DataTableColumns<SecurityBan>>(() => [
+    { title: 'IP / 网段', key: 'address' },
+    { title: '入口', key: 'entryScope', render: (row) => scopeLabels[row.entryScope] },
+    { title: '封禁来源', key: 'eventId', render: (row) => (row.eventId ? '自动策略' : '人工封禁') },
+    { title: '封禁原因', key: 'reason', ellipsis: { tooltip: true } },
+    { title: '到期时间', key: 'expiresAt' },
+    {
+      title: '状态',
+      key: 'status',
+      render: (row) =>
+        h(
+          NTag,
+          { type: row.status === 'ACTIVE' ? 'warning' : 'default', bordered: false },
+          () => banStatusLabels[row.status],
+        ),
+    },
+    {
+      title: '操作',
+      key: 'action',
+      width: canRelease.value ? 92 : 60,
+      render: (row) =>
+        h(NSpace, { size: 6, wrap: false }, () => [
+          h(TableAction, {
+            label: '封禁详情',
+            icon: 'eye',
+            type: 'info',
+            onClick: () => {
+              selected.value = row
+              showDetail.value = true
+            },
+          }),
+          canRelease.value && row.status === 'ACTIVE'
+            ? h(TableAction, {
+                label: '提前解封',
+                icon: 'lock-open',
+                type: 'warning',
+                onClick: () => openRelease(row),
+              })
+            : null,
+        ]),
+    },
+  ])
+  const [registerTable, table] = useDataTable<SecurityBan, SecurityBanFilters>(() => ({
+    title: '封禁管理',
+    rowKey: (row) => row.id,
+    columns,
+    scrollX: 950,
+    request: getBanPage,
+    immediate: canView.value,
+    search: {
+      defaultValues: { eventId: '', address: '', status: null },
+      fields: [
+        { key: 'address', label: 'IP / 网段' },
+        {
+          key: 'status',
+          label: '状态',
+          format: (row) => (row.status ? banStatusLabels[row.status] : ''),
+        },
+        { key: 'eventId', label: '关联事件' },
+      ],
+    },
+  }))
+  watch(
+    () => [route.path, route.query.eventId] as const,
+    ([path, id]) => {
+      if (path === '/security/ban' && canView.value && (id || table.submittedQuery.value.eventId)) {
+        table.setSearchValues({
+          eventId: typeof id === 'string' ? id : '',
+          address: '',
+          status: null,
+        })
+        void table.search()
+      }
+    },
+    { immediate: true },
+  )
+  function openAdd() {
+    openFormDialog({
+      title: '手动封禁',
+      formComponent: BanForm,
+      width: 480,
+      onSubmit: addBan,
+      onSuccess: async () => {
+        await table.reload()
+      },
+    })
+  }
+  function openRelease(row: SecurityBan) {
+    openFormDialog({
+      title: '提前解封 · ' + row.address,
+      formComponent: ReleaseBanForm,
+      formProps: { id: row.id },
+      width: 480,
+      onSubmit: releaseBan,
+      onSuccess: async () => {
+        await table.reload()
+      },
+    })
+  }
+  function openEvent() {
+    if (!selected.value?.eventId || !canViewEvent.value) return
+    showDetail.value = false
+    void router.push({ path: '/security/event', query: { id: selected.value.eventId } })
+  }
+  const canAdd = computed(() => user.hasPermission('system:securityBan:create'))
+  return {
+    canView,
+    canAdd,
+    canViewEvent,
+    registerTable,
+    form: table.searchModel,
+    statusOptions,
+    selected,
+    showDetail,
+    openAdd,
+    openEvent,
+  }
+}

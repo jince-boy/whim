@@ -1,0 +1,78 @@
+import { computed, h } from 'vue'
+import { type DataTableColumns, NTag } from 'naive-ui'
+import { useUserStore } from '@/stores/modules/user'
+import { useFormDialog } from '@/components/formDialog'
+import { TableAction, useDataTable } from '@/components/dataTable'
+import PolicyForm from '../form.vue'
+import { getPolicies, updatePolicy } from './api'
+import { describeAction, ruleDefinitions, type SecurityPolicy } from './types'
+
+export function useSecurityPolicy() {
+  const user = useUserStore()
+  const canView = computed(() => user.hasPermission('system:securityPolicy:page'))
+  const { openFormDialog } = useFormDialog()
+  const columns = computed<DataTableColumns<SecurityPolicy>>(() => {
+    const result: DataTableColumns<SecurityPolicy> = [
+      { title: '策略名称', key: 'ruleName' },
+      {
+        title: '触发条件',
+        key: 'triggerCount',
+        render: (row) =>
+          `${row.windowMinutes} 分钟内${row.ruleCode.endsWith('_RATE') ? '超过' : '达到'} ${row.triggerCount} ${ruleDefinitions[row.ruleCode].unit}`,
+      },
+      { title: '处置方式', key: 'actionType', render: describeAction },
+      {
+        title: '管理员通知',
+        key: 'notifyAdmin',
+        render: (row) => (row.notifyAdmin ? '开启' : '关闭'),
+      },
+      {
+        title: '状态',
+        key: 'enabled',
+        render: (row) =>
+          h(NTag, { type: row.enabled ? 'success' : 'default', bordered: false }, () =>
+            row.enabled ? '已启用' : '已停用',
+          ),
+      },
+    ]
+    if (user.hasPermission('system:securityPolicy:update'))
+      result.push({
+        title: '操作',
+        key: 'action',
+        width: 60,
+        render: (row) =>
+          h(TableAction, {
+            label: '编辑策略',
+            icon: 'pencil',
+            type: 'warning',
+            onClick: () => edit(row),
+          }),
+      })
+    return result
+  })
+  const [registerTable, table] = useDataTable<SecurityPolicy>(() => ({
+    title: '防护策略',
+    columns,
+    request: getPolicies,
+    immediate: canView.value,
+    rowKey: (row) => row.id,
+    scrollX: 830,
+  }))
+  function edit(row: SecurityPolicy) {
+    openFormDialog({
+      title: '编辑策略 · ' + row.ruleName,
+      formComponent: PolicyForm,
+      width: 570,
+      formProps: { initialModel: row },
+      onSubmit: (model) => updatePolicy({
+        ...model,
+        durationMinutes: model.durationMinutes ?? row.durationMinutes,
+        ratePerMinute: model.ratePerMinute ?? row.ratePerMinute,
+      }),
+      onSuccess: async () => {
+        await table.reload()
+      },
+    })
+  }
+  return { registerTable, canView }
+}

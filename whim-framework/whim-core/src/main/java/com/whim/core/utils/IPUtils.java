@@ -17,7 +17,6 @@ import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.Arrays;
-import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -43,17 +42,7 @@ public final class IPUtils {
     private static final Logger log = LoggerFactory.getLogger(IPUtils.class);
 
     private static final String UNKNOWN = "unknown";
-    private static final String FORWARDED_HEADER = "Forwarded";
-    private static final String LOCALHOST_IPV4 = "127.0.0.1";
     private static final Pattern RESERVED_REGION = Pattern.compile("Reserved(?:\\|Reserved)*", Pattern.CASE_INSENSITIVE);
-    private static final List<String> CLIENT_IP_HEADERS = List.of(
-            "X-Forwarded-For",
-            "X-Real-IP",
-            "Proxy-Client-IP",
-            "WL-Proxy-Client-IP",
-            "HTTP_X_FORWARDED_FOR",
-            "HTTP_CLIENT_IP"
-    );
 
     /**
      * 查询当前请求客户端的归属地信息。
@@ -132,8 +121,18 @@ public final class IPUtils {
         if (request == null) {
             return Optional.empty();
         }
-        return resolveClientIp(request)
-                .map(IPUtils::normalizeLoopbackAddress);
+        // 代理链由容器根据可信代理范围处理，业务层只使用连接解析后的地址。
+        String remoteAddress = request.getRemoteAddr();
+        if (isBlank(remoteAddress)) {
+            return Optional.empty();
+        }
+        int zone = remoteAddress.indexOf('%');
+        try {
+            // 保留 IPv4/IPv6 的实际地址族，网卡区域标识不参与网段匹配。
+            return Optional.of(InetAddress.ofLiteral(zone < 0 ? remoteAddress : remoteAddress.substring(0, zone)).getHostAddress());
+        } catch (IllegalArgumentException ignored) {
+            return Optional.empty();
+        }
     }
 
     /**
@@ -187,71 +186,6 @@ public final class IPUtils {
             return "内网地址";
         }
         return null;
-    }
-
-    /**
-     * 解析请求中的真实客户端 IP。
-     *
-     * @param request 请求对象
-     * @return 真实客户端 IP
-     */
-    private static Optional<String> resolveClientIp(HttpServletRequest request) {
-        Optional<String> forwardedIp = extractForwardedHeaderIp(request.getHeader(FORWARDED_HEADER));
-        if (forwardedIp.isPresent()) {
-            return forwardedIp;
-        }
-        for (String header : CLIENT_IP_HEADERS) {
-            Optional<String> headerIp = extractCandidateIp(request.getHeader(header));
-            if (headerIp.isPresent()) {
-                return headerIp;
-            }
-        }
-        return extractCandidateIp(request.getRemoteAddr());
-    }
-
-    /**
-     * 从 Forwarded 请求头中提取客户端 IP。
-     *
-     * @param forwardedHeader Forwarded 请求头
-     * @return 客户端 IP
-     */
-    private static Optional<String> extractForwardedHeaderIp(String forwardedHeader) {
-        if (isBlank(forwardedHeader)) {
-            return Optional.empty();
-        }
-        for (String segment : forwardedHeader.split(",")) {
-            for (String pair : segment.split(";")) {
-                String candidate = pair.trim();
-                if (!candidate.regionMatches(true, 0, "for=", 0, 4)) {
-                    continue;
-                }
-                Optional<String> resolved = extractCandidateIp(candidate.substring(4));
-                if (resolved.isPresent()) {
-                    return resolved;
-                }
-            }
-        }
-        return Optional.empty();
-    }
-
-    /**
-     * 从候选字符串中提取合法 IP。
-     *
-     * @param rawCandidate 候选字符串
-     * @return 合法 IP
-     */
-    private static Optional<String> extractCandidateIp(String rawCandidate) {
-        if (isBlank(rawCandidate)) {
-            return Optional.empty();
-        }
-        return Arrays.stream(rawCandidate.split(","))
-                .map(IPUtils::normalizeCandidate)
-                .filter(candidate -> !candidate.isEmpty())
-                .map(IPUtils::parseIpAddress)
-                .flatMap(Optional::stream)
-                .map(InetAddress::getHostAddress)
-                .map(IPUtils::normalizeLoopbackAddress)
-                .findFirst();
     }
 
     /**
@@ -376,19 +310,6 @@ public final class IPUtils {
             return false;
         }
         return true;
-    }
-
-    /**
-     * 规范化本地回环地址。
-     *
-     * @param ip 原始 IP
-     * @return 规范化后的 IP
-     */
-    private static String normalizeLoopbackAddress(String ip) {
-        return parseIpAddress(ip)
-                .filter(InetAddress::isLoopbackAddress)
-                .map(address -> LOCALHOST_IPV4)
-                .orElse(ip);
     }
 
     /**
