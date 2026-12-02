@@ -56,7 +56,7 @@ public class RequestEncryptionAutoConfiguration {
         registration.setFilter(new RequestDecryptionFilter(service, handlerMapping, exceptionResolver));
         registration.setName("requestDecryptionFilter");
         registration.addUrlPatterns("/*");
-        registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 1);
         return registration;
     }
 }

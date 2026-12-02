@@ -3,7 +3,8 @@ package com.whim.system.service.impl;
 import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.whim.core.auth.AuthenticationContext;
-import com.whim.core.exception.TooManyRequestsException;
+import com.whim.core.auth.IpAccessPolicy;
+import com.whim.core.exception.AccessDeniedException;
 import com.whim.core.utils.BeanConvertUtils;
 import com.whim.mybatisplus.model.vo.PageDataVO;
 import com.whim.system.mapper.SysSecurityBanMapper;
@@ -23,11 +24,11 @@ import java.util.HexFormat;
 /**
  * @author Jince
  * @date 2026/12/02
- * @description 管理来源地址与网段的限时封禁。
+ * @description 管理来源 IP 与网段的全站封禁。
  */
 @Service
 @RequiredArgsConstructor
-public class SecurityBanService extends ServiceImpl<SysSecurityBanMapper, SysSecurityBan> {
+public class SecurityBanService extends ServiceImpl<SysSecurityBanMapper, SysSecurityBan> implements IpAccessPolicy {
     private final AuthenticationContext authenticationContext;
 
     /**
@@ -47,7 +48,8 @@ public class SecurityBanService extends ServiceImpl<SysSecurityBanMapper, SysSec
                     .le(SysSecurityBan::getRangeStart, range.getRangeEnd()).ge(SysSecurityBan::getRangeEnd, range.getRangeStart());
         }
         if ("ACTIVE".equals(query.getStatus())) {
-            records.isNull(SysSecurityBan::getReleasedAt).gt(SysSecurityBan::getExpiresAt, now);
+            records.isNull(SysSecurityBan::getReleasedAt)
+                    .and(expiry -> expiry.isNull(SysSecurityBan::getExpiresAt).or().gt(SysSecurityBan::getExpiresAt, now));
         } else if ("EXPIRED".equals(query.getStatus())) {
             records.isNull(SysSecurityBan::getReleasedAt).le(SysSecurityBan::getExpiresAt, now);
         } else if ("RELEASED".equals(query.getStatus())) {
@@ -56,7 +58,8 @@ public class SecurityBanService extends ServiceImpl<SysSecurityBanMapper, SysSec
         return new PageDataVO<>(records.orderByDesc(SysSecurityBan::getCreateTime, SysSecurityBan::getId)
                 .page(query.getPage()).convert(row -> {
                     SecurityBanVO result = BeanConvertUtils.convert(row, SecurityBanVO.class);
-                    result.setStatus(row.getReleasedAt() != null ? "RELEASED" : row.getExpiresAt().isAfter(now) ? "ACTIVE" : "EXPIRED");
+                    boolean expired = row.getExpiresAt() != null && !row.getExpiresAt().isAfter(now);
+                    result.setStatus(row.getReleasedAt() != null ? "RELEASED" : expired ? "EXPIRED" : "ACTIVE");
                     return result;
                 }));
     }
@@ -64,27 +67,32 @@ public class SecurityBanService extends ServiceImpl<SysSecurityBanMapper, SysSec
     /**
      * 建立人工封禁。
      *
-     * @param parameter 封禁入口、地址和时长
+     * @param parameter 封禁地址、期限和原因
      */
     public void addManualBan(SecurityBanCreateDTO parameter) {
-        addSecurityBan(parameter.getAddress(), parameter.getEntryScope(), parameter.getDurationMinutes(), parameter.getReason(), null);
+        // 必须明确选择永久封禁，漏传限时时长不能意外产生永久记录。
+        if (parameter.isPermanent() && parameter.getDurationMinutes() != null) {
+            throw new IllegalArgumentException("永久封禁无需填写时长");
+        }
+        if (!parameter.isPermanent() && parameter.getDurationMinutes() == null) {
+            throw new IllegalArgumentException("请填写限时封禁时长");
+        }
+        addSecurityBan(parameter.getAddress(), parameter.getDurationMinutes(), parameter.getReason(), null);
     }
 
     /**
      * 保存规范化的 IPv4 或 IPv6 网段及生效范围。
      *
      * @param address IP 字面量或 CIDR 网段
-     * @param scope 生效入口
-     * @param minutes 有效分钟数
+     * @param minutes 有效分钟数，永久封禁为空
      * @param reason 封禁原因
      * @param eventId 自动封禁关联的事件编号
      */
-    public void addSecurityBan(String address, String scope, int minutes, String reason, Long eventId) {
+    public void addSecurityBan(String address, Integer minutes, String reason, Long eventId) {
         SysSecurityBan ban = getBanRange(address);
-        ban.setEntryScope(scope);
         ban.setEventId(eventId);
         ban.setReason(reason.strip());
-        ban.setExpiresAt(LocalDateTime.now().plusMinutes(minutes));
+        ban.setExpiresAt(minutes == null ? null : LocalDateTime.now().plusMinutes(minutes));
         save(ban);
     }
 
@@ -131,7 +139,8 @@ public class SecurityBanService extends ServiceImpl<SysSecurityBanMapper, SysSec
         LocalDateTime now = LocalDateTime.now();
         // 并发解封只接受第一个处置，避免覆盖解封人和原因。
         if (!lambdaUpdate().eq(SysSecurityBan::getId, parameter.getId()).isNull(SysSecurityBan::getReleasedAt)
-                .gt(SysSecurityBan::getExpiresAt, now).set(SysSecurityBan::getReleasedAt, now)
+                .and(expiry -> expiry.isNull(SysSecurityBan::getExpiresAt).or().gt(SysSecurityBan::getExpiresAt, now))
+                .set(SysSecurityBan::getReleasedAt, now)
                 .set(SysSecurityBan::getReleasedBy, authenticationContext.getUserId())
                 .set(SysSecurityBan::getReleaseReason, parameter.getReleaseReason().strip()).update()) {
             throw new IllegalArgumentException("封禁不存在、已到期或已被解除");
@@ -139,21 +148,23 @@ public class SecurityBanService extends ServiceImpl<SysSecurityBanMapper, SysSec
     }
 
     /**
-     * 拦截当前入口仍然生效的 IP 或网段封禁。
+     * 校验来源地址是否可以访问站点。
      *
-     * @param scope 请求入口
      * @param address 容器确认的客户端地址
      */
-    public void checkSecurityBan(String scope, String address) {
+    @Override
+    public void checkIpAccess(String address) {
         if (address == null) {
-            throw new IllegalArgumentException("无法识别请求来源");
+            throw new AccessDeniedException("无法识别请求来源");
         }
         byte[] bytes = InetAddress.ofLiteral(address).getAddress();
         String key = HexFormat.of().formatHex(bytes);
-        if (lambdaQuery().eq(SysSecurityBan::getEntryScope, scope).eq(SysSecurityBan::getAddressFamily, bytes.length == 4 ? 4 : 6)
-                .isNull(SysSecurityBan::getReleasedAt).gt(SysSecurityBan::getExpiresAt, LocalDateTime.now())
+        // 同一 IP 可能同时命中多条记录，任一有效封禁都阻止访问。
+        if (lambdaQuery().eq(SysSecurityBan::getAddressFamily, bytes.length == 4 ? 4 : 6)
+                .isNull(SysSecurityBan::getReleasedAt)
+                .and(expiry -> expiry.isNull(SysSecurityBan::getExpiresAt).or().gt(SysSecurityBan::getExpiresAt, LocalDateTime.now()))
                 .le(SysSecurityBan::getRangeStart, key).ge(SysSecurityBan::getRangeEnd, key).exists()) {
-            throw new TooManyRequestsException("当前来源暂时无法访问该入口，请稍后重试");
+            throw new AccessDeniedException("当前 IP 已被封禁，无法访问本站");
         }
     }
 }

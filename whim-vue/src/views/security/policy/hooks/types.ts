@@ -2,7 +2,7 @@ export const actionLabels = {
   LOG: '记录并放行',
   LIMIT: '请求限流',
   REJECT: '拒绝超额请求',
-  BLOCK: '临时封禁来源 IP',
+  BLOCK: '全站限时封禁来源 IP',
   COOLDOWN: '账号冷却',
 } as const
 export type SecurityAction = keyof typeof actionLabels

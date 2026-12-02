@@ -86,8 +86,7 @@ public class SecurityEventService extends ServiceImpl<SysSecurityEventMapper, Sy
             return;
         }
         if ("BLOCK".equals(policy.getActionType())) {
-            String scope = "CAPTCHA_RATE".equals(policy.getRuleCode()) ? "CAPTCHA" : "LOGIN";
-            banService.addSecurityBan(ip, scope, policy.getDurationMinutes(), event.getReason(), event.getId());
+            banService.addSecurityBan(ip, policy.getDurationMinutes(), event.getReason(), event.getId());
         }
         if (policy.getNotifyAdmin()) {
             Set<Long> recipients = userService.lambdaQuery().select(SysUser::getId)

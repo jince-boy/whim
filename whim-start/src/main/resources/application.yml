@@ -1,5 +1,11 @@
 server:
   port: 8089
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      remote-ip-header: X-Forwarded-For
+      # 本机 Vite 使用回环连接；容器部署仅信任前端代理的固定地址。
+      internal-proxies: ${WHIM_TRUSTED_PROXY_ADDRESSES:127.0.0.1/32,::1/128}
 
 # 文件存储：由 whim-file 自动绑定和校验，业务模块直接使用
 file:

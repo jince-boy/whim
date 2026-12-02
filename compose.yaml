@@ -23,6 +23,7 @@ services:
       TZ: Asia/Shanghai
       SPRING_PROFILES_ACTIVE: prod
       SERVER_PORT: "8089"
+      WHIM_TRUSTED_PROXY_ADDRESSES: "${WHIM_TRUSTED_PROXY_ADDRESSES:-${IP_PROXY_PREFIX:-172.30.89}.2/32}"
       SERVER_SHUTDOWN: graceful
       SPRING_LIFECYCLE_TIMEOUTPERSHUTDOWNPHASE: 30s
 
@@ -109,6 +110,10 @@ services:
     security_opt:
       - no-new-privileges:true
     networks:
+      ip_proxy:
+        ipv4_address: "${IP_PROXY_PREFIX:-172.30.89}.3"
+        aliases:
+          - whim-api
       frontend:
         aliases:
           - whim-api
@@ -119,6 +124,11 @@ services:
         max-file: "5"
 
 networks:
+  ip_proxy:
+    name: whim-ip-proxy
+    ipam:
+      config:
+        - subnet: "${IP_PROXY_PREFIX:-172.30.89}.0/29"
   frontend:
     external: true
     name: my-network

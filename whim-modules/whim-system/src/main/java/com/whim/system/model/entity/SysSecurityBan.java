@@ -20,7 +20,6 @@ public class SysSecurityBan extends BaseEntity {
     private String rangeStart;
     private String rangeEnd;
     private Integer addressFamily;
-    private String entryScope;
     private Long eventId;
     private String reason;
     private LocalDateTime expiresAt;

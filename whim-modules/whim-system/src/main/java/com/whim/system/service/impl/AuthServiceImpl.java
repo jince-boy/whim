@@ -121,7 +121,6 @@ public class AuthServiceImpl implements IAuthService {
     private final LoginLogPublisher loginLogPublisher;
     private final TotpVerificationService totpVerification;
     private final LoginProtectionService loginProtectionService;
-    private final SecurityBanService securityBanService;
     private final PlatformTransactionManager transactionManager;
 
     /**
@@ -377,8 +376,6 @@ public class AuthServiceImpl implements IAuthService {
     @Override
     public LoginResultVO verifyLogin(TwoFactorLoginDTO parameter) {
         String address = IPUtils.getClientIpAddress();
-        // 密码校验后新增的封禁同样约束已签发的短时挑战凭证。
-        securityBanService.checkSecurityBan("LOGIN", address);
         String challengeKey = TWO_FACTOR_LOGIN_PREFIX + parameter.getChallengeId() + ":" + address;
         Map<String, String> challenge = RedisUtils.getCacheObject(challengeKey);
         if (challenge == null) {

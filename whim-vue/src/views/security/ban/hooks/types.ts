@@ -1,19 +1,18 @@
 export const banStatusLabels = { ACTIVE: '生效中', RELEASED: '已解封', EXPIRED: '已到期' } as const
-export const scopeLabels = { LOGIN: '登录入口', CAPTCHA: '验证码接口' } as const
 export interface SecurityBanCreate {
   address: string
-  entryScope: keyof typeof scopeLabels
-  durationMinutes: number
+  permanent: boolean
+  durationMinutes: number | null
   reason: string
 }
 export interface SecurityBanRelease {
   id: string | number
   releaseReason: string
 }
-export interface SecurityBan extends Omit<SecurityBanCreate, 'durationMinutes'> {
+export interface SecurityBan extends Pick<SecurityBanCreate, 'address' | 'reason'> {
   id: string | number
   eventId: string | number | null
-  expiresAt: string
+  expiresAt: string | null
   releasedAt: string | null
   releasedBy: string | number | null
   releaseReason: string | null

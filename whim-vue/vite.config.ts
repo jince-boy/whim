@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { fileURLToPath, URL } from 'node:url'
 
 import { defineConfig, loadEnv } from 'vite'
@@ -24,11 +25,42 @@ export default defineConfig(({ mode }) => {
   }
   // 转义路径中的正则字符，并限制边界，避免 /api 意外匹配 /apiExtra。
   const apiProxyPattern = `^${apiBaseUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=/|\\?|$)`
+  const backendOrigin = 'http://127.0.0.1:8089'
+  const apiPath = new RegExp(apiProxyPattern)
+  // 开发与预览服务器也直接提供 HTML 和静态资源，使用与生产网关相同的访问检查。
+  async function checkPageAccess(req: IncomingMessage, res: ServerResponse, next: () => void) {
+    if (apiPath.test(req.url ?? '')) return next()
+    let status = 503
+    if (req.socket.remoteAddress) {
+      try {
+        const check = await fetch(backendOrigin + '/system/security/ban/checkAccess', {
+          headers: { 'X-Forwarded-For': req.socket.remoteAddress },
+          signal: AbortSignal.timeout(5000),
+          redirect: 'error',
+        })
+        if (check.status === 204) return next()
+        if (check.status === 403) status = 403
+      } catch {
+        // 后端不可达时无法确认来源是否受限。
+      }
+    }
+    res.writeHead(status, { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8' })
+    res.end(status === 403 ? '当前 IP 已被封禁，无法访问本站' : '暂时无法校验站点访问权限')
+  }
   return {
     optimizeDeps: {
       include: ['@wangeditor-next/editor-for-vue'],
     },
     plugins: [
+      {
+        name: 'whim-ip-access',
+        configureServer(server) {
+          server.middlewares.use(checkPageAccess)
+        },
+        configurePreviewServer(server) {
+          server.middlewares.use(checkPageAccess)
+        },
+      },
       vue(),
       vueJsx(),
       vueDevTools(),
@@ -56,7 +88,16 @@ export default defineConfig(({ mode }) => {
       port: Number(env.VITE_PORT), // 使用环境变量，默认3000
       proxy: {
         [apiProxyPattern]: {
-          target: 'http://localhost:8089',
+          target: backendOrigin,
+          configure(proxy) {
+            proxy.on('proxyReq', (outgoing, incoming) => {
+              // 开发代理是可信的一跳，覆盖客户端自行提供的转发头。
+              outgoing.setHeader('X-Forwarded-For', incoming.socket.remoteAddress ?? '')
+              for (const header of ['X-Forwarded-Host', 'X-Forwarded-Port', 'X-Forwarded-Proto']) {
+                outgoing.removeHeader(header)
+              }
+            })
+          },
           changeOrigin: true,
           // 只剥离公共前缀，后端继续使用 /system/... 路径。
           rewrite: (path: string) => path.slice(apiBaseUrl.length).replace(/^(\?|$)/, '/$1'),

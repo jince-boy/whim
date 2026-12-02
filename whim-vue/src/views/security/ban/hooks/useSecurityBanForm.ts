@@ -5,7 +5,7 @@ export function useSecurityBanForm() {
   const formRef = useTemplateRef<FormInst>('formRef')
   const formModel = ref<SecurityBanCreate>({
     address: '',
-    entryScope: 'LOGIN',
+    permanent: false,
     durationMinutes: 30,
     reason: '',
   })

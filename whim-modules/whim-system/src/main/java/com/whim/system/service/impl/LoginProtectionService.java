@@ -78,7 +78,6 @@ public class LoginProtectionService {
      * @param username 登录账号，验证码入口为空
      */
     public void checkRequest(String scope, String address, String username) {
-        banService.checkSecurityBan(scope, address);
         boolean login = "LOGIN".equals(scope);
         List<String> codes = login ? List.of("LOGIN_RATE", "MULTI_FAILURE") : List.of("CAPTCHA_RATE");
         List<SysSecurityPolicy> policies = policyService.lambdaQuery().eq(SysSecurityPolicy::getEnabled, true)
@@ -87,7 +86,7 @@ public class LoginProtectionService {
             boolean requestRule = policy.getRuleCode().endsWith("_RATE");
             // 凭据错误在密码校验之后累计，入口只消费已生效的冷却或限流处置。
             if (requestRule || List.of("COOLDOWN", "LIMIT").contains(policy.getActionType())) {
-                evaluatePolicy(policy, requestRule ? "REQUEST" : "CHECK", scope, address, username);
+                evaluatePolicy(policy, requestRule ? "REQUEST" : "CHECK", address, username);
             }
         }
     }
@@ -103,7 +102,7 @@ public class LoginProtectionService {
                 .eq(SysSecurityPolicy::getRuleCode, "ACCOUNT_FAILURE")
                 .in(SysSecurityPolicy::getActionType, "LIMIT", "COOLDOWN").list();
         for (SysSecurityPolicy policy : policies) {
-            evaluatePolicy(policy, "CHECK", "LOGIN", address, username);
+            evaluatePolicy(policy, "CHECK", address, username);
         }
     }
 
@@ -118,7 +117,7 @@ public class LoginProtectionService {
                 .in(SysSecurityPolicy::getRuleCode, "MULTI_FAILURE", "ACCOUNT_FAILURE").list();
         for (SysSecurityPolicy policy : policies) {
             evaluatePolicy(policy, "MULTI_FAILURE".equals(policy.getRuleCode()) ? "DISTINCT" : "FAILURE",
-                    "LOGIN", address, username);
+                    address, username);
         }
     }
 
@@ -127,11 +126,10 @@ public class LoginProtectionService {
      *
      * @param policy 当前策略配置
      * @param mode 请求、错误累计或处置期检查
-     * @param scope 当前请求入口
      * @param address 客户端地址
      * @param username 登录用户名
      */
-    private void evaluatePolicy(SysSecurityPolicy policy, String mode, String scope, String address, String username) {
+    private void evaluatePolicy(SysSecurityPolicy policy, String mode, String address, String username) {
         String account = username == null ? "" : Normalizer.normalize(username.strip(), Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
         String subject = "ACCOUNT_FAILURE".equals(policy.getRuleCode()) ? account : address;
         String prefix = "security:{" + policy.getId() + ":" + policy.getRevision() + ":" + DigestUtils.sha256Hex(subject) + "}:";
@@ -143,8 +141,8 @@ public class LoginProtectionService {
         if (result.getFirst() > 0) {
             // 同策略版本、主体和窗口只建一条事件；人工解除后不因同一条事件重复生成封禁。
             eventService.addSecurityEvent(policy, DigestUtils.sha256Hex(prefix + result.getFirst()), address, username);
-            if ("BLOCK".equals(policy.getActionType()) && "REQUEST".equals(mode)) {
-                banService.checkSecurityBan(scope, address);
+            if ("BLOCK".equals(policy.getActionType())) {
+                banService.checkIpAccess(address);
             }
         }
         if (result.getLast() == 1L) {

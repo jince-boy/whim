@@ -1,5 +1,6 @@
 package com.whim.controller.system;
 
+import cn.dev33.satoken.annotation.SaIgnore;
 import com.whim.log.annotation.Log;
 import com.whim.log.enums.LogType;
 import com.whim.mybatisplus.model.vo.PageDataVO;
@@ -19,11 +20,13 @@ import com.whim.system.service.impl.SecurityPolicyService;
 import com.whim.web.model.Result;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -41,6 +44,16 @@ public class SecurityManagementController {
     private final SecurityPolicyService policyService;
     private final SecurityEventService eventService;
     private final SecurityBanService banService;
+
+    /**
+     * 向静态资源服务器确认当前来源 IP 已通过全站访问检查。
+     */
+    @SaIgnore
+    @GetMapping("/ban/checkAccess")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void checkIpAccess() {
+        // 全局过滤器已检查本次请求，网关只消费 HTTP 状态码。
+    }
 
     /**
      * 查询防护策略。
@@ -92,9 +105,9 @@ public class SecurityManagementController {
     }
 
     /**
-     * 手动封禁。
+     * 按指定期限或永久封禁来源 IP。
      *
-     * @param parameter 封禁地址和原因
+     * @param parameter 封禁地址、期限和原因
      * @return 操作结果
      */
     @PostMapping("/ban/add")

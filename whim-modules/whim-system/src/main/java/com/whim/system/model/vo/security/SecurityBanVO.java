@@ -16,7 +16,6 @@ import java.time.LocalDateTime;
 public class SecurityBanVO {
     private Long id;
     private String address;
-    private String entryScope;
     private Long eventId;
     private String reason;
     private LocalDateTime expiresAt;

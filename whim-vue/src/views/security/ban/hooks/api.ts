@@ -10,6 +10,8 @@ import type {
 export const getBanPage = (params: TablePageQuery & SecurityBanFilters) =>
   request<TablePage<SecurityBan>>('/system/security/ban/page', RequestMethod.GET, { params })
 export const addBan = (data: SecurityBanCreate) =>
-  request<void>('/system/security/ban/add', RequestMethod.POST, { data })
+  request<void>('/system/security/ban/add', RequestMethod.POST, {
+    data: { ...data, durationMinutes: data.permanent ? null : data.durationMinutes },
+  })
 export const releaseBan = (data: SecurityBanRelease) =>
   request<void>('/system/security/ban/release', RequestMethod.PUT, { data })

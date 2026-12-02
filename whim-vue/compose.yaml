@@ -27,8 +27,9 @@ services:
       TZ: ${TZ:-Asia/Shanghai}
       BACKEND_ADDRESS: ${BACKEND_ADDRESS:-whim-api:8089}
       VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
+      NGINX_TRUSTED_GATEWAY: ${NGINX_TRUSTED_GATEWAY:-unix:}
       NGINX_ENVSUBST_TEMPLATE_DIR: /app/nginx-templates
-      NGINX_ENVSUBST_FILTER: ^(BACKEND_ADDRESS|VITE_API_BASE_URL)$$
+      NGINX_ENVSUBST_FILTER: ^(BACKEND_ADDRESS|VITE_API_BASE_URL|NGINX_TRUSTED_GATEWAY)$$
     ports:
       # 宿主机使用 9191，容器内 Nginx 仍监听 80。
       - "${FRONTEND_BIND_ADDRESS:-0.0.0.0}:${FRONTEND_PORT:-9191}:80"
@@ -39,7 +40,8 @@ services:
         bind:
           create_host_path: true
     networks:
-      - backend
+      backend:
+        ipv4_address: "${IP_PROXY_PREFIX:-172.30.89}.2"
     logging:
       driver: json-file
       options:
@@ -49,4 +51,4 @@ services:
 networks:
   backend:
     external: true
-    name: ${SHARED_NETWORK_NAME:-my-network}
+    name: whim-ip-proxy

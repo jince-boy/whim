@@ -4,7 +4,7 @@ import { NSpace, NTag, type DataTableColumns } from 'naive-ui'
 import { TableAction, useDataTable } from '@/components/dataTable'
 import { useFormDialog } from '@/components/formDialog'
 import { useUserStore } from '@/stores/modules/user'
-import { banStatusLabels, scopeLabels, type SecurityBan, type SecurityBanFilters } from './types'
+import { banStatusLabels, type SecurityBan, type SecurityBanFilters } from './types'
 import { addBan, getBanPage, releaseBan } from './api'
 import BanForm from '../form.vue'
 import ReleaseBanForm from '../ReleaseBanForm.vue'
@@ -22,10 +22,9 @@ export function useSecurityBan() {
   const statusOptions = Object.entries(banStatusLabels).map(([value, label]) => ({ value, label }))
   const columns = computed<DataTableColumns<SecurityBan>>(() => [
     { title: 'IP / 网段', key: 'address' },
-    { title: '入口', key: 'entryScope', render: (row) => scopeLabels[row.entryScope] },
     { title: '封禁来源', key: 'eventId', render: (row) => (row.eventId ? '自动策略' : '人工封禁') },
     { title: '封禁原因', key: 'reason', ellipsis: { tooltip: true } },
-    { title: '到期时间', key: 'expiresAt' },
+    { title: '到期时间', key: 'expiresAt', render: (row) => row.expiresAt ?? '永久' },
     {
       title: '状态',
       key: 'status',
@@ -40,6 +39,7 @@ export function useSecurityBan() {
       title: '操作',
       key: 'action',
       width: canRelease.value ? 92 : 60,
+      fixed: 'right',
       render: (row) =>
         h(NSpace, { size: 6, wrap: false }, () => [
           h(TableAction, {
@@ -98,7 +98,7 @@ export function useSecurityBan() {
   )
   function openAdd() {
     openFormDialog({
-      title: '手动封禁',
+      title: '封禁 IP · 全站生效',
       formComponent: BanForm,
       width: 480,
       onSubmit: addBan,
