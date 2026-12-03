@@ -40,6 +40,7 @@ public class SecurityBanService extends ServiceImpl<SysSecurityBanMapper, SysSec
     public PageDataVO<SecurityBanVO> getSecurityBanPage(SecurityBanQueryDTO query) {
         LocalDateTime now = LocalDateTime.now();
         LambdaQueryChainWrapper<SysSecurityBan> records = lambdaQuery()
+                .isNull(SysSecurityBan::getHistoryClearedAt)
                 .eq(query.getEventId() != null, SysSecurityBan::getEventId, query.getEventId());
         if (StringUtils.isNotBlank(query.getAddress())) {
             // 单个地址也能查出覆盖它的网段；输入网段则匹配与该范围重叠的封禁。
@@ -94,6 +95,19 @@ public class SecurityBanService extends ServiceImpl<SysSecurityBanMapper, SysSec
         ban.setReason(reason.strip());
         ban.setExpiresAt(minutes == null ? null : LocalDateTime.now().plusMinutes(minutes));
         save(ban);
+    }
+
+    /**
+     * 清理所有已解封或已到期的封禁历史。
+     *
+     * @return 是否清理了历史记录
+     */
+    public boolean clearSecurityBanHistory() {
+        LocalDateTime now = LocalDateTime.now();
+        // 在同一条更新中校验期限；关联事件仍可读取原定期限和实际解封时间。
+        return lambdaUpdate().isNull(SysSecurityBan::getHistoryClearedAt)
+                .and(ended -> ended.le(SysSecurityBan::getReleasedAt, now).or().le(SysSecurityBan::getExpiresAt, now))
+                .set(SysSecurityBan::getHistoryClearedAt, now).update();
     }
 
     /**

@@ -4,9 +4,27 @@
     <!-- 同一窗口的并发命中必须原子累加，唯一键保证首次处置只执行一次。 -->
     <insert id="addSecurityEventHit">
         INSERT INTO sys_security_event
-            (id, group_key, rule_code, rule_name, ip_address, username, action_type, reason, hit_count, first_time, last_time)
-        VALUES (#{id}, #{groupKey}, #{ruleCode}, #{ruleName}, #{ipAddress}, #{username}, #{actionType}, #{reason}, 1, #{firstTime}, #{lastTime})
+            (id, group_key, rule_code, rule_name, ip_address, username, action_type, reason, hit_count, first_time, last_time,
+             policy_revision, restriction_key, restriction_expires_at, window_ends_at)
+        VALUES (#{id}, #{groupKey}, #{ruleCode}, #{ruleName}, #{ipAddress}, #{username}, #{actionType}, #{reason}, 1, #{firstTime}, #{lastTime},
+                #{policyRevision}, #{restrictionKey}, #{restrictionExpiresAt}, #{windowEndsAt})
         ON DUPLICATE KEY UPDATE hit_count = hit_count + 1,
-            first_time = LEAST(first_time, #{firstTime}), last_time = GREATEST(last_time, #{lastTime})
+            first_time = LEAST(first_time, #{firstTime}), last_time = GREATEST(last_time, #{lastTime}),
+            policy_revision = #{policyRevision}, restriction_key = #{restrictionKey}, window_ends_at = #{windowEndsAt},
+            <!-- 窗口末尾延迟入库的命中若开启了更长的处置，事件应重新可见。 -->
+            history_cleared_at = CASE WHEN history_cleared_at &lt; #{restrictionExpiresAt}
+                                           AND (restriction_expires_at IS NULL OR restriction_expires_at &lt; #{restrictionExpiresAt})
+                                      THEN NULL ELSE history_cleared_at END,
+            restriction_expires_at = CASE WHEN restriction_expires_at IS NULL OR restriction_expires_at &lt; #{restrictionExpiresAt}
+                                          THEN #{restrictionExpiresAt} ELSE restriction_expires_at END
     </insert>
+
+    <!-- 每行的命中次数都要匹配自己的快照；用一条复合条件更新避免逐行查询和写入。 -->
+    <update id="clearSecurityEventHistory">
+        UPDATE sys_security_event SET history_cleared_at = #{cutoff}
+        WHERE deleted = 0 AND history_cleared_at IS NULL AND (id, hit_count) IN
+        <foreach collection="hits" index="eventId" item="hitCount" open="(" separator="," close=")">
+            (#{eventId}, #{hitCount})
+        </foreach>
+    </update>
 </mapper>

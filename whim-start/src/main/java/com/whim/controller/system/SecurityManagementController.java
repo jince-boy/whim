@@ -21,6 +21,7 @@ import com.whim.web.model.Result;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -93,6 +94,18 @@ public class SecurityManagementController {
     }
 
     /**
+     * 清空窗口已结束且没有生效处置的安全事件历史。
+     *
+     * @return 清理结果
+     */
+    @DeleteMapping("/event/clean")
+    @SystemCheckPermission("system:securityEvent:clean")
+    @Log(title = "清空安全事件历史", type = LogType.CLEAN)
+    public Result<Void> clearSecurityEventHistory() {
+        return Result.success(eventService.clearSecurityEventHistory() ? "已清空符合条件的安全事件" : "暂无可清理的安全事件");
+    }
+
+    /**
      * 查询封禁记录。
      *
      * @param parameter 封禁筛选及分页条件
@@ -130,5 +143,17 @@ public class SecurityManagementController {
     public Result<Void> releaseSecurityBan(@RequestBody @Valid SecurityBanReleaseDTO parameter) {
         banService.releaseSecurityBan(parameter);
         return Result.success("操作成功");
+    }
+
+    /**
+     * 清空已到期或已提前解封的封禁历史。
+     *
+     * @return 清理结果
+     */
+    @DeleteMapping("/ban/clean")
+    @SystemCheckPermission("system:securityBan:clean")
+    @Log(title = "清空封禁历史", type = LogType.CLEAN)
+    public Result<Void> clearSecurityBanHistory() {
+        return Result.success(banService.clearSecurityBanHistory() ? "已清空符合条件的封禁记录" : "暂无可清理的封禁记录");
     }
 }

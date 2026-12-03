@@ -15,3 +15,6 @@ export const addBan = (data: SecurityBanCreate) =>
   })
 export const releaseBan = (data: SecurityBanRelease) =>
   request<void>('/system/security/ban/release', RequestMethod.PUT, { data })
+
+export const clearSecurityBanHistory = () =>
+  request<void>('/system/security/ban/clean', RequestMethod.DELETE)

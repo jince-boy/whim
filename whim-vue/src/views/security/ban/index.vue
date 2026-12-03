@@ -4,7 +4,10 @@ import { useIcon } from '@/components/appIcon/hooks/useIcon'
 import { useSecurityBan } from './hooks/useSecurityBan'
 import { banStatusLabels } from './hooks/types'
 const { createIcon } = useIcon()
-const { canView, canAdd, canViewEvent, registerTable, form, statusOptions, selected, showDetail, openAdd, openEvent } = useSecurityBan()
+const {
+  canView, canAdd, canViewEvent, canClean, registerTable, form, statusOptions, selected,
+  showDetail, openAdd, openEvent, confirmClearHistory, submittedQuery,
+} = useSecurityBan()
 </script>
 <template>
   <div>
@@ -16,6 +19,12 @@ const { canView, canAdd, canViewEvent, registerTable, form, statusOptions, selec
       </template>
       <template #toolbarBefore>
         <n-button v-if="canAdd" type="primary" :render-icon="createIcon('plus')" @click="openAdd">封禁 IP</n-button>
+        <n-button v-if="canClean" secondary type="error" :render-icon="createIcon('trash-2')" @click="confirmClearHistory">
+          清空历史记录
+        </n-button>
+      </template>
+      <template v-if="submittedQuery.eventId" #empty>
+        <n-empty description="未找到匹配的关联封禁，记录可能已清理" />
       </template>
     </DataTable>
     <n-card v-else><n-empty description="暂无封禁记录查询权限" /></n-card>

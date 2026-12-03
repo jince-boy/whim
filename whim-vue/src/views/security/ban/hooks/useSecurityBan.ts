@@ -5,7 +5,7 @@ import { TableAction, useDataTable } from '@/components/dataTable'
 import { useFormDialog } from '@/components/formDialog'
 import { useUserStore } from '@/stores/modules/user'
 import { banStatusLabels, type SecurityBan, type SecurityBanFilters } from './types'
-import { addBan, getBanPage, releaseBan } from './api'
+import { addBan, clearSecurityBanHistory, getBanPage, releaseBan } from './api'
 import BanForm from '../form.vue'
 import ReleaseBanForm from '../ReleaseBanForm.vue'
 
@@ -13,7 +13,8 @@ export function useSecurityBan() {
   const user = useUserStore()
   const route = useRoute()
   const router = useRouter()
-  const { openFormDialog } = useFormDialog()
+  const { openFormDialog, openConfirmDialog } = useFormDialog()
+  const canClean = computed(() => user.hasPermission('system:securityBan:clean'))
   const canView = computed(() => user.hasPermission('system:securityBan:page'))
   const canRelease = computed(() => user.hasPermission('system:securityBan:release'))
   const canViewEvent = computed(() => user.hasPermission('system:securityEvent:page'))
@@ -119,6 +120,15 @@ export function useSecurityBan() {
       },
     })
   }
+  function confirmClearHistory() {
+    openConfirmDialog({
+      title: '清空封禁历史',
+      content: '确定清空所有已到期或已提前解封的记录吗？生效中的封禁会保留。操作包含当前筛选范围以外的记录。',
+      modalProps: { type: 'warning', positiveText: '清空', positiveButtonProps: { type: 'error' } },
+      onSubmit: clearSecurityBanHistory,
+      onSuccess: table.reload,
+    })
+  }
   function openEvent() {
     if (!selected.value?.eventId || !canViewEvent.value) return
     showDetail.value = false
@@ -128,6 +138,9 @@ export function useSecurityBan() {
   return {
     canView,
     canAdd,
+    canClean,
+    confirmClearHistory,
+    submittedQuery: table.submittedQuery,
     canViewEvent,
     registerTable,
     form: table.searchModel,

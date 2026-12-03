@@ -24,6 +24,7 @@ public class SysSecurityBan extends BaseEntity {
     private String reason;
     private LocalDateTime expiresAt;
     private LocalDateTime releasedAt;
+    private LocalDateTime historyClearedAt;
     private Long releasedBy;
     private String releaseReason;
     @TableLogic

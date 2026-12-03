@@ -20,6 +20,10 @@ public class SecurityEventVO {
     private String ipAddress;
     private String username;
     private String actionType;
+    private String restrictionStatus;
+    private LocalDateTime restrictionExpiresAt;
+    private LocalDateTime releasedAt;
+    private Integer remainingSeconds;
     private String reason;
     private Long hitCount;
     private LocalDateTime firstTime;

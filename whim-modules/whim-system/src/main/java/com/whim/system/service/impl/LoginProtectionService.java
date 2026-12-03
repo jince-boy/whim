@@ -30,7 +30,9 @@ public class LoginProtectionService {
             local mode, action = ARGV[1], ARGV[2]
             local window, threshold = tonumber(ARGV[3]), tonumber(ARGV[4])
             local lease, quota = tonumber(ARGV[5]), tonumber(ARGV[6])
-            local now = tonumber(redis.call('time')[1])
+            local clock = redis.call('time')
+            local now = tonumber(clock[1])
+            local nowMillis = now * 1000 + math.floor(tonumber(clock[2]) / 1000)
             local bucket = math.floor(now / window)
             local ttl = window - now % window
             local count = 0
@@ -51,11 +53,11 @@ public class LoginProtectionService {
             end
             local hit = (mode == 'REQUEST' and count > threshold)
                 or (mode ~= 'REQUEST' and mode ~= 'CHECK' and count >= threshold)
-            local active = redis.call('exists', KEYS[3]) == 1
+            local active = redis.call('get', KEYS[3])
             if hit and not active and (action == 'LIMIT' or action == 'COOLDOWN') then
-                redis.call('set', KEYS[3], '1', 'EX', lease)
+                active = tostring(nowMillis + lease * 1000)
+                redis.call('set', KEYS[3], active, 'EX', lease)
                 redis.call('del', KEYS[4])
-                active = true
             end
             local denied = hit and action == 'REJECT'
             if active and (mode == 'REQUEST' or mode == 'CHECK') then
@@ -67,7 +69,14 @@ public class LoginProtectionService {
                     denied = used > quota
                 end
             end
-            return {hit and bucket + 1 or 0, denied and 1 or 0}
+            local expiresAt = 0
+            if hit and action == 'REJECT' then
+                expiresAt = (bucket + 1) * window * 1000
+            elseif hit and active then
+                -- 升级前的处置键只存 1，沿用它的剩余期限。
+                expiresAt = active == '1' and nowMillis + redis.call('pttl', KEYS[3]) or tonumber(active)
+            end
+            return {hit and bucket + 1 or 0, expiresAt, denied and 1 or 0}
             """;
 
     /**
@@ -140,7 +149,11 @@ public class LoginProtectionService {
                 policy.getRatePerMinute().toString(), DigestUtils.sha256Hex(account));
         if (result.getFirst() > 0) {
             // 同策略版本、主体和窗口只建一条事件；人工解除后不因同一条事件重复生成封禁。
-            eventService.addSecurityEvent(policy, DigestUtils.sha256Hex(prefix + result.getFirst()), address, username);
+            long expiresAt = result.get(1);
+            String restrictionKey = expiresAt == 0 ? null : prefix + ("REJECT".equals(policy.getActionType()) ? "count" : "active");
+            long windowEndsAt = result.getFirst() * policy.getWindowMinutes() * 60_000L;
+            eventService.addSecurityEvent(policy, DigestUtils.sha256Hex(prefix + result.getFirst()), address, username,
+                    restrictionKey, expiresAt, windowEndsAt);
             if ("BLOCK".equals(policy.getActionType())) {
                 banService.checkIpAccess(address);
             }

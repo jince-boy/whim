@@ -22,6 +22,11 @@ public class SysSecurityEvent extends BaseEntity {
     private String ipAddress;
     private String username;
     private String actionType;
+    private Integer policyRevision;
+    private String restrictionKey;
+    private LocalDateTime restrictionExpiresAt;
+    private LocalDateTime windowEndsAt;
+    private LocalDateTime historyClearedAt;
     private String reason;
     private Long hitCount;
     private LocalDateTime firstTime;
