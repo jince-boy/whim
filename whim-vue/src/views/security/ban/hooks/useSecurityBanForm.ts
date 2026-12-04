@@ -1,7 +1,11 @@
-import { ref, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import type { FormInst } from 'naive-ui'
+import { useDictStore } from '@/stores/modules/dict'
 import type { SecurityBanCreate } from './types'
 export function useSecurityBanForm() {
+  const dictionary = useDictStore()
+  const durationOptions = computed(() => dictionary.getDictOptions('sys_security_ban_duration')
+    .filter(item => item.value === 'true' || item.value === 'false'))
   const formRef = useTemplateRef<FormInst>('formRef')
   const formModel = ref<SecurityBanCreate>({
     address: '',
@@ -9,5 +13,5 @@ export function useSecurityBanForm() {
     durationMinutes: 30,
     reason: '',
   })
-  return { formRef, formModel }
+  return { formRef, formModel, durationOptions }
 }

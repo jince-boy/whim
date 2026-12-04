@@ -4,7 +4,7 @@ import { useSecurityPolicyForm } from './hooks/useSecurityPolicyForm'
 import { policyRules } from './hooks/rule'
 
 const props = defineProps<{ initialModel: SecurityPolicy }>()
-const { formRef, formModel, definition, actionOptions, thresholdHint, timed } = useSecurityPolicyForm(props)
+const { formRef, formModel, definition, actionOptions, statusOptions, thresholdHint, timed } = useSecurityPolicyForm(props)
 defineExpose({ formRef, formModel })
 </script>
 
@@ -42,13 +42,16 @@ defineExpose({ formRef, formModel })
       <n-form-item-gi label="策略状态">
         <n-radio-group v-model:value="formModel.enabled" aria-label="策略状态">
           <n-space>
-            <n-radio :value="true">启用</n-radio>
-            <n-radio :value="false">停用</n-radio>
+            <n-radio v-for="item in statusOptions" :key="item.value" :value="item.value === '0'">{{ item.label }}</n-radio>
           </n-space>
         </n-radio-group>
       </n-form-item-gi>
-      <n-form-item-gi label="命中时发送站内通知">
-        <n-checkbox v-model:checked="formModel.notifyAdmin">通知已启用的超级管理员</n-checkbox>
+      <n-form-item-gi label="命中时通知已启用的超级管理员">
+        <n-radio-group v-model:value="formModel.notifyAdmin">
+          <n-space>
+            <n-radio v-for="item in statusOptions" :key="item.value" :value="item.value === '0'">{{ item.label }}</n-radio>
+          </n-space>
+        </n-radio-group>
       </n-form-item-gi>
     </n-grid>
   </n-form>

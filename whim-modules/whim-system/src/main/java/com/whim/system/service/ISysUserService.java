@@ -1,6 +1,7 @@
 package com.whim.system.service;
 
 import com.baomidou.mybatisplus.extension.service.IService;
+import com.whim.core.auth.model.UserInfo;
 import com.whim.mybatisplus.model.vo.PageDataVO;
 import com.whim.system.model.dto.user.SysUserAddDTO;
 import com.whim.system.model.dto.user.SysUserAvatarQueryDTO;
@@ -80,6 +81,14 @@ public interface ISysUserService extends IService<SysUser> {
      * @return 用户账号，不存在时返回null
      */
     SysUser getByUsername(String username);
+
+    /**
+     * 构建用户、部门、岗位和角色授权快照，登录时一次性展开各角色的有效部门范围。
+     *
+     * @param user 已从数据库读取并确认有效的系统账号
+     * @return 包含部门、岗位和角色授权范围的登录信息
+     */
+    UserInfo getUserAuthorizationSnapshot(SysUser user);
 
     /**
      * 查询部门移动或启停影响的主部门用户、岗位成员和自定义数据范围角色用户。

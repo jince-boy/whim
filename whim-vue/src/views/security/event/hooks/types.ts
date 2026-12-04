@@ -1,13 +1,6 @@
 import type { SecurityAction, SecurityRule } from '../../policy/hooks/types'
 
-export const restrictionLabels = {
-  ACTIVE: '风控中',
-  ENDED: '已结束',
-  RELEASED: '已提前解封',
-  INACTIVE: '已失效',
-  NONE: '仅记录',
-  UNKNOWN: '状态未知',
-} as const
+export type RestrictionStatus = 'ACTIVE' | 'ENDED' | 'RELEASED' | 'INACTIVE' | 'NONE' | 'UNKNOWN'
 
 export interface SecurityEvent {
   id: string | number
@@ -16,7 +9,7 @@ export interface SecurityEvent {
   ipAddress: string
   username: string | null
   actionType: SecurityAction
-  restrictionStatus: keyof typeof restrictionLabels
+  restrictionStatus: RestrictionStatus
   restrictionExpiresAt: string | null
   releasedAt: string | null
   remainingSeconds: number | null

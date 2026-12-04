@@ -6,6 +6,7 @@ import org.redisson.api.ObjectListener;
 import org.redisson.api.RAtomicLong;
 import org.redisson.api.RBatch;
 import org.redisson.api.RBucket;
+import org.redisson.api.RFuture;
 import org.redisson.api.RKeys;
 import org.redisson.api.RList;
 import org.redisson.api.RMap;
@@ -16,13 +17,19 @@ import org.redisson.api.RTopic;
 import org.redisson.api.RateType;
 import org.redisson.api.RedissonClient;
 import org.redisson.api.options.KeysScanOptions;
+import org.redisson.client.codec.LongCodec;
+import org.springframework.data.redis.connection.RedisClusterConnection;
+import org.springframework.data.redis.connection.RedisConnection;
+import org.springframework.data.redis.connection.RedisConnectionFactory;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
@@ -309,6 +316,24 @@ public final class RedisUtils {
     }
 
     /**
+     * 读取键所在 Redis 主节点的时间，使多实例的固定窗口共用一个时钟。
+     *
+     * @param connectionFactory 项目的 Redis 连接工厂
+     * @param key 应用中使用的键名
+     * @return Redis 毫秒时间戳
+     */
+    public static long getServerTimeMillis(RedisConnectionFactory connectionFactory, String key) {
+        try (RedisConnection connection = connectionFactory.getConnection()) {
+            if (connection instanceof RedisClusterConnection cluster) {
+                // 按 Redisson 的实际键名计算槽位，与计数器和处置标记位于同一主节点。
+                String mappedKey = client().getConfig().getNameMapper().map(key);
+                return cluster.serverCommands().time(cluster.clusterGetNodeForKey(mappedKey.getBytes(StandardCharsets.UTF_8)));
+            }
+            return connection.serverCommands().time(TimeUnit.MILLISECONDS);
+        }
+    }
+
+    /**
      * 向列表缓存追加多个元素。
      *
      * @param key 缓存键
@@ -559,6 +584,20 @@ public final class RedisUtils {
     public static long incrAtomicValue(String key) {
         RAtomicLong atomicLong = client().getAtomicLong(key);
         return atomicLong.incrementAndGet();
+    }
+
+    /**
+     * 在调用方的原子写批次中递增固定期限的计数器，后续递增沿用原到期时间。
+     *
+     * @param batch 与其他关联写入一起提交的 Redisson 原子批次
+     * @param key 计数键
+     * @param lifetime 新计数器的有效期
+     * @return 批次执行完成后的计数结果
+     */
+    public static RFuture<Long> incrAtomicValueAsync(RBatch batch, String key, Duration lifetime) {
+        // 初始化与递增在同一次原子批处理中执行，避免临近到期时重建出没有期限的计数器。
+        batch.getBucket(key, LongCodec.INSTANCE).setIfAbsentAsync(0L, lifetime);
+        return batch.getAtomicLong(key).incrementAndGetAsync();
     }
 
     /**

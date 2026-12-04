@@ -1,14 +1,16 @@
 import { computed, h } from 'vue'
 import { type DataTableColumns, NTag } from 'naive-ui'
 import { useUserStore } from '@/stores/modules/user'
+import { useDictStore } from '@/stores/modules/dict'
 import { useFormDialog } from '@/components/formDialog'
 import { TableAction, useDataTable } from '@/components/dataTable'
 import PolicyForm from '../form.vue'
 import { getPolicies, updatePolicy } from './api'
-import { describeAction, ruleDefinitions, type SecurityPolicy } from './types'
+import { ruleDefinitions, usesDuration, type SecurityPolicy } from './types'
 
 export function useSecurityPolicy() {
   const user = useUserStore()
+  const dictionary = useDictStore()
   const canView = computed(() => user.hasPermission('system:securityPolicy:page'))
   const { openFormDialog } = useFormDialog()
   const columns = computed<DataTableColumns<SecurityPolicy>>(() => {
@@ -20,19 +22,28 @@ export function useSecurityPolicy() {
         render: (row) =>
           `${row.windowMinutes} 分钟内${row.ruleCode.endsWith('_RATE') ? '超过' : '达到'} ${row.triggerCount} ${ruleDefinitions[row.ruleCode].unit}`,
       },
-      { title: '处置方式', key: 'actionType', render: describeAction },
+      {
+        title: '处置方式',
+        key: 'actionType',
+        render: (row) => {
+          const action = dictionary.getDictData('sys_security_action', row.actionType)
+          const quota = row.actionType === 'LIMIT' ? ` · ${row.ratePerMinute} 次/分钟` : ''
+          const duration = usesDuration(row.actionType) ? ` · ${row.durationMinutes} 分钟` : ''
+          return action.label + quota + duration
+        },
+      },
       {
         title: '管理员通知',
         key: 'notifyAdmin',
-        render: (row) => (row.notifyAdmin ? '开启' : '关闭'),
+        render: (row) => dictionary.getDictData('sys_common_status', row.notifyAdmin ? 0 : 1).label,
       },
       {
         title: '状态',
         key: 'enabled',
-        render: (row) =>
-          h(NTag, { type: row.enabled ? 'success' : 'default', bordered: false }, () =>
-            row.enabled ? '已启用' : '已停用',
-          ),
+        render: (row) => {
+          const status = dictionary.getDictData('sys_common_status', row.enabled ? 0 : 1)
+          return h(NTag, { type: status.listClass, bordered: false }, () => status.label)
+        },
       },
     ]
     if (user.hasPermission('system:securityPolicy:update'))

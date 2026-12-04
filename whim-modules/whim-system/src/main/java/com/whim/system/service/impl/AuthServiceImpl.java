@@ -10,12 +10,11 @@ import com.whim.authenticator.totp.TotpVerificationService;
 import com.whim.core.auth.AuthenticationContext;
 import com.whim.core.auth.AuthenticationSession;
 import com.whim.core.auth.constants.AuthUserType;
-import com.whim.core.auth.model.DepartmentInfo;
 import com.whim.core.auth.model.OnlineSessionInfo;
 import com.whim.core.auth.model.PostInfo;
-import com.whim.core.auth.model.RoleInfo;
 import com.whim.core.auth.model.UserInfo;
 import com.whim.core.exception.AccessDeniedException;
+import com.whim.core.exception.LockException;
 import com.whim.core.exception.ServiceException;
 import com.whim.core.exception.TooManyRequestsException;
 import com.whim.core.exception.UserDisableException;
@@ -27,11 +26,7 @@ import com.whim.core.utils.IPUtils;
 import com.whim.core.utils.IdUtils;
 import com.whim.log.enums.LogStatus;
 import com.whim.log.publisher.LoginLogPublisher;
-import com.whim.mybatisplus.model.enums.DataScopeType;
 import com.whim.redis.utils.RedisUtils;
-import com.whim.system.mapper.SysDeptMapper;
-import com.whim.system.mapper.SysPostMapper;
-import com.whim.system.mapper.SysUserMapper;
 import com.whim.system.model.dto.auth.AuthLoginDTO;
 import com.whim.system.model.dto.auth.AuthPasswordUpdateDTO;
 import com.whim.system.model.dto.auth.AuthProfileUpdateDTO;
@@ -40,7 +35,7 @@ import com.whim.system.model.dto.auth.TwoFactorDisableDTO;
 import com.whim.system.model.dto.auth.TwoFactorLoginDTO;
 import com.whim.system.model.dto.auth.TwoFactorSetupDTO;
 import com.whim.system.model.dto.user.SysUserTwoFactorResetDTO;
-import com.whim.system.model.entity.SysRoleDept;
+import com.whim.system.model.entity.SysSecurityPolicy;
 import com.whim.system.model.entity.SysUser;
 import com.whim.system.model.entity.SysUserTwoFactor;
 import com.whim.system.model.enums.SysUserStatus;
@@ -50,15 +45,23 @@ import com.whim.system.model.vo.auth.LoginResultVO;
 import com.whim.system.model.vo.auth.LoginSessionVO;
 import com.whim.system.model.vo.auth.TwoFactorSetupVO;
 import com.whim.system.service.IAuthService;
+import com.whim.system.service.ISecurityBanService;
+import com.whim.system.service.ISecurityEventService;
+import com.whim.system.service.ISecurityPolicyService;
 import com.whim.system.service.ISysConfigService;
 import com.whim.system.service.ISysNoticeService;
-import com.whim.system.service.ISysPermissionService;
-import com.whim.system.service.ISysRoleService;
 import com.whim.system.service.ISysUserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.codec.digest.DigestUtils;
+import org.redisson.api.BatchOptions;
+import org.redisson.api.RBatch;
+import org.redisson.api.RFuture;
+import org.redisson.api.RLock;
 import org.redisson.api.RateType;
+import org.redisson.client.codec.LongCodec;
+import org.redisson.client.codec.StringCodec;
+import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -69,21 +72,22 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.text.Normalizer;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.OptionalLong;
 import java.util.Set;
-import java.util.stream.Collectors;
+import java.util.concurrent.TimeUnit;
 
 /**
  * @author Jince
  * @date 2026/07/03
- * @description 系统账号登录、验证器绑定与恢复及用户授权快照构建。
+ * @description 系统账号登录防护、验证器绑定与恢复、个人资料和会话管理。
  */
 @Service
 @Slf4j
@@ -103,12 +107,6 @@ public class AuthServiceImpl implements IAuthService {
     private final ISysConfigService configService;
     private final ISysNoticeService noticeService;
 
-    private final ISysRoleService roleService;
-    private final ISysPermissionService permissionService;
-    private final SysDeptMapper deptMapper;
-    private final SysPostMapper postMapper;
-    private final SysUserMapper userMapper;
-
     /**
      * 当前请求认证上下文
      */
@@ -120,7 +118,10 @@ public class AuthServiceImpl implements IAuthService {
     private final AuthenticationSession authenticationSession;
     private final LoginLogPublisher loginLogPublisher;
     private final TotpVerificationService totpVerification;
-    private final LoginProtectionService loginProtectionService;
+    private final ISecurityPolicyService securityPolicyService;
+    private final ISecurityEventService securityEventService;
+    private final ISecurityBanService securityBanService;
+    private final RedisConnectionFactory redisConnectionFactory;
     private final PlatformTransactionManager transactionManager;
 
     /**
@@ -130,14 +131,8 @@ public class AuthServiceImpl implements IAuthService {
      */
     @Override
     public AuthUserVO getUserInfo() {
-        SysUser user = sysUserService.getById(authenticationContext.getUserId());
-        if (user == null) {
-            throw new UserNotFoundException("当前登录用户不存在");
-        }
-        if (SysUserStatus.DISABLED.matches(user.getStatus())) {
-            throw new UserDisableException("用户已被禁用");
-        }
-        UserInfo userInfo = buildUserInfo(user);
+        SysUser user = getCurrentActiveUser();
+        UserInfo userInfo = sysUserService.getUserAuthorizationSnapshot(user);
         authenticationSession.updateUserInfo(userInfo);
         AuthUserVO result = BeanConvertUtils.convert(userInfo, AuthUserVO.class);
         // 个人资料只返回给当前账号，不向公共认证快照加入联系方式或重复查询组织信息。
@@ -193,16 +188,9 @@ public class AuthServiceImpl implements IAuthService {
     @Lock4j(name = "system:organization")
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AuthUserVO updateUserProfile(AuthProfileUpdateDTO parameter) {
-        Long userId = authenticationContext.getUserId();
-        SysUser originalUser = sysUserService.getById(userId);
-        if (originalUser == null) {
-            throw new UserNotFoundException("当前登录用户不存在");
-        }
-        if (SysUserStatus.DISABLED.matches(originalUser.getStatus())) {
-            throw new UserDisableException("用户已被禁用");
-        }
+        SysUser originalUser = getCurrentActiveUser();
         SysUser user = BeanConvertUtils.convert(parameter, SysUser.class);
-        user.setId(userId);
+        user.setId(originalUser.getId());
         user.setAvatar(parameter.getAvatar() == null ? null : parameter.getAvatar().replace("&#61;", "="));
         // 部门和备注配置了ALWAYS更新策略，必须保留原值；共用组织锁避免覆盖管理员并发修改。
         user.setDeptId(originalUser.getDeptId());
@@ -229,13 +217,7 @@ public class AuthServiceImpl implements IAuthService {
         if (RedisUtils.rateLimiter("auth:passwordUpdate:" + userId, RateType.OVERALL, 5, 60, 120) < 0) {
             throw new TooManyRequestsException("密码修改操作过于频繁，请稍后重试");
         }
-        SysUser user = sysUserService.getById(userId);
-        if (user == null) {
-            throw new UserNotFoundException("当前登录用户不存在");
-        }
-        if (SysUserStatus.DISABLED.matches(user.getStatus())) {
-            throw new UserDisableException("用户已被禁用");
-        }
+        SysUser user = getCurrentActiveUser();
         // 原密码输错属于本次提交错误，不使用会触发前端退出登录的认证异常。
         if (!BCryptUtils.matches(parameter.getOldPassword(), user.getPassword())) {
             throw new IllegalArgumentException("原密码不正确");
@@ -261,7 +243,11 @@ public class AuthServiceImpl implements IAuthService {
      */
     @Override
     public LoginCaptchaVO createCaptcha(String clientAddress) {
-        loginProtectionService.checkRequest("CAPTCHA", clientAddress, null);
+        SysSecurityPolicy ratePolicy = securityPolicyService
+                .getEnabledSecurityPoliciesByRuleCodes(List.of("CAPTCHA_RATE")).get("CAPTCHA_RATE");
+        if (ratePolicy != null) {
+            evaluatePolicy(ratePolicy, clientAddress, null, true);
+        }
         LoginCaptchaVO result = new LoginCaptchaVO();
         result.setEnabled(configService.isLoginCaptchaEnabled());
         // 关闭时只告知页面当前状态，避免签发无用的挑战和 Redis 记录。
@@ -286,7 +272,10 @@ public class AuthServiceImpl implements IAuthService {
     @Override
     public LoginResultVO login(AuthLoginDTO loginDTO) {
         String clientAddress = IPUtils.getClientIpAddress();
-        loginProtectionService.checkRequest("LOGIN", clientAddress, loginDTO.getUsername());
+        // 一次请求共用同一版策略，入口检查和失败记账不会因管理员中途改配置而使用不同阈值。
+        Map<String, SysSecurityPolicy> policies = securityPolicyService
+                .getEnabledSecurityPoliciesByRuleCodes(List.of("LOGIN_RATE", "MULTI_FAILURE", "ACCOUNT_FAILURE"));
+        checkLoginRequest(policies, clientAddress, loginDTO.getUsername());
         String loginName = loginDTO.getUsername().toLowerCase(Locale.ROOT);
         if (RedisUtils.rateLimiter("auth:loginUser:" + loginName, RateType.OVERALL, 10, 60, 120) < 0) {
             throw new TooManyRequestsException("登录请求过于频繁，请稍后重试");
@@ -304,7 +293,7 @@ public class AuthServiceImpl implements IAuthService {
             // 使用数据库确认的账号归集不同写法的登录，避免同一账号被拆成多个限流主体。
             String username = user == null ? loginDTO.getUsername() : user.getUsername();
             try {
-                loginProtectionService.checkAccountRestrictions(clientAddress, username);
+                checkLoginRestriction(policies.get("ACCOUNT_FAILURE"), clientAddress, username);
             } catch (TooManyRequestsException exception) {
                 remark = null;
                 throw exception;
@@ -312,7 +301,7 @@ public class AuthServiceImpl implements IAuthService {
             if (user == null || !BCryptUtils.matches(loginDTO.getPassword(), user.getPassword())) {
                 credentialFailureUserId = user == null ? null : user.getId();
                 remark = "用户名不存在或密码错误";
-                loginProtectionService.addCredentialFailure(clientAddress, username);
+                addCredentialFailure(policies, clientAddress, username);
                 throw new UserPasswordNotMatchException(remark);
             }
             if (SysUserStatus.DISABLED.matches(user.getStatus())) {
@@ -383,11 +372,15 @@ public class AuthServiceImpl implements IAuthService {
         }
         Long userId = Long.valueOf(challenge.get("userId"));
         limitTwoFactorAttempts(userId);
+        Map<String, SysSecurityPolicy> policies = securityPolicyService
+                .getEnabledSecurityPoliciesByRuleCodes(List.of("MULTI_FAILURE", "ACCOUNT_FAILURE"));
+        SysSecurityPolicy accountPolicy = policies.get("ACCOUNT_FAILURE");
         try {
-            return getLoginTransaction().execute(status -> authenticateChallenge(parameter, address, challengeKey, challenge, userId));
+            return getLoginTransaction().execute(status ->
+                    authenticateChallenge(parameter, address, challengeKey, challenge, userId, accountPolicy));
         } catch (LoginCodeMismatchException exception) {
             // 只有动态码实际错误才影响策略，过期挑战、并发消费或账号变更均不计入。
-            loginProtectionService.addCredentialFailure(address, exception.username);
+            addCredentialFailure(policies, address, exception.username);
             throw exception;
         }
     }
@@ -400,13 +393,14 @@ public class AuthServiceImpl implements IAuthService {
      * @param challengeKey 待消费的挑战键
      * @param challenge 已签发的凭证快照
      * @param userId 挑战所属用户
+     * @param accountPolicy 本次请求使用的账号限制策略
      * @return 正式会话或找回结果
      */
     private LoginResultVO authenticateChallenge(TwoFactorLoginDTO parameter, String address, String challengeKey,
-                                                Map<String, String> challenge, Long userId) {
+                                                Map<String, String> challenge, Long userId, SysSecurityPolicy accountPolicy) {
         SysUser user = lockActiveUser(userId);
         LogStatus status = LogStatus.FAILURE;
-        loginProtectionService.checkAccountRestrictions(address, user.getUsername());
+        checkLoginRestriction(accountPolicy, address, user.getUsername());
         String remark = "两步验证失败";
         Long credentialFailureUserId = null;
         try {
@@ -588,6 +582,22 @@ public class AuthServiceImpl implements IAuthService {
     }
 
     /**
+     * 查询当前登录账号并确认账号仍可用。
+     *
+     * @return 当前有效账号
+     */
+    private SysUser getCurrentActiveUser() {
+        SysUser user = sysUserService.getById(authenticationContext.getUserId());
+        if (user == null) {
+            throw new UserNotFoundException("当前登录用户不存在");
+        }
+        if (SysUserStatus.DISABLED.matches(user.getStatus())) {
+            throw new UserDisableException("用户已被禁用");
+        }
+        return user;
+    }
+
+    /**
      * 查询指定用户的有效绑定，未开启时返回空。
      *
      * @param userId 用户主键
@@ -736,7 +746,7 @@ public class AuthServiceImpl implements IAuthService {
      * @return 正式登录结果
      */
     private LoginResultVO completeLogin(SysUser user, String address) {
-        UserInfo userInfo = buildUserInfo(user);
+        UserInfo userInfo = sysUserService.getUserAuthorizationSnapshot(user);
         // 先写消息再签发令牌，签发失败时消息随登录事务回滚。
         String content = address == null ? "你的账号已成功登录。" : "你的账号已成功登录，登录 IP 为 " + address + "。";
         noticeService.addSystemMessages(Set.of(user.getId()), "账号登录成功", content);
@@ -793,77 +803,228 @@ public class AuthServiceImpl implements IAuthService {
     }
 
     /**
-     * 构建用户、部门、岗位和角色授权快照，登录时一次性展开各角色的有效部门范围。
+     * 验证密码前检查登录频率和该来源已触发的多账号限制。
      *
-     * @param user 登录用户
-     * @return 包含部门、岗位和角色授权范围的登录信息
+     * @param policies 本次请求启用的策略，按策略编号降序排列
+     * @param address 客户端地址
+     * @param username 提交的登录账号
      */
-    private UserInfo buildUserInfo(SysUser user) {
-        UserInfo info = BeanConvertUtils.convert(user, UserInfo.class);
-        info.setLoginType(AuthUserType.SYSTEM);
-        // 超级管理员无需配置角色；其全部权限由可信账号身份统一放行。
-        List<RoleInfo> roles = info.isSuperAdministrator() ? List.of() : roleService.getRoleInfoListByUserId(user.getId());
-        info.setRoleInfoList(roles);
-        info.setRoleCodeSet(roles.stream().map(RoleInfo::getRoleCode)
-                .collect(Collectors.toCollection(LinkedHashSet::new)));
-        info.setPermissionRoleIds(permissionService.getPermissionRoleIds(roles));
-        info.setPermissionCodeSet(new LinkedHashSet<>(info.getPermissionRoleIds().keySet()));
-        info.setMenuIdSet(permissionService.getMenuIdsByRoleIds(roles.stream().map(RoleInfo::getRoleId)
-                .collect(Collectors.toSet())));
+    private void checkLoginRequest(Map<String, SysSecurityPolicy> policies, String address, String username) {
+        // 同时启用多条入口策略时沿用策略编号降序，先命中的拒绝动作决定本次响应。
+        for (SysSecurityPolicy policy : policies.values()) {
+            if ("LOGIN_RATE".equals(policy.getRuleCode())) {
+                evaluatePolicy(policy, address, username, true);
+            } else if ("MULTI_FAILURE".equals(policy.getRuleCode())) {
+                // 多账号失败只在凭据错误后累计，登录入口只检查已经生效的处置。
+                checkLoginRestriction(policy, address, username);
+            }
+        }
+    }
 
-        List<PostInfo> posts = postMapper.getPostInfoListByUserId(user.getId());
-        Set<Long> departmentIds = new LinkedHashSet<>();
-        if (user.getDeptId() != null) {
-            departmentIds.add(user.getDeptId());
+    /**
+     * 检查来源或账号已生效的冷却和限流处置。
+     *
+     * @param policy 本次限制策略，未启用时为空
+     * @param address 客户端地址
+     * @param username 规范账号名，未知账号使用提交值
+     */
+    private void checkLoginRestriction(SysSecurityPolicy policy, String address, String username) {
+        if (policy != null && ("LIMIT".equals(policy.getActionType()) || "COOLDOWN".equals(policy.getActionType()))) {
+            evaluatePolicy(policy, address, username, false);
         }
-        for (PostInfo post : posts) {
-            if (post.getDeptId() != null) {
-                departmentIds.add(post.getDeptId());
+    }
+
+    /**
+     * 统计凭据失败及来源尝试过的不同账号。
+     *
+     * @param policies 本次请求启用的策略
+     * @param address 客户端地址
+     * @param username 登录表单中的用户名
+     */
+    private void addCredentialFailure(Map<String, SysSecurityPolicy> policies, String address, String username) {
+        // 来源策略可能立即封禁并中断请求，先记账号失败，确保两条策略都能处理本次错误。
+        for (String code : List.of("ACCOUNT_FAILURE", "MULTI_FAILURE")) {
+            SysSecurityPolicy policy = policies.get(code);
+            if (policy != null) {
+                evaluatePolicy(policy, address, username, true);
             }
         }
-        Set<Long> customRoleIds = new LinkedHashSet<>();
-        boolean includeDescendants = false;
-        for (RoleInfo role : roles) {
-            info.getRoleDepartmentIds().put(role.getRoleId(), new LinkedHashSet<>());
-            switch (DataScopeType.fromCode(role.getDataScope())) {
-                case CUSTOM_DEPARTMENTS -> customRoleIds.add(role.getRoleId());
-                case DEPARTMENT_AND_DESCENDANTS -> includeDescendants = true;
-                case ALL, OWN_DEPARTMENT, SELF -> {
-                    // 这些范围不需要额外加载角色部门关系或下级部门。
+    }
+
+    /**
+     * 统计本次尝试或检查当前处置，并在命中策略时记录事件。
+     *
+     * @param policy 已启用的策略
+     * @param address 来源 IP
+     * @param username 登录账号，验证码入口为空
+     * @param countAttempt 是否将本次尝试计入统计窗口
+     */
+    private void evaluatePolicy(SysSecurityPolicy policy, String address, String username, boolean countAttempt) {
+        String account = username == null ? ""
+                : Normalizer.normalize(username.strip(), Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+        String subject = "ACCOUNT_FAILURE".equals(policy.getRuleCode()) ? account : address;
+        String prefix = "security:{" + policy.getId() + ":" + policy.getRevision() + ":" + DigestUtils.sha256Hex(subject) + "}:";
+        boolean requestRule = policy.getRuleCode().endsWith("_RATE");
+        String action = policy.getActionType();
+        if (!countAttempt) {
+            long activeUntil = RedisUtils.getAtomicValue(prefix + "active");
+            if (activeUntil == 0L) {
+                return;
+            }
+            // 冷却检查只读主节点，不会扣减配额；旧标记 1 的有效期由 Redis 控制。
+            if ("COOLDOWN".equals(action)) {
+                if (activeUntil == 1L || activeUntil > RedisUtils.getServerTimeMillis(redisConnectionFactory, prefix)) {
+                    throw new TooManyRequestsException("请求过于频繁，请稍后重试");
+                }
+                return;
+            }
+        }
+        boolean hit = false;
+        boolean denied = false;
+        long expiresAt = 0L;
+        long windowMillis = Duration.ofMinutes(policy.getWindowMinutes()).toMillis();
+        long windowNumber;
+
+        // 不同账号或来源独立计数。同一主体的多个实例共同决定本次是否建立处置。
+        RLock lock = RedisUtils.getClient().getLock(prefix + "lock");
+        try {
+            if (!lock.tryLock(5, TimeUnit.SECONDS)) {
+                throw new TooManyRequestsException("登录请求过于频繁，请稍后重试");
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new LockException("等待登录防护检查时被中断", exception);
+        }
+        try {
+            long now = RedisUtils.getServerTimeMillis(redisConnectionFactory, prefix);
+            windowNumber = now / windowMillis;
+            RBatch changes = RedisUtils.getClient().createBatch(BatchOptions.defaults()
+                    .executionMode(BatchOptions.ExecutionMode.IN_MEMORY_ATOMIC));
+            if (countAttempt) {
+                long count = addWindowAttempt(changes, prefix, windowNumber, (windowNumber + 1) * windowMillis,
+                        "MULTI_FAILURE".equals(policy.getRuleCode()), DigestUtils.sha256Hex(account), policy.getTriggerCount());
+                // 请求频率允许用满配额，凭据错误达到阈值即触发策略。
+                hit = requestRule ? count > policy.getTriggerCount() : count >= policy.getTriggerCount();
+            }
+            if ("LIMIT".equals(action) || "COOLDOWN".equals(action)) {
+                expiresAt = getRestrictionExpiry(changes, prefix, now, hit, policy.getDurationMinutes());
+            } else if (hit && "REJECT".equals(action)) {
+                expiresAt = (windowNumber + 1) * windowMillis;
+                denied = true;
+            }
+            RFuture<Long> quotaUsed = null;
+            if (expiresAt > now && (requestRule || !countAttempt)) {
+                if ("LIMIT".equals(action)) {
+                    Duration lifetime = Duration.ofMillis(Math.min(60_000L, expiresAt - now));
+                    quotaUsed = RedisUtils.incrAtomicValueAsync(changes, prefix + "quota", lifetime);
+                } else if ("COOLDOWN".equals(action)) {
+                    denied = true;
                 }
             }
-        }
-        if (!customRoleIds.isEmpty()) {
-            for (SysRoleDept relation : userMapper.getRoleDepartmentsByRoleIds(customRoleIds)) {
-                info.getRoleDepartmentIds().get(relation.getRoleId()).add(relation.getDeptId());
-                departmentIds.add(relation.getDeptId());
+            // 窗口计数、首次处置及本次配额一起提交，避免只记了失败次数却漏掉冷却或扣减。
+            changes.execute();
+            if (quotaUsed != null) {
+                denied = quotaUsed.resultNow() > policy.getRatePerMinute();
             }
+        } finally {
+            lock.unlock();
         }
 
-        // 主部门、岗位部门和自定义范围共用一次祖先链校验。
-        Map<Long, DepartmentInfo> departments = departmentIds.isEmpty() ? Map.of()
-                : deptMapper.getValidDepartmentsByIds(departmentIds).stream()
-                .collect(Collectors.toMap(DepartmentInfo::getDeptId, department -> department));
-        info.setDepartmentInfo(user.getDeptId() == null ? null : departments.get(user.getDeptId()));
-        info.setPostInfoList(posts.stream()
-                .filter(post -> post.getDeptId() == null || departments.containsKey(post.getDeptId())).toList());
-        Set<Long> descendantIds = includeDescendants && info.getDepartmentInfo() != null
-                ? deptMapper.getValidDepartmentAndDescendantIds(user.getDeptId()) : Set.of();
-        for (RoleInfo role : roles) {
-            Set<Long> roleDepartments = info.getRoleDepartmentIds().get(role.getRoleId());
-            switch (DataScopeType.fromCode(role.getDataScope())) {
-                case CUSTOM_DEPARTMENTS -> roleDepartments.retainAll(departments.keySet());
-                case OWN_DEPARTMENT -> {
-                    if (info.getDepartmentInfo() != null) {
-                        roleDepartments.add(user.getDeptId());
-                    }
-                }
-                case DEPARTMENT_AND_DESCENDANTS -> roleDepartments.addAll(descendantIds);
-                case ALL, SELF -> {
-                    // 全部及本人范围由角色范围类型表达，不依赖部门集合。
-                }
+        if (hit) {
+            // 数据库以同策略、主体和窗口聚合事件，封禁与通知由首次命中的事务创建。
+            long hitWindow = windowNumber + 1;
+            String restrictionKey = expiresAt == 0 ? null : prefix + ("REJECT".equals(action) ? "count" : "active");
+            securityEventService.addSecurityEvent(policy, DigestUtils.sha256Hex(prefix + hitWindow), address, username,
+                    restrictionKey, expiresAt, hitWindow * windowMillis);
+            if ("BLOCK".equals(action)) {
+                securityBanService.checkIpAccess(address);
             }
         }
-        return info;
+        if (denied) {
+            throw new TooManyRequestsException("请求过于频繁，请稍后重试");
+        }
+    }
+
+    /**
+     * 将当前窗口的计数或账号去重写入同一批次，并返回本次操作后的计数。
+     *
+     * @param changes 持有主体锁时提交的写入批次
+     * @param prefix 策略和主体共用的键前缀
+     * @param windowNumber 当前统计窗口编号
+     * @param endsAt 窗口的结束时间戳
+     * @param distinct 是否按失败账号去重
+     * @param accountHash 规范账号名摘要
+     * @param threshold 触发阈值，也是去重集合的容量上限
+     * @return 本次尝试后的次数或不同账号数
+     */
+    private long addWindowAttempt(RBatch changes, String prefix, long windowNumber, long endsAt,
+                                  boolean distinct, String accountHash, int threshold) {
+        String windowKey = prefix + "window";
+        String countKey = prefix + "count";
+        boolean newWindow = RedisUtils.getAtomicValue(windowKey) != windowNumber;
+        Instant deadline = Instant.ofEpochMilli(endsAt);
+        if (newWindow) {
+            changes.getBucket(countKey).deleteAsync();
+            changes.getBucket(windowKey, LongCodec.INSTANCE).setAsync(windowNumber);
+            changes.getBucket(windowKey).expireAsync(deadline);
+        }
+        long count;
+        if (distinct) {
+            count = 0;
+            boolean addAccount = true;
+            if (!newWindow) {
+                // 从主节点一起读取集合大小和成员关系，避免副本延迟导致重复账号计数。
+                RBatch snapshot = RedisUtils.getClient().createBatch(BatchOptions.defaults()
+                        .executionMode(BatchOptions.ExecutionMode.REDIS_WRITE_ATOMIC));
+                RFuture<Integer> size = snapshot.getSet(countKey, StringCodec.INSTANCE).sizeAsync();
+                RFuture<Boolean> present = snapshot.getSet(countKey, StringCodec.INSTANCE).containsAsync(accountHash);
+                snapshot.execute();
+                count = size.resultNow();
+                addAccount = count < threshold && !present.resultNow();
+            }
+            if (addAccount) {
+                changes.getSet(countKey, StringCodec.INSTANCE).addAsync(accountHash);
+                count++;
+            }
+        } else {
+            count = newWindow ? 1 : RedisUtils.getAtomicValue(countKey) + 1;
+            changes.getAtomicLong(countKey).incrementAndGetAsync();
+        }
+        changes.getBucket(countKey).expireAsync(deadline);
+        return count;
+    }
+
+    /**
+     * 获取现行处置的到期时间，首次命中时在同一批次建立处置并重置配额。
+     *
+     * @param changes 当前主体的写入批次
+     * @param prefix 策略和主体共用的键前缀
+     * @param now Redis 当前时间戳
+     * @param hit 本次尝试是否命中阈值
+     * @param minutes 配置的处置时长
+     * @return 处置到期时间戳，没有生效处置时为零
+     */
+    private long getRestrictionExpiry(RBatch changes, String prefix, long now, boolean hit, int minutes) {
+        String activeKey = prefix + "active";
+        long activeUntil = RedisUtils.getAtomicValue(activeKey);
+        if (activeUntil == 1L) {
+            // 旧标记只存 1，从相同主节点取剩余期限，避免读到尚未同步的副本。
+            RBatch snapshot = RedisUtils.getClient().createBatch(BatchOptions.defaults()
+                    .executionMode(BatchOptions.ExecutionMode.REDIS_WRITE_ATOMIC));
+            RFuture<Long> remaining = snapshot.getBucket(activeKey).remainTimeToLiveAsync();
+            snapshot.execute();
+            activeUntil = now + Math.max(0L, remaining.resultNow());
+        }
+        if (activeUntil > now) {
+            return activeUntil;
+        }
+        if (!hit) {
+            return 0L;
+        }
+        long expiresAt = now + Duration.ofMinutes(minutes).toMillis();
+        changes.getBucket(activeKey, LongCodec.INSTANCE).setAsync(expiresAt);
+        changes.getBucket(activeKey).expireAsync(Instant.ofEpochMilli(expiresAt));
+        changes.getBucket(prefix + "quota").deleteAsync();
+        return expiresAt;
     }
 }

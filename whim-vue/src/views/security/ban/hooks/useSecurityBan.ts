@@ -4,13 +4,15 @@ import { NSpace, NTag, type DataTableColumns } from 'naive-ui'
 import { TableAction, useDataTable } from '@/components/dataTable'
 import { useFormDialog } from '@/components/formDialog'
 import { useUserStore } from '@/stores/modules/user'
-import { banStatusLabels, type SecurityBan, type SecurityBanFilters } from './types'
+import { useDictStore } from '@/stores/modules/dict'
+import type { SecurityBan, SecurityBanFilters } from './types'
 import { addBan, clearSecurityBanHistory, getBanPage, releaseBan } from './api'
 import BanForm from '../form.vue'
 import ReleaseBanForm from '../ReleaseBanForm.vue'
 
 export function useSecurityBan() {
   const user = useUserStore()
+  const dictionary = useDictStore()
   const route = useRoute()
   const router = useRouter()
   const { openFormDialog, openConfirmDialog } = useFormDialog()
@@ -20,21 +22,26 @@ export function useSecurityBan() {
   const canViewEvent = computed(() => user.hasPermission('system:securityEvent:page'))
   const selected = ref<SecurityBan>()
   const showDetail = ref(false)
-  const statusOptions = Object.entries(banStatusLabels).map(([value, label]) => ({ value, label }))
+  const statusOptions = computed(() => dictionary.getDictOptions('sys_security_ban_status')
+    .filter(item => ['ACTIVE', 'RELEASED', 'EXPIRED'].includes(item.value))
+    .map(({ value, label }) => ({ value, label })))
+  const banStatus = (row: SecurityBan) => dictionary.getDictData('sys_security_ban_status', row.status)
+  const banSource = (row: SecurityBan) =>
+    dictionary.getDictData('sys_security_ban_source', row.eventId == null ? 'MANUAL' : 'AUTO').label
+  const banExpiry = (row: SecurityBan) =>
+    row.expiresAt ?? dictionary.getDictData('sys_security_ban_duration', 'true').label
   const columns = computed<DataTableColumns<SecurityBan>>(() => [
     { title: 'IP / 网段', key: 'address' },
-    { title: '封禁来源', key: 'eventId', render: (row) => (row.eventId ? '自动策略' : '人工封禁') },
+    { title: '封禁来源', key: 'eventId', render: banSource },
     { title: '封禁原因', key: 'reason', ellipsis: { tooltip: true } },
-    { title: '到期时间', key: 'expiresAt', render: (row) => row.expiresAt ?? '永久' },
+    { title: '到期时间', key: 'expiresAt', render: banExpiry },
     {
       title: '状态',
       key: 'status',
-      render: (row) =>
-        h(
-          NTag,
-          { type: row.status === 'ACTIVE' ? 'warning' : 'default', bordered: false },
-          () => banStatusLabels[row.status],
-        ),
+      render: (row) => {
+        const status = banStatus(row)
+        return h(NTag, { type: status.listClass, bordered: false }, () => status.label)
+      },
     },
     {
       title: '操作',
@@ -77,7 +84,7 @@ export function useSecurityBan() {
         {
           key: 'status',
           label: '状态',
-          format: (row) => (row.status ? banStatusLabels[row.status] : ''),
+          format: (row) => row.status ? dictionary.getDictData('sys_security_ban_status', row.status).label : '',
         },
         { key: 'eventId', label: '关联事件' },
       ],
@@ -145,6 +152,9 @@ export function useSecurityBan() {
     registerTable,
     form: table.searchModel,
     statusOptions,
+    banStatus,
+    banSource,
+    banExpiry,
     selected,
     showDetail,
     openAdd,

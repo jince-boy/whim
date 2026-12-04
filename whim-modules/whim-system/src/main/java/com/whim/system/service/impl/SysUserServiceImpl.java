@@ -7,6 +7,9 @@ import com.baomidou.mybatisplus.extension.toolkit.Db;
 import com.whim.core.auth.AuthenticationContext;
 import com.whim.core.auth.AuthenticationSession;
 import com.whim.core.auth.constants.AuthUserType;
+import com.whim.core.auth.model.DepartmentInfo;
+import com.whim.core.auth.model.PostInfo;
+import com.whim.core.auth.model.RoleInfo;
 import com.whim.core.auth.model.UserInfo;
 import com.whim.core.constant.CacheKeys;
 import com.whim.core.exception.AccessDeniedException;
@@ -22,6 +25,7 @@ import com.whim.mybatisplus.model.vo.PageDataVO;
 import com.whim.mybatisplus.permission.DataPermissionContext;
 import com.whim.redis.utils.CacheUtils;
 import com.whim.system.mapper.SysDeptMapper;
+import com.whim.system.mapper.SysPostMapper;
 import com.whim.system.mapper.SysUserMapper;
 import com.whim.system.model.dto.file.SysFileUploadDTO;
 import com.whim.system.model.dto.user.SysUserAddDTO;
@@ -35,6 +39,7 @@ import com.whim.system.model.entity.SysDept;
 import com.whim.system.model.entity.SysFile;
 import com.whim.system.model.entity.SysPost;
 import com.whim.system.model.entity.SysRole;
+import com.whim.system.model.entity.SysRoleDept;
 import com.whim.system.model.entity.SysUser;
 import com.whim.system.model.entity.SysUserPost;
 import com.whim.system.model.entity.SysUserRole;
@@ -47,6 +52,7 @@ import com.whim.system.model.vo.user.SysUserRolesVO;
 import com.whim.system.model.vo.user.SysUserVO;
 import com.whim.system.service.ISysFileService;
 import com.whim.system.service.ISysNoticeService;
+import com.whim.system.service.ISysPermissionService;
 import com.whim.system.service.ISysPostService;
 import com.whim.system.service.ISysRoleService;
 import com.whim.system.service.ISysUserPostService;
@@ -89,8 +95,10 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     private final ISysPostService postService;
     private final ISysUserPostService userPostService;
     private final ISysRoleService roleService;
+    private final ISysPermissionService permissionService;
     private final ISysUserRoleService userRoleService;
     private final SysDeptMapper deptMapper;
+    private final SysPostMapper postMapper;
     private final ISysFileService fileService;
 
     /**
@@ -291,6 +299,82 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     @Override
     public SysUser getByUsername(String username) {
         return lambdaQuery().eq(SysUser::getUsername, username.toLowerCase(Locale.ROOT)).one();
+    }
+
+    /**
+     * 构建用户、部门、岗位和角色授权快照，登录时一次性展开各角色的有效部门范围。
+     *
+     * @param user 已从数据库读取并确认有效的系统账号
+     * @return 包含部门、岗位和角色授权范围的登录信息
+     */
+    @Override
+    public UserInfo getUserAuthorizationSnapshot(SysUser user) {
+        UserInfo info = BeanConvertUtils.convert(user, UserInfo.class);
+        info.setLoginType(AuthUserType.SYSTEM);
+        // 超级管理员无需配置角色；其全部权限由可信账号身份统一放行。
+        List<RoleInfo> roles = info.isSuperAdministrator() ? List.of() : roleService.getRoleInfoListByUserId(user.getId());
+        info.setRoleInfoList(roles);
+        info.setRoleCodeSet(roles.stream().map(RoleInfo::getRoleCode)
+                .collect(Collectors.toCollection(LinkedHashSet::new)));
+        info.setPermissionRoleIds(permissionService.getPermissionRoleIds(roles));
+        info.setPermissionCodeSet(new LinkedHashSet<>(info.getPermissionRoleIds().keySet()));
+        info.setMenuIdSet(permissionService.getMenuIdsByRoleIds(roles.stream().map(RoleInfo::getRoleId)
+                .collect(Collectors.toSet())));
+
+        List<PostInfo> posts = postMapper.getPostInfoListByUserId(user.getId());
+        Set<Long> departmentIds = new LinkedHashSet<>();
+        if (user.getDeptId() != null) {
+            departmentIds.add(user.getDeptId());
+        }
+        for (PostInfo post : posts) {
+            if (post.getDeptId() != null) {
+                departmentIds.add(post.getDeptId());
+            }
+        }
+        Set<Long> customRoleIds = new LinkedHashSet<>();
+        boolean includeDescendants = false;
+        for (RoleInfo role : roles) {
+            info.getRoleDepartmentIds().put(role.getRoleId(), new LinkedHashSet<>());
+            switch (DataScopeType.fromCode(role.getDataScope())) {
+                case CUSTOM_DEPARTMENTS -> customRoleIds.add(role.getRoleId());
+                case DEPARTMENT_AND_DESCENDANTS -> includeDescendants = true;
+                case ALL, OWN_DEPARTMENT, SELF -> {
+                    // 这些范围不需要额外加载角色部门关系或下级部门。
+                }
+            }
+        }
+        if (!customRoleIds.isEmpty()) {
+            for (SysRoleDept relation : baseMapper.getRoleDepartmentsByRoleIds(customRoleIds)) {
+                info.getRoleDepartmentIds().get(relation.getRoleId()).add(relation.getDeptId());
+                departmentIds.add(relation.getDeptId());
+            }
+        }
+
+        // 主部门、岗位部门和自定义范围共用一次祖先链校验。
+        Map<Long, DepartmentInfo> departments = departmentIds.isEmpty() ? Map.of()
+                : deptMapper.getValidDepartmentsByIds(departmentIds).stream()
+                .collect(Collectors.toMap(DepartmentInfo::getDeptId, department -> department));
+        info.setDepartmentInfo(user.getDeptId() == null ? null : departments.get(user.getDeptId()));
+        info.setPostInfoList(posts.stream()
+                .filter(post -> post.getDeptId() == null || departments.containsKey(post.getDeptId())).toList());
+        Set<Long> descendantIds = includeDescendants && info.getDepartmentInfo() != null
+                ? deptMapper.getValidDepartmentAndDescendantIds(user.getDeptId()) : Set.of();
+        for (RoleInfo role : roles) {
+            Set<Long> roleDepartments = info.getRoleDepartmentIds().get(role.getRoleId());
+            switch (DataScopeType.fromCode(role.getDataScope())) {
+                case CUSTOM_DEPARTMENTS -> roleDepartments.retainAll(departments.keySet());
+                case OWN_DEPARTMENT -> {
+                    if (info.getDepartmentInfo() != null) {
+                        roleDepartments.add(user.getDeptId());
+                    }
+                }
+                case DEPARTMENT_AND_DESCENDANTS -> roleDepartments.addAll(descendantIds);
+                case ALL, SELF -> {
+                    // 全部及本人范围由角色范围类型表达，不依赖部门集合。
+                }
+            }
+        }
+        return info;
     }
 
     /**

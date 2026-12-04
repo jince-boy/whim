@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useSecurityBanForm } from './hooks/useSecurityBanForm'
 import { banRules } from './hooks/rule'
-const { formRef, formModel } = useSecurityBanForm()
+const { formRef, formModel, durationOptions } = useSecurityBanForm()
 defineExpose({ formRef, formModel })
 </script>
 <template>
@@ -12,8 +12,7 @@ defineExpose({ formRef, formModel })
     <n-form-item label="封禁期限">
       <n-radio-group v-model:value="formModel.permanent">
         <n-space>
-          <n-radio :value="false">限时封禁</n-radio>
-          <n-radio :value="true">永久封禁</n-radio>
+          <n-radio v-for="item in durationOptions" :key="item.value" :value="item.value === 'true'">{{ item.label }}</n-radio>
         </n-space>
       </n-radio-group>
     </n-form-item>

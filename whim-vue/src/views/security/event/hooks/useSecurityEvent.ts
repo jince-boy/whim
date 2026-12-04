@@ -4,14 +4,15 @@ import { NTag, type DataTableColumns } from 'naive-ui'
 import { TableAction, useDataTable } from '@/components/dataTable'
 import { useFormDialog } from '@/components/formDialog'
 import { useUserStore } from '@/stores/modules/user'
-import { actionLabels, ruleDefinitions } from '../../policy/hooks/types'
-import { clearSecurityEventHistory, getEventPage } from './api'
-import { restrictionLabels, type SecurityEvent, type SecurityEventFilters } from './types'
+import { useDictStore } from '@/stores/modules/dict'
+import { clearSecurityEventHistory, getEventPage, getEventRuleOptions } from './api'
+import type { SecurityEvent, SecurityEventFilters } from './types'
 
 export function useSecurityEvent() {
   const route = useRoute()
   const router = useRouter()
   const user = useUserStore()
+  const dictionary = useDictStore()
   const { openConfirmDialog } = useFormDialog()
   const canClean = computed(() => user.hasPermission('system:securityEvent:clean'))
   const canView = computed(() => user.hasPermission('system:securityEvent:page'))
@@ -20,40 +21,53 @@ export function useSecurityEvent() {
   const showDetail = ref(false)
   const pageActive = ref(true)
   const elapsedSeconds = ref(0)
+  const ruleOptions = ref<{ label: string; value: string }[]>([])
+  const loadingRules = ref(false)
   let receivedAt = 0
+
+  async function loadRuleOptions(open: boolean) {
+    if (!open || !canView.value || loadingRules.value || ruleOptions.value.length) return
+    loadingRules.value = true
+    try {
+      const response = await getEventRuleOptions()
+      ruleOptions.value = response.data.map(rule => ({ label: rule.ruleName, value: rule.ruleCode }))
+    } catch {
+      // 请求层已提示错误，下次打开筛选框时重新获取。
+      ruleOptions.value = []
+    } finally {
+      loadingRules.value = false
+    }
+  }
 
   function remaining(row: SecurityEvent) {
     return Math.max(0, (row.remainingSeconds ?? 0) - elapsedSeconds.value)
   }
 
-  function restrictionLabel(row: SecurityEvent) {
-    if (row.restrictionStatus !== 'ACTIVE') return restrictionLabels[row.restrictionStatus]
+  function restrictionDisplay(row: SecurityEvent) {
     const seconds = remaining(row)
-    if (!seconds) return restrictionLabels.ENDED
+    const code = row.restrictionStatus === 'ACTIVE' && !seconds ? 'ENDED' : row.restrictionStatus
+    const status = dictionary.getDictData('sys_security_restriction_status', code)
+    if (code !== 'ACTIVE') return status
     const hours = Math.floor(seconds / 3600)
     const minutes = Math.floor((seconds % 3600) / 60)
     const duration = (hours ? `${hours}小时` : '') + (minutes ? `${minutes}分` : '') + `${seconds % 60}秒`
-    return `风控中 · 剩余 ${duration}`
+    return { ...status, label: `${status.label} · 剩余 ${duration}` }
   }
-  const ruleOptions = Object.entries(ruleDefinitions).map(([value, item]) => ({
-    label: item.label,
-    value,
-  }))
+  const actionLabel = (row: SecurityEvent) => dictionary.getDictData('sys_security_action', row.actionType).label
   const columns: DataTableColumns<SecurityEvent> = [
     { title: '命中策略', key: 'ruleName' },
     { title: '首次来源 IP', key: 'ipAddress' },
     { title: '首次涉及账号', key: 'username', render: (row) => row.username || '—' },
     { title: '命中次数', key: 'hitCount' },
     { title: '最近触发', key: 'lastTime' },
-    { title: '处置方式', key: 'actionType', render: (row) => actionLabels[row.actionType] },
+    { title: '处置方式', key: 'actionType', render: actionLabel },
     {
       title: '本次风控状态',
       key: 'restrictionStatus',
-      render: (row) => h(NTag, {
-        size: 'small',
-        bordered: false,
-        type: row.restrictionStatus === 'ACTIVE' && remaining(row) > 0 ? 'warning' : 'default',
-      }, () => restrictionLabel(row)),
+      render: (row) => {
+        const status = restrictionDisplay(row)
+        return h(NTag, { size: 'small', bordered: false, type: status.listClass }, () => status.label)
+      },
     },
     {
       title: '到期 / 解封时间',
@@ -90,7 +104,7 @@ export function useSecurityEvent() {
         {
           key: 'ruleCode',
           label: '命中策略',
-          format: (row) => (row.ruleCode ? ruleDefinitions[row.ruleCode].label : ''),
+          format: (row) => ruleOptions.value.find(option => option.value === row.ruleCode)?.label ?? row.ruleCode ?? '',
         },
         { key: 'id', label: '事件编号' },
       ],
@@ -159,6 +173,8 @@ export function useSecurityEvent() {
     form: table.searchModel,
     registerTable,
     ruleOptions,
+    loadingRules,
+    loadRuleOptions,
     canView,
     canViewBans,
     canClean,
@@ -166,7 +182,8 @@ export function useSecurityEvent() {
     submittedQuery: table.submittedQuery,
     selected,
     showDetail,
-    restrictionLabel,
+    restrictionDisplay,
+    actionLabel,
     openBan,
   }
 }

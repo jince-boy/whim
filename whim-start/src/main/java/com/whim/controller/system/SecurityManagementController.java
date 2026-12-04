@@ -13,10 +13,11 @@ import com.whim.system.model.dto.security.SecurityEventQueryDTO;
 import com.whim.system.model.dto.security.SecurityPolicyUpdateDTO;
 import com.whim.system.model.vo.security.SecurityBanVO;
 import com.whim.system.model.vo.security.SecurityEventVO;
+import com.whim.system.model.vo.security.SecurityPolicyOptionVO;
 import com.whim.system.model.vo.security.SecurityPolicyVO;
-import com.whim.system.service.impl.SecurityBanService;
-import com.whim.system.service.impl.SecurityEventService;
-import com.whim.system.service.impl.SecurityPolicyService;
+import com.whim.system.service.ISecurityBanService;
+import com.whim.system.service.ISecurityEventService;
+import com.whim.system.service.ISecurityPolicyService;
 import com.whim.web.model.Result;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -42,9 +43,9 @@ import java.util.List;
 @SystemCheckLogin
 @RequestMapping("/system/security")
 public class SecurityManagementController {
-    private final SecurityPolicyService policyService;
-    private final SecurityEventService eventService;
-    private final SecurityBanService banService;
+    private final ISecurityPolicyService policyService;
+    private final ISecurityEventService eventService;
+    private final ISecurityBanService banService;
 
     /**
      * 向静态资源服务器确认当前来源 IP 已通过全站访问检查。
@@ -65,6 +66,17 @@ public class SecurityManagementController {
     @SystemCheckPermission("system:securityPolicy:page")
     public Result<List<SecurityPolicyVO>> getSecurityPolicies() {
         return Result.success("查询成功", policyService.getSecurityPolicies());
+    }
+
+    /**
+     * 查询安全事件筛选所用的策略编码和名称，包含已停用的策略。
+     *
+     * @return 按策略编号排列的选项
+     */
+    @GetMapping("/event/ruleOptions")
+    @SystemCheckPermission("system:securityEvent:page")
+    public Result<List<SecurityPolicyOptionVO>> getSecurityEventRuleOptions() {
+        return Result.success("查询成功", policyService.getSecurityPolicyOptions());
     }
 
     /**

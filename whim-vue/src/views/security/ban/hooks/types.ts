@@ -1,4 +1,4 @@
-export const banStatusLabels = { ACTIVE: '生效中', RELEASED: '已解封', EXPIRED: '已到期' } as const
+export type BanStatus = 'ACTIVE' | 'RELEASED' | 'EXPIRED'
 export interface SecurityBanCreate {
   address: string
   permanent: boolean
@@ -18,10 +18,10 @@ export interface SecurityBan extends Pick<SecurityBanCreate, 'address' | 'reason
   releaseReason: string | null
   createTime: string
   createBy: string | number | null
-  status: keyof typeof banStatusLabels
+  status: BanStatus
 }
 export interface SecurityBanFilters {
   eventId: string
   address: string
-  status: keyof typeof banStatusLabels | null
+  status: BanStatus | null
 }
