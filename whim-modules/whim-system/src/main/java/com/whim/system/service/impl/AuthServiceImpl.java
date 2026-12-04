@@ -243,8 +243,8 @@ public class AuthServiceImpl implements IAuthService {
      */
     @Override
     public LoginCaptchaVO createCaptcha(String clientAddress) {
-        SysSecurityPolicy ratePolicy = securityPolicyService
-                .getEnabledSecurityPoliciesByRuleCodes(List.of("CAPTCHA_RATE")).get("CAPTCHA_RATE");
+        SysSecurityPolicy ratePolicy = securityPolicyService.lambdaQuery()
+                .eq(SysSecurityPolicy::getRuleCode, "CAPTCHA_RATE").eq(SysSecurityPolicy::getEnabled, true).one();
         if (ratePolicy != null) {
             evaluatePolicy(ratePolicy, clientAddress, null, true);
         }
@@ -860,11 +860,13 @@ public class AuthServiceImpl implements IAuthService {
      * @param countAttempt 是否将本次尝试计入统计窗口
      */
     private void evaluatePolicy(SysSecurityPolicy policy, String address, String username, boolean countAttempt) {
-        String account = username == null ? ""
-                : Normalizer.normalize(username.strip(), Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
-        String subject = "ACCOUNT_FAILURE".equals(policy.getRuleCode()) ? account : address;
+        String ruleCode = policy.getRuleCode();
+        String subject = "ACCOUNT_FAILURE".equals(ruleCode) ? normalizeLoginName(username) : address;
+        // 只有按来源统计不同失败账号时，才需要为去重集合计算账号摘要。
+        String accountHash = countAttempt && "MULTI_FAILURE".equals(ruleCode)
+                ? DigestUtils.sha256Hex(normalizeLoginName(username)) : null;
         String prefix = "security:{" + policy.getId() + ":" + policy.getRevision() + ":" + DigestUtils.sha256Hex(subject) + "}:";
-        boolean requestRule = policy.getRuleCode().endsWith("_RATE");
+        boolean requestRule = ruleCode.endsWith("_RATE");
         String action = policy.getActionType();
         if (!countAttempt) {
             long activeUntil = RedisUtils.getAtomicValue(prefix + "active");
@@ -883,7 +885,8 @@ public class AuthServiceImpl implements IAuthService {
         boolean denied = false;
         long expiresAt = 0L;
         long windowMillis = Duration.ofMinutes(policy.getWindowMinutes()).toMillis();
-        long windowNumber;
+        long nextWindow;
+        long windowEndsAt;
 
         // 不同账号或来源独立计数。同一主体的多个实例共同决定本次是否建立处置。
         RLock lock = RedisUtils.getClient().getLock(prefix + "lock");
@@ -897,19 +900,20 @@ public class AuthServiceImpl implements IAuthService {
         }
         try {
             long now = RedisUtils.getServerTimeMillis(redisConnectionFactory, prefix);
-            windowNumber = now / windowMillis;
+            long windowNumber = now / windowMillis;
+            nextWindow = windowNumber + 1;
+            windowEndsAt = nextWindow * windowMillis;
             RBatch changes = RedisUtils.getClient().createBatch(BatchOptions.defaults()
                     .executionMode(BatchOptions.ExecutionMode.IN_MEMORY_ATOMIC));
             if (countAttempt) {
-                long count = addWindowAttempt(changes, prefix, windowNumber, (windowNumber + 1) * windowMillis,
-                        "MULTI_FAILURE".equals(policy.getRuleCode()), DigestUtils.sha256Hex(account), policy.getTriggerCount());
+                long count = addWindowAttempt(changes, prefix, windowNumber, windowEndsAt, accountHash, policy.getTriggerCount());
                 // 请求频率允许用满配额，凭据错误达到阈值即触发策略。
                 hit = requestRule ? count > policy.getTriggerCount() : count >= policy.getTriggerCount();
             }
             if ("LIMIT".equals(action) || "COOLDOWN".equals(action)) {
                 expiresAt = getRestrictionExpiry(changes, prefix, now, hit, policy.getDurationMinutes());
             } else if (hit && "REJECT".equals(action)) {
-                expiresAt = (windowNumber + 1) * windowMillis;
+                expiresAt = windowEndsAt;
                 denied = true;
             }
             RFuture<Long> quotaUsed = null;
@@ -932,10 +936,9 @@ public class AuthServiceImpl implements IAuthService {
 
         if (hit) {
             // 数据库以同策略、主体和窗口聚合事件，封禁与通知由首次命中的事务创建。
-            long hitWindow = windowNumber + 1;
             String restrictionKey = expiresAt == 0 ? null : prefix + ("REJECT".equals(action) ? "count" : "active");
-            securityEventService.addSecurityEvent(policy, DigestUtils.sha256Hex(prefix + hitWindow), address, username,
-                    restrictionKey, expiresAt, hitWindow * windowMillis);
+            securityEventService.addSecurityEvent(policy, DigestUtils.sha256Hex(prefix + nextWindow), address, username,
+                    restrictionKey, expiresAt, windowEndsAt);
             if ("BLOCK".equals(action)) {
                 securityBanService.checkIpAccess(address);
             }
@@ -946,19 +949,28 @@ public class AuthServiceImpl implements IAuthService {
     }
 
     /**
+     * 统一账号策略和跨账号去重使用的登录名。
+     *
+     * @param username 已提交或经数据库确认的登录名
+     * @return 用于防护统计的规范登录名
+     */
+    private static String normalizeLoginName(String username) {
+        return Normalizer.normalize(username.strip(), Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+    }
+
+    /**
      * 将当前窗口的计数或账号去重写入同一批次，并返回本次操作后的计数。
      *
      * @param changes 持有主体锁时提交的写入批次
      * @param prefix 策略和主体共用的键前缀
      * @param windowNumber 当前统计窗口编号
      * @param endsAt 窗口的结束时间戳
-     * @param distinct 是否按失败账号去重
-     * @param accountHash 规范账号名摘要
+     * @param accountHash 需要按账号去重时传入规范账号名摘要，普通计数为空
      * @param threshold 触发阈值，也是去重集合的容量上限
      * @return 本次尝试后的次数或不同账号数
      */
     private long addWindowAttempt(RBatch changes, String prefix, long windowNumber, long endsAt,
-                                  boolean distinct, String accountHash, int threshold) {
+                                  String accountHash, int threshold) {
         String windowKey = prefix + "window";
         String countKey = prefix + "count";
         boolean newWindow = RedisUtils.getAtomicValue(windowKey) != windowNumber;
@@ -969,7 +981,7 @@ public class AuthServiceImpl implements IAuthService {
             changes.getBucket(windowKey).expireAsync(deadline);
         }
         long count;
-        if (distinct) {
+        if (accountHash != null) {
             count = 0;
             boolean addAccount = true;
             if (!newWindow) {

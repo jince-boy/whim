@@ -64,8 +64,7 @@ public class SecurityBanServiceImpl extends ServiceImpl<SysSecurityBanMapper, Sy
         return new PageDataVO<>(records.orderByDesc(SysSecurityBan::getCreateTime, SysSecurityBan::getId)
                 .page(query.getPage()).convert(row -> {
                     SecurityBanVO result = BeanConvertUtils.convert(row, SecurityBanVO.class);
-                    boolean expired = row.getExpiresAt() != null && !row.getExpiresAt().isAfter(now);
-                    result.setStatus(row.getReleasedAt() != null ? "RELEASED" : expired ? "EXPIRED" : "ACTIVE");
+                    result.setStatus(row.getStatusAt(now));
                     return result;
                 }));
     }
@@ -130,11 +129,13 @@ public class SecurityBanServiceImpl extends ServiceImpl<SysSecurityBanMapper, Sy
     public void releaseSecurityBan(SecurityBanReleaseDTO parameter) {
         LocalDateTime now = LocalDateTime.now();
         // 并发解封只接受第一个处置，避免覆盖解封人和原因。
-        if (!lambdaUpdate().eq(SysSecurityBan::getId, parameter.getId()).isNull(SysSecurityBan::getReleasedAt)
+        boolean released = lambdaUpdate().eq(SysSecurityBan::getId, parameter.getId())
+                .isNull(SysSecurityBan::getReleasedAt)
                 .and(expiry -> expiry.isNull(SysSecurityBan::getExpiresAt).or().gt(SysSecurityBan::getExpiresAt, now))
                 .set(SysSecurityBan::getReleasedAt, now)
                 .set(SysSecurityBan::getReleasedBy, authenticationContext.getUserId())
-                .set(SysSecurityBan::getReleaseReason, parameter.getReleaseReason().strip()).update()) {
+                .set(SysSecurityBan::getReleaseReason, parameter.getReleaseReason().strip()).update();
+        if (!released) {
             throw new IllegalArgumentException("封禁不存在、已到期或已被解除");
         }
     }
@@ -181,7 +182,8 @@ public class SecurityBanServiceImpl extends ServiceImpl<SysSecurityBanMapper, Sy
      * @return 仅含地址及范围字段的封禁实体
      */
     private static SysSecurityBan getBanRange(String address) {
-        String[] parts = address.strip().split("/", -1);
+        String trimmedAddress = address.strip();
+        String[] parts = trimmedAddress.split("/", -1);
         byte[] lower;
         int prefix;
         try {
@@ -201,7 +203,7 @@ public class SecurityBanServiceImpl extends ServiceImpl<SysSecurityBanMapper, Sy
             upper[bit / 8] |= (byte) mask;
         }
         SysSecurityBan ban = new SysSecurityBan();
-        ban.setAddress(address.strip());
+        ban.setAddress(trimmedAddress);
         ban.setAddressFamily(lower.length == 4 ? 4 : 6);
         ban.setRangeStart(HexFormat.of().formatHex(lower));
         ban.setRangeEnd(HexFormat.of().formatHex(upper));

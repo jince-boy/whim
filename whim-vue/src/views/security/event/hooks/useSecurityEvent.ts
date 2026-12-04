@@ -30,30 +30,30 @@ export function useSecurityEvent() {
     loadingRules.value = true
     try {
       const response = await getEventRuleOptions()
-      ruleOptions.value = response.data.map(rule => ({ label: rule.ruleName, value: rule.ruleCode }))
+      ruleOptions.value = response.data.map((rule) => ({
+        label: rule.ruleName,
+        value: rule.ruleCode,
+      }))
     } catch {
       // 请求层已提示错误，下次打开筛选框时重新获取。
-      ruleOptions.value = []
     } finally {
       loadingRules.value = false
     }
   }
 
-  function remaining(row: SecurityEvent) {
-    return Math.max(0, (row.remainingSeconds ?? 0) - elapsedSeconds.value)
-  }
-
   function restrictionDisplay(row: SecurityEvent) {
-    const seconds = remaining(row)
-    const code = row.restrictionStatus === 'ACTIVE' && !seconds ? 'ENDED' : row.restrictionStatus
-    const status = dictionary.getDictData('sys_security_restriction_status', code)
-    if (code !== 'ACTIVE') return status
+    const status = dictionary.getDictData('sys_security_restriction_status', row.restrictionStatus)
+    if (row.restrictionStatus !== 'ACTIVE' || row.remainingSeconds == null) return status
+    const seconds = row.remainingSeconds - elapsedSeconds.value
+    if (seconds <= 0) return dictionary.getDictData('sys_security_restriction_status', 'ENDED')
     const hours = Math.floor(seconds / 3600)
     const minutes = Math.floor((seconds % 3600) / 60)
-    const duration = (hours ? `${hours}小时` : '') + (minutes ? `${minutes}分` : '') + `${seconds % 60}秒`
+    const duration =
+      (hours ? `${hours}小时` : '') + (minutes ? `${minutes}分` : '') + `${seconds % 60}秒`
     return { ...status, label: `${status.label} · 剩余 ${duration}` }
   }
-  const actionLabel = (row: SecurityEvent) => dictionary.getDictData('sys_security_action', row.actionType).label
+  const actionLabel = (row: SecurityEvent) =>
+    dictionary.getDictData('sys_security_action', row.actionType).label
   const columns: DataTableColumns<SecurityEvent> = [
     { title: '命中策略', key: 'ruleName' },
     { title: '首次来源 IP', key: 'ipAddress' },
@@ -66,7 +66,11 @@ export function useSecurityEvent() {
       key: 'restrictionStatus',
       render: (row) => {
         const status = restrictionDisplay(row)
-        return h(NTag, { size: 'small', bordered: false, type: status.listClass }, () => status.label)
+        return h(
+          NTag,
+          { size: 'small', bordered: false, type: status.listClass },
+          () => status.label,
+        )
       },
     },
     {
@@ -90,38 +94,49 @@ export function useSecurityEvent() {
         }),
     },
   ]
+  const defaultFilters: SecurityEventFilters = { id: '', ipAddress: '', ruleCode: null }
   const [registerTable, table] = useDataTable<SecurityEvent, SecurityEventFilters>(() => ({
     title: '安全事件',
     columns,
     rowKey: (row) => row.id,
     scrollX: 1480,
-    immediate: canView.value,
     request: getEventPage,
     search: {
-      defaultValues: { id: '', ipAddress: '', ruleCode: null },
+      defaultValues: defaultFilters,
       fields: [
         { key: 'ipAddress', label: '首次来源 IP' },
         {
           key: 'ruleCode',
           label: '命中策略',
-          format: (row) => ruleOptions.value.find(option => option.value === row.ruleCode)?.label ?? row.ruleCode ?? '',
+          format: (row) =>
+            ruleOptions.value.find((option) => option.value === row.ruleCode)?.label ??
+            row.ruleCode ??
+            '',
         },
         { key: 'id', label: '事件编号' },
       ],
     },
   }))
 
-  watch(table.data, (rows) => {
-    receivedAt = Date.now()
-    elapsedSeconds.value = 0
-    if (showDetail.value) {
-      selected.value = rows.find(row => row.id === selected.value?.id)
-      if (!selected.value) showDetail.value = false
-    }
-  }, { flush: 'sync' })
+  watch(
+    table.data,
+    (rows) => {
+      receivedAt = Date.now()
+      elapsedSeconds.value = 0
+      if (showDetail.value) {
+        selected.value = rows.find((row) => row.id === selected.value?.id)
+        if (!selected.value) showDetail.value = false
+      }
+    },
+    { flush: 'sync' },
+  )
 
   // 倒计时从服务端剩余秒数起算。页面有生效中的处置时定期复核，以反映提前解封或策略变更。
-  watch(() => pageActive.value && canView.value && table.data.value.some(row => row.restrictionStatus === 'ACTIVE'),
+  watch(
+    () =>
+      pageActive.value &&
+      canView.value &&
+      table.data.value.some((row) => row.restrictionStatus === 'ACTIVE'),
     (running, _, onCleanup) => {
       if (!running) return
       let lastRefresh = receivedAt
@@ -135,21 +150,20 @@ export function useSecurityEvent() {
         }
       }, 1000)
       onCleanup(() => window.clearInterval(timer))
-    })
-  onDeactivated(() => { pageActive.value = false })
+    },
+  )
+  onDeactivated(() => {
+    pageActive.value = false
+  })
   onActivated(() => {
     if (!pageActive.value && canView.value && !table.loading.value) void table.reload()
     pageActive.value = true
   })
   watch(
-    () => [route.path, route.query.id] as const,
+    [() => route.path, () => route.query.id],
     ([path, id]) => {
       if (path === '/security/event' && canView.value && (id || table.submittedQuery.value.id)) {
-        table.setSearchValues({
-          id: typeof id === 'string' ? id : '',
-          ipAddress: '',
-          ruleCode: null,
-        })
+        table.setSearchValues({ ...defaultFilters, id: typeof id === 'string' ? id : '' })
         void table.search()
       }
     },
@@ -158,7 +172,8 @@ export function useSecurityEvent() {
   function confirmClearHistory() {
     openConfirmDialog({
       title: '清空安全事件历史',
-      content: '确定清空统计窗口和风控均已结束的事件吗？仅记录的事件会在窗口结束后清理。操作包含当前筛选范围以外的记录。',
+      content:
+        '确定清空统计窗口和风控均已结束的事件吗？仅记录的事件会在窗口结束后清理。操作包含当前筛选范围以外的记录。',
       modalProps: { type: 'warning', positiveText: '清空', positiveButtonProps: { type: 'error' } },
       onSubmit: clearSecurityEventHistory,
       onSuccess: table.reload,

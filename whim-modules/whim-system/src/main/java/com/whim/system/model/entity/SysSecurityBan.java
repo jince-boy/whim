@@ -29,4 +29,17 @@ public class SysSecurityBan extends BaseEntity {
     private String releaseReason;
     @TableLogic
     private Long deleted;
+
+    /**
+     * 按指定时间判断封禁状态，提前解封优先于原定期限。
+     *
+     * @param now 判断状态的时刻
+     * @return 已解封、已到期或生效中的状态编码
+     */
+    public String getStatusAt(LocalDateTime now) {
+        if (releasedAt != null) {
+            return "RELEASED";
+        }
+        return expiresAt != null && !expiresAt.isAfter(now) ? "EXPIRED" : "ACTIVE";
+    }
 }

@@ -16,16 +16,20 @@ export function useSecurityBan() {
   const route = useRoute()
   const router = useRouter()
   const { openFormDialog, openConfirmDialog } = useFormDialog()
+  const canAdd = computed(() => user.hasPermission('system:securityBan:create'))
   const canClean = computed(() => user.hasPermission('system:securityBan:clean'))
   const canView = computed(() => user.hasPermission('system:securityBan:page'))
   const canRelease = computed(() => user.hasPermission('system:securityBan:release'))
   const canViewEvent = computed(() => user.hasPermission('system:securityEvent:page'))
   const selected = ref<SecurityBan>()
   const showDetail = ref(false)
-  const statusOptions = computed(() => dictionary.getDictOptions('sys_security_ban_status')
-    .filter(item => ['ACTIVE', 'RELEASED', 'EXPIRED'].includes(item.value))
-    .map(({ value, label }) => ({ value, label })))
-  const banStatus = (row: SecurityBan) => dictionary.getDictData('sys_security_ban_status', row.status)
+  const statusOptions = computed(() =>
+    dictionary
+      .getDictOptions('sys_security_ban_status')
+      .filter((item) => ['ACTIVE', 'RELEASED', 'EXPIRED'].includes(item.value)),
+  )
+  const banStatus = (row: SecurityBan) =>
+    dictionary.getDictData('sys_security_ban_status', row.status)
   const banSource = (row: SecurityBan) =>
     dictionary.getDictData('sys_security_ban_source', row.eventId == null ? 'MANUAL' : 'AUTO').label
   const banExpiry = (row: SecurityBan) =>
@@ -47,7 +51,6 @@ export function useSecurityBan() {
       title: '操作',
       key: 'action',
       width: canRelease.value ? 92 : 60,
-      fixed: 'right',
       render: (row) =>
         h(NSpace, { size: 6, wrap: false }, () => [
           h(TableAction, {
@@ -70,35 +73,32 @@ export function useSecurityBan() {
         ]),
     },
   ])
+  const defaultFilters: SecurityBanFilters = { eventId: '', address: '', status: null }
   const [registerTable, table] = useDataTable<SecurityBan, SecurityBanFilters>(() => ({
     title: '封禁管理',
     rowKey: (row) => row.id,
     columns,
     scrollX: 950,
     request: getBanPage,
-    immediate: canView.value,
     search: {
-      defaultValues: { eventId: '', address: '', status: null },
+      defaultValues: defaultFilters,
       fields: [
         { key: 'address', label: 'IP / 网段' },
         {
           key: 'status',
           label: '状态',
-          format: (row) => row.status ? dictionary.getDictData('sys_security_ban_status', row.status).label : '',
+          format: (row) =>
+            row.status ? dictionary.getDictData('sys_security_ban_status', row.status).label : '',
         },
         { key: 'eventId', label: '关联事件' },
       ],
     },
   }))
   watch(
-    () => [route.path, route.query.eventId] as const,
+    [() => route.path, () => route.query.eventId],
     ([path, id]) => {
       if (path === '/security/ban' && canView.value && (id || table.submittedQuery.value.eventId)) {
-        table.setSearchValues({
-          eventId: typeof id === 'string' ? id : '',
-          address: '',
-          status: null,
-        })
+        table.setSearchValues({ ...defaultFilters, eventId: typeof id === 'string' ? id : '' })
         void table.search()
       }
     },
@@ -110,9 +110,7 @@ export function useSecurityBan() {
       formComponent: BanForm,
       width: 480,
       onSubmit: addBan,
-      onSuccess: async () => {
-        await table.reload()
-      },
+      onSuccess: table.reload,
     })
   }
   function openRelease(row: SecurityBan) {
@@ -122,15 +120,14 @@ export function useSecurityBan() {
       formProps: { id: row.id },
       width: 480,
       onSubmit: releaseBan,
-      onSuccess: async () => {
-        await table.reload()
-      },
+      onSuccess: table.reload,
     })
   }
   function confirmClearHistory() {
     openConfirmDialog({
       title: '清空封禁历史',
-      content: '确定清空所有已到期或已提前解封的记录吗？生效中的封禁会保留。操作包含当前筛选范围以外的记录。',
+      content:
+        '确定清空所有已到期或已提前解封的记录吗？生效中的封禁会保留。操作包含当前筛选范围以外的记录。',
       modalProps: { type: 'warning', positiveText: '清空', positiveButtonProps: { type: 'error' } },
       onSubmit: clearSecurityBanHistory,
       onSuccess: table.reload,
@@ -141,7 +138,6 @@ export function useSecurityBan() {
     showDetail.value = false
     void router.push({ path: '/security/event', query: { id: selected.value.eventId } })
   }
-  const canAdd = computed(() => user.hasPermission('system:securityBan:create'))
   return {
     canView,
     canAdd,

@@ -65,24 +65,22 @@ export function useSecurityPolicy() {
     title: '防护策略',
     columns,
     request: getPolicies,
-    immediate: canView.value,
     rowKey: (row) => row.id,
     scrollX: 830,
   }))
-  function edit(row: SecurityPolicy) {
+  function edit({ ruleName, ruleCode, ...initialModel }: SecurityPolicy) {
     openFormDialog({
-      title: '编辑策略 · ' + row.ruleName,
+      title: '编辑策略 · ' + ruleName,
       formComponent: PolicyForm,
       width: 570,
-      formProps: { initialModel: row },
-      onSubmit: (model) => updatePolicy({
-        ...model,
-        durationMinutes: model.durationMinutes ?? row.durationMinutes,
-        ratePerMinute: model.ratePerMinute ?? row.ratePerMinute,
-      }),
-      onSuccess: async () => {
-        await table.reload()
-      },
+      formProps: { ruleCode, initialModel },
+      onSubmit: (model) =>
+        updatePolicy({
+          ...model,
+          durationMinutes: model.durationMinutes ?? initialModel.durationMinutes,
+          ratePerMinute: model.ratePerMinute ?? initialModel.ratePerMinute,
+        }),
+      onSuccess: table.reload,
     })
   }
   return { registerTable, canView }

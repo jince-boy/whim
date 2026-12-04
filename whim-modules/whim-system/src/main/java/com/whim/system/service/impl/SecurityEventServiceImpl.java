@@ -46,6 +46,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Slf4j
 public class SecurityEventServiceImpl extends ServiceImpl<SysSecurityEventMapper, SysSecurityEvent> implements ISecurityEventService {
+    private static final int HISTORY_BATCH_SIZE = 500;
+
     private final ISecurityBanService banService;
     private final ISecurityPolicyService policyService;
     private final ISysNoticeService noticeService;
@@ -64,7 +66,22 @@ public class SecurityEventServiceImpl extends ServiceImpl<SysSecurityEventMapper
                 .eq(StringUtils.isNotBlank(query.getIpAddress()), SysSecurityEvent::getIpAddress, StringUtils.trim(query.getIpAddress()))
                 .eq(StringUtils.isNotBlank(query.getRuleCode()), SysSecurityEvent::getRuleCode, query.getRuleCode())
                 .orderByDesc(SysSecurityEvent::getLastTime, SysSecurityEvent::getId).page(query.getPage());
-        return getSecurityEventPageWithStatus(page);
+        RestrictionSnapshot snapshot = getRestrictionSnapshot(page.getRecords());
+        return new PageDataVO<>(page.convert(event -> {
+            SecurityEventVO view = BeanConvertUtils.convert(event, SecurityEventVO.class);
+            SysSecurityBan ban = snapshot.bans.get(event.getId());
+            if (ban != null) {
+                view.setRestrictionExpiresAt(ban.getExpiresAt());
+                view.setReleasedAt(ban.getReleasedAt());
+            }
+            String status = snapshot.getStatus(event);
+            view.setRestrictionStatus(status);
+            if ("ACTIVE".equals(status) && view.getRestrictionExpiresAt() != null) {
+                long nanos = Duration.between(snapshot.checkedAt, view.getRestrictionExpiresAt()).toNanos();
+                view.setRemainingSeconds(Math.toIntExact(Math.ceilDiv(nanos, 1_000_000_000L)));
+            }
+            return view;
+        }));
     }
 
     /**
@@ -105,23 +122,22 @@ public class SecurityEventServiceImpl extends ServiceImpl<SysSecurityEventMapper
         event.setLastTime(now);
         baseMapper.addSecurityEventHit(event);
         // 唯一键更新会持有行锁；只有真正插入该行的事务负责创建封禁与管理员通知。
-        if (!"BLOCK".equals(policy.getActionType()) && !policy.getNotifyAdmin()) {
+        boolean blockIp = "BLOCK".equals(policy.getActionType());
+        if (!blockIp && !policy.getNotifyAdmin()) {
             return;
         }
         Long firstId = lambdaQuery().select(SysSecurityEvent::getId).eq(SysSecurityEvent::getGroupKey, groupKey).one().getId();
         if (!firstId.equals(event.getId())) {
             return;
         }
-        if ("BLOCK".equals(policy.getActionType())) {
+        if (blockIp) {
             banService.addSecurityBan(ip, policy.getDurationMinutes(), event.getReason(), event.getId());
         }
         if (policy.getNotifyAdmin()) {
             Set<Long> recipients = userService.lambdaQuery().select(SysUser::getId)
                     .eq(SysUser::getSuperAdministrator, true).eq(SysUser::getStatus, SysUserStatus.ENABLED.getCode())
                     .list().stream().map(SysUser::getId).collect(Collectors.toSet());
-            if (!recipients.isEmpty()) {
-                noticeService.addSystemMessages(recipients, "安全策略命中提醒", event.getReason() + "，来源 IP：" + ip);
-            }
+            noticeService.addSystemMessages(recipients, "安全策略命中提醒", event.getReason() + "，来源 IP：" + ip);
         }
     }
 
@@ -138,41 +154,49 @@ public class SecurityEventServiceImpl extends ServiceImpl<SysSecurityEventMapper
         boolean cleared = false;
         // 使用固定时间和主键游标；清理上一批后不会跳过下一批，同期新增的事件留给下次清理。
         while (true) {
-            Page<SysSecurityEvent> page = lambdaQuery().isNull(SysSecurityEvent::getHistoryClearedAt)
+            List<SysSecurityEvent> events = lambdaQuery()
+                    .select(SysSecurityEvent::getId, SysSecurityEvent::getHitCount, SysSecurityEvent::getLastTime,
+                            SysSecurityEvent::getActionType, SysSecurityEvent::getRuleCode, SysSecurityEvent::getPolicyRevision,
+                            SysSecurityEvent::getRestrictionKey, SysSecurityEvent::getRestrictionExpiresAt)
+                    .isNull(SysSecurityEvent::getHistoryClearedAt)
                     .gt(SysSecurityEvent::getId, lastId).le(SysSecurityEvent::getLastTime, cutoff)
                     .and(window -> window.le(SysSecurityEvent::getWindowEndsAt, cutoff)
                             .or(legacy -> legacy.isNull(SysSecurityEvent::getWindowEndsAt)
                                     .le(SysSecurityEvent::getLastTime, legacyCutoff)))
-                    .orderByAsc(SysSecurityEvent::getId).page(new Page<>(1, 500, false));
-            if (page.getRecords().isEmpty()) {
+                    .orderByAsc(SysSecurityEvent::getId).page(new Page<>(1, HISTORY_BATCH_SIZE, false)).getRecords();
+            if (events.isEmpty()) {
                 return cleared;
             }
-            lastId = page.getRecords().getLast().getId();
+            lastId = events.getLast().getId();
             // 未确认状态和仍在执行的处置继续保留。带上命中次数，防止覆盖并发到达的新处置。
-            Map<Long, Long> hits = getSecurityEventPageWithStatus(page).getData().stream()
-                    .filter(event -> switch (event.getRestrictionStatus()) {
+            RestrictionSnapshot snapshot = getRestrictionSnapshot(events);
+            Map<Long, Long> hits = events.stream()
+                    .filter(event -> switch (snapshot.getStatus(event)) {
                         case "NONE", "ENDED", "RELEASED", "INACTIVE" -> true;
                         default -> false;
-                    }).collect(Collectors.toMap(SecurityEventVO::getId, SecurityEventVO::getHitCount));
+                    }).collect(Collectors.toMap(SysSecurityEvent::getId, SysSecurityEvent::getHitCount));
             if (!hits.isEmpty() && baseMapper.clearSecurityEventHistory(hits, cutoff) > 0) {
                 cleared = true;
+            }
+            if (events.size() < HISTORY_BATCH_SIZE) {
+                return cleared;
             }
         }
     }
 
     /**
-     * 填充同一批事件的当前风控状态，供列表展示和清理资格判断共用。
+     * 批量读取本批事件关联的封禁、启用策略和实时处置标记。
      *
-     * @param page 本次查询的事件
-     * @return 含处置状态的事件分页
+     * @param events 需要判定处置状态的事件
+     * @return 列表展示和历史清理共用的处置快照
      */
-    private PageDataVO<SecurityEventVO> getSecurityEventPageWithStatus(Page<SysSecurityEvent> page) {
-        List<Long> blockedEvents = page.getRecords().stream().filter(row -> "BLOCK".equals(row.getActionType()))
+    private RestrictionSnapshot getRestrictionSnapshot(List<SysSecurityEvent> events) {
+        List<Long> blockedEvents = events.stream().filter(row -> "BLOCK".equals(row.getActionType()))
                 .map(SysSecurityEvent::getId).toList();
         Map<Long, SysSecurityBan> bans = banService.getSecurityBansByEventIds(blockedEvents);
 
         LocalDateTime now = DateUtils.currentDateTime();
-        List<SysSecurityEvent> pending = page.getRecords().stream().filter(row -> row.getRestrictionKey() != null
+        List<SysSecurityEvent> pending = events.stream().filter(row -> row.getRestrictionKey() != null
                 && row.getRestrictionExpiresAt().isAfter(now)).toList();
         Set<String> ruleCodes = pending.stream().map(SysSecurityEvent::getRuleCode).collect(Collectors.toSet());
         Map<String, SysSecurityPolicy> policies = policyService.getEnabledSecurityPoliciesByRuleCodes(ruleCodes);
@@ -181,89 +205,75 @@ public class SecurityEventServiceImpl extends ServiceImpl<SysSecurityEventMapper
             SysSecurityPolicy policy = policies.get(row.getRuleCode());
             return policy != null && policy.getRevision().equals(row.getPolicyRevision());
         }).map(SysSecurityEvent::getRestrictionKey).distinct().toArray(String[]::new);
-        Map<String, String> states = getRestrictionStates(keys);
-        LocalDateTime checkedAt = DateUtils.currentDateTime();
-        return new PageDataVO<>(page.convert(row -> {
-            SecurityEventVO view = BeanConvertUtils.convert(row, SecurityEventVO.class);
-            SysSecurityBan ban = bans.get(row.getId());
-            if (ban != null) {
-                view.setRestrictionExpiresAt(ban.getExpiresAt());
-                view.setReleasedAt(ban.getReleasedAt());
+        Map<String, String> states = Map.of();
+        if (keys.length > 0) {
+            try {
+                states = RedisUtils.getClient().getBuckets(StringCodec.INSTANCE).get(keys);
+            } catch (RedisException exception) {
+                // 区分暂时无法读取和已确认键不存在，历史列表仍可展示数据库中的封禁。
+                log.warn("查询安全事件的实时风控状态失败", exception);
+                states = null;
             }
-            view.setRestrictionStatus(getRestrictionStatus(row, ban, policies.get(row.getRuleCode()), states, checkedAt));
-            if ("ACTIVE".equals(view.getRestrictionStatus())) {
-                long remainingNanos = Duration.between(checkedAt, view.getRestrictionExpiresAt()).toNanos();
-                view.setRemainingSeconds(Math.toIntExact(Math.ceilDiv(remainingNanos, 1_000_000_000L)));
-            }
-            return view;
-        }));
+        }
+        return new RestrictionSnapshot(bans, policies, states, DateUtils.currentDateTime());
     }
 
     /**
-     * 批量读取当前页涉及的运行时计数和处置标记。
-     *
-     * @param keys 仍可能生效的 Redis 键
-     * @return 当前键值，读取失败时为 null
+     * @author Jince
+     * @date 2026/12/04
+     * @description 同一批事件共用的判定时刻和处置记录。
      */
-    private Map<String, String> getRestrictionStates(String[] keys) {
-        if (keys.length == 0) {
-            return Map.of();
-        }
-        try {
-            return RedisUtils.getClient().getBuckets(StringCodec.INSTANCE).get(keys);
-        } catch (RedisException exception) {
-            // 运行状态暂不可查时仍可查阅历史事件和数据库中的封禁记录。
-            log.warn("查询安全事件的实时风控状态失败", exception);
-            return null;
-        }
-    }
+    @RequiredArgsConstructor
+    private static final class RestrictionSnapshot {
+        private final Map<Long, SysSecurityBan> bans;
+        private final Map<String, SysSecurityPolicy> policies;
+        private final Map<String, String> states;
+        private final LocalDateTime checkedAt;
 
-    /**
-     * 按本次处置的执行记录确定风控状态。
-     *
-     * @param event 命中事件
-     * @param ban 本事件创建的封禁
-     * @param policy 当前启用的策略
-     * @param states 当前页的 Redis 计数和处置标记，查询失败时为空引用
-     * @param now 查询时刻
-     * @return 本次处置状态
-     */
-    private String getRestrictionStatus(SysSecurityEvent event, SysSecurityBan ban, SysSecurityPolicy policy,
-                                        Map<String, String> states, LocalDateTime now) {
-        if ("LOG".equals(event.getActionType())) {
-            return "NONE";
-        }
-        if ("BLOCK".equals(event.getActionType())) {
-            if (ban == null) {
+        /**
+         * 根据事件的处置方式和执行记录判断其当前状态。
+         *
+         * @param event 命中事件
+         * @return 本次处置状态编码
+         */
+        private String getStatus(SysSecurityEvent event) {
+            if ("LOG".equals(event.getActionType())) {
+                return "NONE";
+            }
+            if ("BLOCK".equals(event.getActionType())) {
+                SysSecurityBan ban = bans.get(event.getId());
+                if (ban == null) {
+                    return "UNKNOWN";
+                }
+                String status = ban.getStatusAt(checkedAt);
+                return "EXPIRED".equals(status) ? "ENDED" : status;
+            }
+            LocalDateTime expiresAt = event.getRestrictionExpiresAt();
+            if (expiresAt == null) {
+                // 旧事件的处置最多持续一天，超过上限后才能确认结束。
+                return event.getLastTime().plusDays(1).isAfter(checkedAt) ? "UNKNOWN" : "ENDED";
+            }
+            if (!expiresAt.isAfter(checkedAt)) {
+                return "ENDED";
+            }
+            SysSecurityPolicy policy = policies.get(event.getRuleCode());
+            if (policy == null || !policy.getRevision().equals(event.getPolicyRevision())) {
+                return "INACTIVE";
+            }
+            if (states == null) {
+                // Redis 查询失败时保留事件，下次清理再确认状态。
                 return "UNKNOWN";
             }
-            if (ban.getReleasedAt() != null) {
-                return "RELEASED";
+            String state = states.get(event.getRestrictionKey());
+            if (state == null) {
+                return "INACTIVE";
             }
-            return ban.getExpiresAt().isAfter(now) ? "ACTIVE" : "ENDED";
+            if ("REJECT".equals(event.getActionType())) {
+                return Long.parseLong(state) >= policy.getTriggerCount() ? "ACTIVE" : "INACTIVE";
+            }
+            // 旧标记只存 1，新标记以到期时间区分同一主体的不同处置期。
+            boolean sameRestriction = "1".equals(state) || Long.parseLong(state) == DateUtils.toDate(expiresAt).getTime();
+            return sameRestriction ? "ACTIVE" : "INACTIVE";
         }
-        LocalDateTime expiresAt = event.getRestrictionExpiresAt();
-        if (expiresAt == null) {
-            // 升级前的窗口和处置时长最多为一天。超过上限即可确认结束，具体到期时刻仍未知。
-            return event.getLastTime().plusDays(1).isAfter(now) ? "UNKNOWN" : "ENDED";
-        }
-        if (!expiresAt.isAfter(now)) {
-            return "ENDED";
-        }
-        if (policy == null || !policy.getRevision().equals(event.getPolicyRevision())) {
-            return "INACTIVE";
-        }
-        if (states == null) {
-            return "UNKNOWN";
-        }
-        String state = states.get(event.getRestrictionKey());
-        if (state == null) {
-            return "INACTIVE";
-        }
-        if ("REJECT".equals(event.getActionType())) {
-            return Long.parseLong(state) >= policy.getTriggerCount() ? "ACTIVE" : "INACTIVE";
-        }
-        // 兼容旧处置标记；新标记用绝对到期时间区分同一主体先后建立的处置期。
-        return "1".equals(state) || Long.parseLong(state) == DateUtils.toDate(expiresAt).getTime() ? "ACTIVE" : "INACTIVE";
     }
 }

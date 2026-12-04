@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import type { SecurityPolicy } from './hooks/types'
+import type { SecurityPolicyUpdate, SecurityRule } from './hooks/types'
 import { useSecurityPolicyForm } from './hooks/useSecurityPolicyForm'
 import { policyRules } from './hooks/rule'
 
-const props = defineProps<{ initialModel: SecurityPolicy }>()
-const { formRef, formModel, definition, actionOptions, statusOptions, thresholdHint, timed } = useSecurityPolicyForm(props)
+const props = defineProps<{ ruleCode: SecurityRule; initialModel: SecurityPolicyUpdate }>()
+const { formRef, formModel, definition, actionOptions, statusOptions, thresholdHint, timed } =
+  useSecurityPolicyForm(props.ruleCode, props.initialModel)
 defineExpose({ formRef, formModel })
 </script>
 

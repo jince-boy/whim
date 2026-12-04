@@ -79,7 +79,8 @@ public class SecurityPolicyServiceImpl extends ServiceImpl<SysSecurityPolicyMapp
      */
     @Override
     public void updateSecurityPolicy(SecurityPolicyUpdateDTO parameter) {
-        SysSecurityPolicy current = getById(parameter.getId());
+        SysSecurityPolicy current = lambdaQuery().select(SysSecurityPolicy::getRuleCode)
+                .eq(SysSecurityPolicy::getId, parameter.getId()).one();
         if (current == null || !ACTIONS.getOrDefault(current.getRuleCode(), Set.of()).contains(parameter.getActionType())) {
             throw new IllegalArgumentException("该策略不支持所选处置方式");
         }
