@@ -66,6 +66,7 @@ function getRoleFields(model: RoleSave) {
   return {
     roleName: model.roleName.trim(),
     roleCode: model.roleCode.trim(),
+    roleType: model.roleType.trim() || null,
     sort: model.sort,
     remark: model.remark?.trim() || null,
   }

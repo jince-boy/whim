@@ -4,47 +4,18 @@
   --vp-c-brand-3: #205065;
   --vp-c-brand-soft: rgb(39 102 122 / 12%);
   --vp-font-family-base: Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --whim-paper: #f8f7f3;
-  --whim-card: #fffefa;
-  --whim-ink: #1e2c31;
-  --whim-muted: #556268;
-  --whim-rule: #dcded7;
 }
-
 .dark {
   --vp-c-brand-1: #9ad0df;
   --vp-c-brand-2: #77b7c9;
   --vp-c-brand-3: #306578;
   --vp-c-brand-soft: rgb(119 183 201 / 15%);
-  --whim-paper: #171e22;
-  --whim-card: #1e282d;
-  --whim-ink: #f1f3ee;
-  --whim-muted: #b1bebf;
-  --whim-rule: #36444a;
-}
-
-.whim-landing {
-  background: var(--whim-paper);
-  color: var(--whim-ink);
-  --vp-nav-bg-color: var(--whim-paper);
-  --vp-nav-home-bg-color: transparent;
 }
 
 .VPNavBarTitle .title {
   font-weight: 750;
   letter-spacing: -.035em;
 }
-
-.VPNavBarTitle .logo {
-  width: 32px;
-  object-fit: contain;
-}
-
-.dark .VPNavBarTitle .logo {
-  background: #fff;
-  border-radius: 5px;
-}
-
 .whim-brand-docs {
   margin-inline-start: 5px;
   border-inline-start: 1px solid var(--vp-c-divider);
@@ -54,16 +25,43 @@
   letter-spacing: 0;
 }
 
-/* 首页导航跟随正文离场，让日落停留在完整的视口内。 */
-.whim-landing .VPNav { position: absolute; top: 0; }
-.whim-landing .VPContent { padding-top: 0; margin-top: 0; }
-.whim-landing .VPNavBar .container { max-width: 1200px; }
-.whim-landing .VPNavBar .divider { display: none; }
-.whim-landing .VPNavBar:not(.screen-open)::before { background: transparent; backdrop-filter: none; }
-.whim-landing .VPNavBar:not(.screen-open) { --vp-nav-bg-color: transparent; --vp-nav-backdrop-filter: none; }
-.whim-landing .VPNavBar:not(.screen-open) .VPFlyout > .button { --vp-c-text-1: #f6f3ea; }
-.whim-landing .VPNavBar:not(.screen-open) :is(.VPNavBarTitle .title, .VPNavBarMenuLink, .VPFlyout > .button, .VPNavBarSearchButton, .whim-brand-docs) { color: #f6f3ea; }
-.whim-landing .VPNavBar:not(.screen-open) .VPNavBarSearchButton { background: rgb(12 30 44 / 62%); }
-.whim-landing .VPNavBar:not(.screen-open) .VPNavBarTitle .logo { background: #faf7ee; border-radius: 5px; }
-.whim-landing .VPNavBar:not(.screen-open) .VPNavBarHamburger { --vp-c-text-1: #faf7ee; }
-.whim-landing .VPNavBar:not(.screen-open) .VPNavBarMenuLink.active { color: #ffd4a1; }
+.whim-manual {
+  --manual-width: 74rem;
+  --manual-muted: #59645f;
+  --manual-line: #e3e9e5;
+  --manual-green: #087552;
+  --manual-button: #087552;
+  --manual-hover: #056044;
+  --manual-panel: #fff;
+  --vp-c-text-1: #192723;
+  --vp-c-text-2: var(--manual-muted);
+  --vp-c-brand-1: var(--manual-green);
+  --vp-c-bg-alt: #f4f7f5;
+  --vp-c-divider: var(--manual-line);
+  --vp-nav-home-bg-color: var(--vp-c-bg);
+  --vp-nav-screen-bg-color: var(--vp-c-bg);
+  --vp-nav-divider-color: var(--manual-line);
+  color: var(--vp-c-text-1);
+  background: var(--vp-c-bg);
+}
+
+.dark .whim-manual {
+  --manual-muted: #b0beb7;
+  --manual-line: #303e38;
+  --manual-green: #79deb1;
+  --manual-button: #87e5bc;
+  --manual-hover: #a3f1cf;
+  --manual-panel: #1b2723;
+  --vp-c-text-1: #f0f6f3;
+  --vp-c-bg: #131c19;
+  --vp-c-bg-alt: #20302a;
+  --vp-nav-bg-color: var(--vp-c-bg);
+}
+
+.whim-manual .VPNavBar .container {
+  max-width: var(--manual-width);
+}
+
+.whim-manual .VPNavBar .divider-line {
+  background-color: var(--manual-line);
+}

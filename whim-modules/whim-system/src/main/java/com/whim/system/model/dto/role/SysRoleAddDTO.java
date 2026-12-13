@@ -24,6 +24,8 @@ public class SysRoleAddDTO {
     @NotBlank(message = "角色编码不能为空")
     @Size(max = 128, message = "角色编码不能超过128个字符")
     private String roleCode;
+    @Size(max = 64, message = "角色类型不能超过64个字符")
+    private String roleType;
     @NotNull(message = "排序值不能为空")
     @PositiveOrZero(message = "排序值不能小于0")
     private Integer sort = 0;

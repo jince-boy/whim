@@ -38,6 +38,12 @@ public class SysRole extends BaseEntity implements Serializable {
     private String roleCode;
 
     /**
+     * 自定义角色类型，允许清空为未分类。
+     */
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
+    private String roleType;
+
+    /**
      * 角色统一数据范围(1-全部 2-自定义部门 3-本部门 4-本部门及下级 5-本人)
      */
     private Integer dataScope;

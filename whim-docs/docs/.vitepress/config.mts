@@ -1,12 +1,35 @@
 import { defineConfig } from 'vitepress'
 import { guideSections } from './catalog.mts'
 
+const base = '/'
+
+// 在首屏绘制前处理首页刷新，避免浏览器先滚到上次的位置或目录锚点。
+const homeReloadScript = `(() => {
+  const homePaths = ${JSON.stringify([base, base + 'index', base + 'index.html'])}
+  const navigation = performance.getEntriesByType('navigation')[0]
+  if (navigation?.type !== 'reload' || !homePaths.includes(location.pathname)) return
+
+  const previousRestoration = history.scrollRestoration
+  history.scrollRestoration = 'manual'
+  if (location.hash) history.replaceState(history.state, '', location.pathname + location.search)
+  window.scrollTo({ top: 0, behavior: 'instant' })
+
+  const restoreHistoryMode = () => requestAnimationFrame(() => {
+    history.scrollRestoration = previousRestoration
+  })
+  if (document.readyState === 'complete') restoreHistoryMode()
+  else window.addEventListener('pageshow', restoreHistoryMode, { once: true })
+})()`
+
 export default defineConfig({
+  base,
   lang: 'zh-CN',
   title: 'Whim 文档',
   description: '查阅 Whim 的部署步骤、组织与用户管理规则，以及请求加密和 SSE 推送的接入方式。',
-  srcExclude: ['markdown-examples.md', 'api-examples.md'],
-  head: [['link', { rel: 'icon', type: 'image/png', href: '/whim-mark.png' }]],
+  head: [
+    ['link', { rel: 'icon', type: 'image/png', href: '/whim-mark.png' }],
+    ['script', {}, homeReloadScript]
+  ],
   themeConfig: {
     siteTitle: 'Whim <small class="whim-brand-docs">Docs</small>',
     logo: { src: '/whim-mark.png', alt: '' },
@@ -16,7 +39,7 @@ export default defineConfig({
         items.length === 1 ? { text, link: items[0].link } : { text, items }
       )
     ],
-    sidebar: guideSections.map(({ text, items }) => ({ text, items })),
+    sidebar: guideSections,
     outline: { label: '本页目录', level: [2, 3] },
     docFooter: { prev: '上一篇', next: '下一篇' },
     sidebarMenuLabel: '文档目录',

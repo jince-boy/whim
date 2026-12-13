@@ -3,7 +3,7 @@ import { NTag, NText, type DataTableColumns, type FormInst } from 'naive-ui'
 import { useDataTable } from '@/components/dataTable'
 import { useDictStore } from '@/stores/modules/dict'
 import { roleRules } from './rule'
-import type { RoleFormModel, RoleFormProps, UserRoleOption, UserRoleQuery } from './types'
+import type { RoleFormModel, RoleFormProps, UserRoleFilter, UserRoleOption } from './types'
 
 /** 保留无权调整的已分配角色，避免提交时静默丢失授权。 */
 export function useRoleForm(props: RoleFormProps) {
@@ -20,6 +20,12 @@ export function useRoleForm(props: RoleFormProps) {
       render: (row) => h(NText, { depth: 3 }, () => row.roleCode),
     },
     {
+      title: '角色类型',
+      key: 'roleType',
+      ellipsis: { tooltip: true },
+      render: (row) => row.roleType ?? '—',
+    },
+    {
       title: '状态',
       key: 'status',
       align: 'center',
@@ -29,30 +35,33 @@ export function useRoleForm(props: RoleFormProps) {
       },
     },
   ]
-  const [registerTable, table] = useDataTable<UserRoleOption, UserRoleQuery>({
+  const [registerTable, table] = useDataTable<UserRoleOption, UserRoleFilter>({
     title: '可分配角色',
     columns,
     rowKey: (row) => String(row.id),
     data: () => props.initialModel.options,
-    scrollX: 620,
+    scrollX: 760,
     maxHeight: 320,
     preserveSelection: true,
     pagination: { pageSize: 10, prefix: ({ itemCount }) => `共 ${itemCount} 个角色` },
     toolbar: { showRefresh: false, showColumns: false, showStriped: false, showFullscreen: false },
     search: {
-      defaultValues: { roleName: '', roleCode: '' },
+      defaultValues: { roleName: '', roleCode: '', roleType: '' },
       fields: [
         { key: 'roleName', label: '角色名称' },
         { key: 'roleCode', label: '角色编码' },
+        { key: 'roleType', label: '角色类型' },
       ],
     },
     transformData: (rows, query) => {
       const roleName = query.roleName.trim().toLocaleLowerCase()
       const roleCode = query.roleCode.trim().toLocaleLowerCase()
+      const roleType = query.roleType.trim()
       return rows.filter(
         (role) =>
           role.roleName.toLocaleLowerCase().includes(roleName) &&
-          role.roleCode.toLocaleLowerCase().includes(roleCode),
+          role.roleCode.toLocaleLowerCase().includes(roleCode) &&
+          (!roleType || role.roleType === roleType),
       )
     },
     // 保存完整选择集合，不能用当前页行数据覆盖筛选外的已分配角色。

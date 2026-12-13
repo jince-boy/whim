@@ -328,13 +328,13 @@ export function useUser() {
     })
   }
 
-  /** 候选角色与已分配角色由同一接口返回，提交完整集合。 */
+  /** 允许跨类型勾选，单一类型的调整只提交该类型下的完整选择。 */
   async function openRoleDialog(row: UserItem) {
     if (recordLoading.value) return
     const version = ++recordVersion
     assigningRolesId.value = row.id
     try {
-      const response = await fetchUserRoles(row.id)
+      const response = await fetchUserRoles({ id: row.id })
       if (version !== recordVersion) return
       if (response.code !== 200) {
         message.error(response.message)
@@ -345,7 +345,22 @@ export function useUser() {
         width: 900,
         formComponent: RoleForm,
         formProps: { initialModel: response.data },
-        onSubmit: assignUserRoles,
+        onSubmit: (model) => {
+          const initial = new Set(response.data.roleIds.map(String))
+          const selected = new Set(model.roleIds)
+          const changed = response.data.options.filter(
+            (role) => initial.has(String(role.id)) !== selected.has(String(role.id)),
+          )
+          // 以实际勾选变化确定提交范围，避免最后一次筛选覆盖其他类型的编辑。
+          if (!changed.length) return true
+          const roleType = changed[0]?.roleType
+          if (!roleType || changed.some((role) => role.roleType !== roleType))
+            return assignUserRoles(model)
+          const roleIds = response.data.options
+            .filter((role) => role.roleType === roleType && selected.has(String(role.id)))
+            .map((role) => String(role.id))
+          return assignUserRoles({ id: model.id, roleType, roleIds })
+        },
         onSuccess: table.reload,
       })
     } catch {

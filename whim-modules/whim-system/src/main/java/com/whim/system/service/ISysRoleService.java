@@ -24,7 +24,7 @@ import java.util.List;
  */
 public interface ISysRoleService extends IService<SysRole> {
     /**
-     * 根据名称、编码和状态分页查询所有未删除角色。
+     * 根据名称、编码、类型和状态分页查询未删除角色。
      *
      * @param query 筛选及分页条件
      * @return 角色分页
@@ -62,6 +62,14 @@ public interface ISysRoleService extends IService<SysRole> {
      * @return 数据范围详情
      */
     SysRoleDataScopeVO getRoleDataScope(Long id);
+
+    /**
+     * 精确查询指定类型下的启用角色。
+     *
+     * @param roleType 自定义角色类型
+     * @return 按排序值和ID升序排列的角色
+     */
+    List<SysRoleVO> getRoleListByType(String roleType);
 
     /**
      * 查询账号的有效角色。

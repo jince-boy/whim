@@ -15,6 +15,8 @@ public class SysUserRoleOptionVO {
     private String roleName;
     /** 角色编码。 */
     private String roleCode;
+    /** 自定义角色类型，未分类时为空。 */
+    private String roleType;
     /** 角色状态。 */
     private Integer status;
     /** 当前操作者是否不能调整此角色。 */

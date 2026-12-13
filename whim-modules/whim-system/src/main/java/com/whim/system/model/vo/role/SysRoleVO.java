@@ -17,6 +17,7 @@ public class SysRoleVO {
     private Long id;
     private String roleName;
     private String roleCode;
+    private String roleType;
     private Integer dataScope;
     private Integer sort;
     private Integer status;

@@ -41,6 +41,12 @@ export function useRole() {
       { title: '角色名称', key: 'roleName', ellipsis: { tooltip: true } },
       { title: '角色编码', key: 'roleCode', ellipsis: { tooltip: true } },
       {
+        title: '角色类型',
+        key: 'roleType',
+        ellipsis: { tooltip: true },
+        render: (row) => row.roleType ?? '—',
+      },
+      {
         title: '数据范围',
         key: 'dataScope',
         align: 'center',
@@ -144,19 +150,21 @@ export function useRole() {
       title: '角色管理',
       columns,
       rowKey: (row) => String(row.id),
-      scrollX: 1100,
+      scrollX: 1240,
       immediate: canView.value,
       request: (query) =>
         fetchRolePage({
           ...query,
           roleName: query.roleName.trim(),
           roleCode: query.roleCode.trim(),
+          roleType: query.roleType.trim(),
         }),
       search: {
-        defaultValues: { roleName: '', roleCode: '', status: null },
+        defaultValues: { roleName: '', roleCode: '', roleType: '', status: null },
         fields: [
           { key: 'roleName', label: '角色名称' },
           { key: 'roleCode', label: '角色编码' },
+          { key: 'roleType', label: '角色类型' },
           {
             key: 'status',
             label: '状态',

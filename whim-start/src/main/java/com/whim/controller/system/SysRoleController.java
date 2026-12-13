@@ -20,6 +20,7 @@ import com.whim.system.service.ISysPermissionService;
 import com.whim.system.service.ISysRoleService;
 import com.whim.web.model.Result;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,6 +30,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /**
  * @author Jince
@@ -101,6 +104,19 @@ public class SysRoleController {
     @SystemCheckPermission("system:role:dataScope:list")
     public Result<SysRoleDataScopeVO> getRoleDataScope(@RequestParam Long id) {
         return Result.success("角色数据范围查询成功", roleService.getRoleDataScope(id));
+    }
+
+    /**
+     * 精确查询指定类型下的启用角色。
+     *
+     * @param roleType 自定义角色类型
+     * @return 启用角色列表
+     */
+    @GetMapping("/listByType")
+    @SystemCheckPermission("system:role:list")
+    public Result<List<SysRoleVO>> getRoleListByType(
+            @RequestParam @Size(max = 64, message = "角色类型不能超过64个字符") String roleType) {
+        return Result.success("角色查询成功", roleService.getRoleListByType(roleType));
     }
 
     /**

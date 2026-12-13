@@ -14,6 +14,9 @@ defineExpose({ formRef, formModel })
       <template #search>
         <n-form-item-gi label="角色名称" path="roleName"><n-input v-model:value="searchModel.roleName" clearable placeholder="请输入角色名称" /></n-form-item-gi>
         <n-form-item-gi label="角色编码" path="roleCode"><n-input v-model:value="searchModel.roleCode" clearable placeholder="请输入角色编码" /></n-form-item-gi>
+        <n-form-item-gi label="角色类型" path="roleType">
+          <n-input v-model:value="searchModel.roleType" :maxlength="64" placeholder="请输入角色类型" clearable />
+        </n-form-item-gi>
       </template>
       <template #toolbarBefore>
         <n-text strong>可分配角色</n-text>

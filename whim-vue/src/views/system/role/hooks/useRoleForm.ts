@@ -7,7 +7,14 @@ import type { RoleFormProps, RoleSave } from './types'
 export function useRoleForm(props: RoleFormProps) {
   const dictionary = useDictStore()
   const formRef = useTemplateRef<FormInst>('formRef')
-  const formModel = ref<RoleSave>({ roleName: '', roleCode: '', sort: 0, status: 0, remark: null })
+  const formModel = ref<RoleSave>({
+    roleName: '',
+    roleCode: '',
+    roleType: '',
+    sort: 0,
+    status: 0,
+    remark: null,
+  })
   watch(
     () => props.initialModel,
     (model) => {
@@ -15,6 +22,7 @@ export function useRoleForm(props: RoleFormProps) {
         id: model?.id,
         roleName: model?.roleName ?? '',
         roleCode: model?.roleCode ?? '',
+        roleType: model?.roleType ?? '',
         sort: model?.sort ?? 0,
         status: model?.status ?? 0,
         remark: model?.remark ?? null,

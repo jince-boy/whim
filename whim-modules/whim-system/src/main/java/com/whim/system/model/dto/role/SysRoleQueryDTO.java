@@ -19,6 +19,8 @@ public class SysRoleQueryDTO extends PageQueryDTO {
     private String roleName;
     @Size(max = 128, message = "角色编码不能超过128个字符")
     private String roleCode;
+    @Size(max = 64, message = "角色类型不能超过64个字符")
+    private String roleType;
     @Min(value = 0, message = "角色状态无效")
     @Max(value = 1, message = "角色状态无效")
     private Integer status;

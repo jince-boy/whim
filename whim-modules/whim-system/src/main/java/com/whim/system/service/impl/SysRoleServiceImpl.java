@@ -38,9 +38,9 @@ import com.whim.system.service.ISysRolePermissionService;
 import com.whim.system.service.ISysRoleService;
 import com.whim.system.service.ISysUserRoleService;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.util.StringUtils;
 
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -64,16 +64,18 @@ public class SysRoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impl
     private final AuthenticationContext authenticationContext;
 
     /**
-     * 根据名称、编码和状态分页查询所有未删除角色。
+     * 根据名称、编码、类型和状态分页查询未删除角色。
      *
      * @param query 筛选及分页条件
      * @return 按排序值和ID排列的角色分页
      */
     @Override
     public PageDataVO<SysRoleVO> getRolePage(SysRoleQueryDTO query) {
+        String roleType = StringUtils.stripToNull(query.getRoleType());
         Page<SysRole> roles = this.lambdaQuery()
-                .like(StringUtils.hasText(query.getRoleName()), SysRole::getRoleName, query.getRoleName())
-                .like(StringUtils.hasText(query.getRoleCode()), SysRole::getRoleCode, query.getRoleCode())
+                .like(StringUtils.isNotBlank(query.getRoleName()), SysRole::getRoleName, query.getRoleName())
+                .like(StringUtils.isNotBlank(query.getRoleCode()), SysRole::getRoleCode, query.getRoleCode())
+                .eq(roleType != null, SysRole::getRoleType, roleType)
                 .eq(query.getStatus() != null, SysRole::getStatus, query.getStatus())
                 .orderByAsc(SysRole::getSort, SysRole::getId).page(query.getPage());
         return new PageDataVO<>(roles.convert(role -> BeanConvertUtils.convert(role, SysRoleVO.class)));
@@ -143,6 +145,24 @@ public class SysRoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impl
     }
 
     /**
+     * 精确查询指定类型下可供业务选择的启用角色。
+     *
+     * @param roleType 自定义角色类型
+     * @return 按排序值和ID升序排列的角色
+     */
+    @Override
+    public List<SysRoleVO> getRoleListByType(String roleType) {
+        if (StringUtils.isBlank(roleType)) {
+            throw new IllegalArgumentException("角色类型不能为空");
+        }
+        List<SysRole> roles = this.lambdaQuery()
+                .eq(SysRole::getRoleType, roleType.strip())
+                .eq(SysRole::getStatus, 0)
+                .orderByAsc(SysRole::getSort, SysRole::getId).list();
+        return BeanConvertUtils.convertList(roles, SysRoleVO.class);
+    }
+
+    /**
      * 查询账号当前正常且未删除的角色。
      *
      * @param userId 用户ID
@@ -163,6 +183,7 @@ public class SysRoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impl
     @Transactional(rollbackFor = Exception.class)
     public void addRole(SysRoleAddDTO parameter) {
         SysRole role = BeanConvertUtils.convert(parameter, SysRole.class);
+        role.setRoleType(StringUtils.stripToNull(role.getRoleType()));
         validateRoleCode(role);
         role.setDataScope(DataScopeType.SELF.getCode());
         if (!this.save(role)) {
@@ -181,11 +202,12 @@ public class SysRoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impl
     public void updateRole(SysRoleUpdateDTO parameter) {
         SysRole original = getManagedRole(parameter.getId());
         SysRole role = BeanConvertUtils.convert(parameter, SysRole.class);
+        role.setRoleType(StringUtils.stripToNull(role.getRoleType()));
         validateRoleCode(role);
         if (!this.updateById(role)) {
             throw new ServiceException("修改角色失败");
         }
-        // 名称和编码进入登录快照，排序与备注变化不需要用户重新登录。
+        // 名称和编码进入登录快照，类型仅用于分组，变更类型、排序或备注无需重新登录。
         if (!original.getRoleName().equals(role.getRoleName()) || !original.getRoleCode().equals(role.getRoleCode())) {
             notifyRoleMembers(role.getId(), "你的角色资料已更新，当前角色名称为「" + role.getRoleName() + "」。");
         }

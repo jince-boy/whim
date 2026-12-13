@@ -55,7 +55,7 @@ watch(
     <n-layout-header v-if="props.showLogo && themeStore.getShowLogo" bordered position="absolute" :inverted="themeStore.getMenuInverted" class="sidebar-bar">
       <RouterLink :to="navigation.homeRoute.fullPath">
         <n-flex justify="center" align="center" :wrap="false" :size="12" class="sidebar-row">
-          <SiteLogo width="28" height="28" :inverted="themeStore.getMenuInverted" />
+          <SiteLogo width="28" height="28" />
           <n-text v-if="!props.collapsed" strong class="sidebar-title">
             {{ systemSetting.title }}
           </n-text>

@@ -1,238 +1,420 @@
 <script setup lang="ts">
 import { withBase } from 'vitepress'
-import { guideSections } from '../catalog.mts'
+import { VPIcon } from 'vitepress/theme'
+import { guides } from '../catalog.mts'
 import HomeOverview from './HomeOverview.vue'
-import SunsetLandscape from './SunsetLandscape.vue'
+import workstation from './assets/whim-workstation.webp'
 
-const articleCount = guideSections.reduce((total, section) => total + section.items.length, 0)
+const questions = [
+  {
+    title: '部署时要单独准备 MySQL 和 Redis 吗？',
+    answer: '需要。项目的 Compose 配置只启动前端和后端。请先准备好 MySQL 和 Redis，再在后端环境变量中填写连接信息。',
+    guide: guides.deployment,
+    section: '一、部署前准备'
+  },
+  {
+    title: '分配岗位后，为什么仍然没有操作权限？',
+    answer: '岗位只记录任职关系。请在用户管理中为账号分配角色，并确认角色已获得对应的操作权限，数据范围也覆盖目标记录。',
+    guide: guides.users,
+    section: '关系和授权约束'
+  },
+  {
+    title: '重新打包前端需要更换加密公钥吗？',
+    answer: '不需要。前端在首次发送加密请求前自动获取公钥。后端默认复用已保存的私钥，升级容器时请保留密钥目录。',
+    guide: guides.encryption,
+    section: '密钥管理'
+  },
+  {
+    title: 'SSE 重连后会补发离线消息吗？',
+    answer: '服务端不保存事件历史。客户端重新连接成功后，应调用业务查询接口获取最新状态，再继续处理实时事件。',
+    guide: guides.events,
+    section: '发布'
+  }
+]
 </script>
 
 <template>
-  <main id="home" class="field-guide">
-    <SunsetLandscape />
-    <section class="hero-intro" aria-labelledby="cover-title">
-      <div class="cover-copy">
-        <p class="stack"><span aria-hidden="true"></span>Spring Boot 4.1 <i>/</i> Vue 3</p>
-        <h1 id="cover-title"><span lang="en">Whim</span> 文档</h1>
-        <p class="intro">从部署第一套 Whim 开始，了解组织与权限，<br class="wide-break" />为你的应用接入加密请求与实时推送。</p>
+  <main class="manual">
+    <section class="intro" aria-labelledby="manual-title">
+      <div class="copy">
+        <h1 id="manual-title">
+          Whim
+          <span>
+            文档
+            <svg viewBox="0 0 176 18" aria-hidden="true">
+              <path d="M3 13Q75 -4 170 7Q174 8 172 11Q168 13 158 12Q84 6 11 17Q0 18 3 13Z" />
+            </svg>
+          </span>
+        </h1>
+        <p>基于 Spring Boot 4 和 Vue 3 的管理后台，支持角色授权、请求加密和实时消息推送。</p>
         <div class="actions">
-          <a class="action primary" :href="withBase(guideSections[0].items[0].link)">阅读部署指南 <span aria-hidden="true">→</span></a>
-          <a class="action secondary" href="#directory">浏览目录 <span aria-hidden="true">↓</span></a>
+          <a class="action primary" :href="withBase(guides.deployment.link)">
+            开始部署 <span class="vpi-arrow-right" aria-hidden="true" />
+          </a>
+          <a
+            class="action source"
+            href="https://github.com/jince-boy/whim"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="在 GitHub 查看源码（新窗口打开）"
+          >
+            <VPIcon icon="simple-icons:github" aria-hidden="true" /> 查看源码
+          </a>
         </div>
       </div>
-      <a class="explore" href="#overview"><span aria-hidden="true">↓</span> 探索项目</a>
+
+      <div class="workstation" aria-hidden="true">
+        <img :src="workstation" width="1536" height="1024" alt="" fetchpriority="high" />
+        <svg class="sleep" viewBox="0 0 84 65" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m58 51 11-3-8 12 12-3" />
+          <path d="m32 30 16 2-17 14 16 2" />
+          <path d="m4 10 20-6-14 25 21-6" />
+        </svg>
+        <svg class="spark" viewBox="0 0 56 54" fill="currentColor">
+          <path d="M22 8Q23 28 43 30Q24 32 22 52Q19 33 1 30Q19 28 22 8ZM46 0Q47 10 56 11Q47 12 46 22Q45 12 36 11Q45 10 46 0Z" />
+        </svg>
+      </div>
     </section>
 
-    <div class="home-body">
-      <HomeOverview />
-      <section id="directory" class="directory" aria-labelledby="directory-title">
-        <div class="directory-heading">
-          <h2 id="directory-title">文档目录</h2>
-          <span class="heading-rule" aria-hidden="true"></span>
-          <span class="count">共 {{ articleCount }} 篇</span>
-        </div>
-        <div class="sections">
-          <article v-for="section in guideSections" :key="section.id" class="guide-card" :class="section.id">
-            <div class="card-heading">
-              <span class="icon-tile" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                  <g v-if="section.id === 'deploy'">
-                    <path d="M12 3 21 8 12 13 3 8Z M3 12l9 5 9-5 M3 16l9 5 9-5" />
-                  </g>
-                  <g v-else-if="section.id === 'manage'">
-                    <rect x="9" y="3" width="6" height="5" rx="1" />
-                    <path d="M12 8v4M5 16v-4h14v4" />
-                    <rect x="2" y="16" width="6" height="5" rx="1" />
-                    <rect x="16" y="16" width="6" height="5" rx="1" />
-                  </g>
-                  <path v-else d="m7.5 7-5 5 5 5m9-10 5 5-5 5m-3-13-3 16" />
-                </svg>
-              </span>
-              <h3>{{ section.text }}</h3>
-            </div>
-            <p>{{ section.description }}</p>
-            <ul>
-              <li v-for="item in section.items" :key="item.link">
-                <a :href="withBase(item.link)">{{ item.text }} <span aria-hidden="true">→</span></a>
-              </li>
-            </ul>
-          </article>
-        </div>
-      </section>
-      <footer class="home-footer"><span>Whim Docs</span><a href="#home">返回顶部 ↑</a></footer>
-    </div>
+    <HomeOverview />
+
+    <section id="questions" class="questions" aria-labelledby="questions-title">
+      <h2 id="questions-title">常见问题</h2>
+      <div>
+        <details v-for="question in questions" :key="question.title">
+          <summary>
+            {{ question.title }}
+            <span class="vpi-plus" aria-hidden="true" />
+          </summary>
+          <p>{{ question.answer }}</p>
+          <a :href="withBase(question.guide.link) + '#' + question.section">
+            {{ question.guide.text }} · {{ question.section }}
+            <span class="vpi-arrow-right" aria-hidden="true" />
+          </a>
+        </details>
+      </div>
+    </section>
+
+    <footer>
+      <span>Whim Docs</span>
+      <a href="#VPContent">回到顶部 <span class="vpi-arrow-up" aria-hidden="true" /></a>
+    </footer>
   </main>
 </template>
 
 <style scoped>
-.field-guide {
-  position: relative;
-  isolation: isolate;
-  width: 100%;
-  --sheet-bg: color-mix(in srgb, var(--whim-paper) 94%, transparent);
-  --sheet-padding: clamp(24px, 3.2vw, 46px);
-}
-.hero-intro {
-  position: relative;
-  display: grid;
-  align-content: center;
-  min-height: 100vh;
-  min-height: 100svh;
-  padding: 4rem max(6vw, calc((100% - 1200px) / 2));
-  color: #fff9ec;
-}
-.stack, .intro, .hero-intro h1, .directory h2, .guide-card h3, .guide-card p { margin: 0; }
-.stack {
-  display: flex; align-items: center; gap: 12px;
-  font: 500 13px/1.5 Consolas, monospace; letter-spacing: .04em; color: #e6eaeb;
-}
-.stack span { width: 32px; height: 2px; background: #efa46d; }
-.stack i { font-style: normal; color: #b0bdc5; }
-.hero-intro h1 {
-  display: flex; align-items: baseline; gap: .25em;
-  margin-block: 23px 22px;
-  font-size: clamp(50px, 5vw, 80px); font-weight: 640; line-height: 1; letter-spacing: -.045em;
-}
-.hero-intro h1 span { font: 400 1.38em/.94 Georgia, "Times New Roman", serif; letter-spacing: -.065em; }
-.intro { color: #ebefed; font-size: clamp(16px, 1.25vw, 19px); line-height: 1.85; }
-.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 29px; }
-.action {
-  display: inline-flex; align-items: center; gap: 15px; min-height: 44px; padding-inline: 18px;
-  border: 1px solid transparent; border-radius: 7px; font-size: 14px; font-weight: 600;
-}
-.action span { font: 400 18px/1 Arial, sans-serif; }
-.primary { background: #faf4e8; color: #152d3e; }
-.primary:hover { background: #ffe3b8; }
-.secondary { background: rgb(14 36 55 / 61%); border-color: #9babb3; }
-.secondary:hover { background: #294a60; }
-.explore {
-  position: absolute; bottom: max(34px, env(safe-area-inset-bottom)); left: max(6vw, calc((100% - 1200px) / 2));
-  display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: #edf0e9; font-size: 13px;
-}
-.explore span { display: grid; place-items: center; width: 31px; height: 31px; border: 1px solid #94a4ae; border-radius: 50%; }
-.home-body {
-  display: grid;
-  gap: clamp(30px, 5vw, 72px);
-  width: min(1200px, calc(100% - 72px));
+.manual {
+  width: min(var(--manual-width), 100% - 3rem);
   margin-inline: auto;
-  padding-bottom: 24px;
 }
-.directory {
-  padding: var(--sheet-padding);
-  border-radius: 16px;
-  background: var(--sheet-bg);
-  scroll-margin-top: 20px;
+
+.intro {
+  display: grid;
+  align-items: center;
+  gap: 2.25rem;
+  padding-block: 3rem 2.25rem;
 }
-.directory-heading, .card-heading {
+
+.copy {
+  text-align: center;
+}
+
+h1 {
   display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .2em;
+  font-size: clamp(2.8rem, 14vw, 4.5rem);
+  font-weight: 790;
+  letter-spacing: -.036em;
+  line-height: 1.1;
+}
+
+h1 span {
+  position: relative;
+  font-size: .82em;
+  color: var(--manual-green);
+  letter-spacing: -.025em;
+}
+
+h1 svg {
+  position: absolute;
+  left: -4%;
+  bottom: -.23em;
+  width: 110%;
+  fill: #85dfb0;
+}
+
+.copy p {
+  max-width: 26em;
+  margin: 1.75rem auto 0;
+  font-size: 1rem;
+  line-height: 1.85;
+  color: var(--manual-muted);
+  text-wrap: balance;
+}
+
+.actions,
+.action {
+  display: flex;
+  justify-content: center;
   align-items: center;
 }
 
-.directory-heading {
-  gap: 20px;
-  margin-bottom: 21px;
+.actions {
+  gap: .875rem;
+  margin-top: 1.75rem;
 }
 
-.directory h2 {
-  font-size: clamp(22px, 2vw, 29px);
-  font-weight: 650;
-  letter-spacing: -.035em;
-  line-height: 1.35;
+.action {
+  gap: .625rem;
+  padding-inline: clamp(.875rem, 4vw, 1.5rem);
+  min-height: 3rem;
+  border-radius: .75rem;
+  font-weight: 600;
+  font-size: .9375rem;
+  transition: transform .18s, background-color .18s, border-color .18s;
 }
 
-.heading-rule { flex: 1; height: 1px; background: var(--whim-rule); }
-.count { color: var(--whim-muted); font-size: 13px; }
+.action span {
+  font-size: 1.25rem;
+}
 
-.sections {
+.primary {
+  color: var(--vp-c-bg);
+  background: var(--manual-button);
+  box-shadow: 0 3px 6px rgb(7 89 63 / 12%);
+}
+
+.source {
+  background: var(--manual-panel);
+  border: 1px solid var(--vp-c-divider);
+  box-shadow: 0 2px 4px rgb(16 48 36 / 4%);
+}
+
+.primary:hover {
+  background: var(--manual-hover);
+}
+
+.source:hover {
+  border-color: var(--manual-green);
+}
+
+.action:hover {
+  transform: translateY(-2px);
+}
+
+.action:active {
+  transform: scale(.97);
+}
+
+.workstation {
+  position: relative;
+  width: min(90%, 21rem);
+  margin: auto;
+  isolation: isolate;
+}
+
+.workstation::before,
+.workstation::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+}
+
+.workstation::before {
+  inset: -9% -7%;
+  background:
+    radial-gradient(circle, rgb(82 155 115 / 29%) 1px, transparent 1.2px) center / 18px 18px,
+    radial-gradient(ellipse, rgb(137 229 179 / 34%), transparent 73%);
+  mask-image: radial-gradient(ellipse, #000 25%, transparent 73%);
+}
+
+.workstation::after {
+  inset: 61% 0 -6%;
+  background: radial-gradient(ellipse, rgb(26 55 37 / 23%), transparent 69%);
+}
+
+.sleep,
+.spark {
+  position: absolute;
+  width: 13%;
+  top: 4%;
+  left: 14%;
+  color: var(--manual-green);
+}
+
+.spark {
+  left: 82%;
+  top: 15%;
+  width: 8%;
+  color: #f6a039;
+}
+
+.questions {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
+  gap: 1rem;
+  padding-block: clamp(2.5rem, 5vw, 4rem);
+  scroll-margin-top: var(--vp-nav-height);
 }
 
-.guide-card {
+h2 {
+  font-size: 1.5rem;
+  line-height: 1.4;
+  font-weight: 700;
+}
+
+details {
+  border-bottom: 1px solid var(--manual-line);
+}
+
+summary {
   display: flex;
-  flex-direction: column;
-  border: 1px solid var(--whim-rule);
-  border-radius: 13px;
-  background: var(--whim-card);
-  padding: clamp(19px, 2vw, 29px);
-}
-
-.card-heading { gap: 13px; }
-.guide-card h3 { font-size: 21px; font-weight: 650; line-height: 1.4; }
-
-.icon-tile {
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 11px;
-}
-
-.icon-tile svg { width: 23px; height: 23px; }
-.deploy .icon-tile { background: #e1ecee; color: #2e6274; }
-.manage .icon-tile { background: #e5ebdf; color: #50673e; }
-.develop .icon-tile { background: #f6e8db; color: #944e2f; }
-
-.guide-card p {
-  margin-block: 16px 20px;
-  color: var(--whim-muted);
-  font-size: 14px;
-  line-height: 1.8;
-}
-
-.guide-card ul {
-  border-top: 1px solid var(--whim-rule);
-  padding: 8px 0 0;
-  margin: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 1.2rem;
+  font-weight: 550;
+  line-height: 1.6;
+  cursor: pointer;
   list-style: none;
+  text-wrap: balance;
 }
 
-.guide-card a {
+summary::-webkit-details-marker {
+  display: none;
+}
+
+.vpi-plus {
+  flex: none;
+  font-size: 1.125rem;
+  color: var(--manual-muted);
+  transition: transform .2s;
+}
+
+details[open] .vpi-plus {
+  transform: rotate(45deg);
+}
+
+details p {
+  color: var(--manual-muted);
+  font-size: .9375rem;
+  line-height: 1.85;
+}
+
+details a,
+footer a {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: 2.75rem;
+  font-size: .875rem;
+}
+
+details a,
+summary:hover,
+details[open] summary,
+footer a:hover {
+  color: var(--manual-green);
+}
+
+details a {
+  margin-block: .25rem .75rem;
+  font-weight: 550;
+}
+
+details a:hover {
+  text-decoration: underline;
+  text-underline-offset: .25em;
+}
+
+footer {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
   align-items: center;
-  min-height: 36px;
-  color: var(--whim-ink);
-  font-size: 14px;
-  line-height: 1.5;
-  text-decoration: none;
+  padding-block: 1rem 1.5rem;
+  color: var(--manual-muted);
+  font-weight: 600;
+  font-size: .875rem;
 }
 
-.guide-card a span { color: var(--whim-muted); }
-.guide-card a:hover { color: var(--vp-c-brand-1); text-decoration: underline; text-underline-offset: .24em; }
-.field-guide a:focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 4px; }
-.hero-intro a:focus-visible { outline-color: #ffbc87; }
-.home-footer { display: flex; justify-content: space-between; align-items: center; padding: 8px 20px; border-radius: 10px; background: rgb(10 28 42 / 85%); color: #f1f2ea; font-size: 13px; }
-.home-footer a { padding: 10px 0; }
-.home-footer a:hover { text-decoration: underline; }
-
-@media (max-width: 780px) {
-  .home-body { width: calc(100% - 32px); }
-  .directory { padding: 20px 14px; }
-  .sections { grid-template-columns: 1fr; gap: 12px; }
-  .guide-card { padding: 23px; }
-  .guide-card p { margin-block: 12px 16px; }
-  .guide-card a { min-height: 44px; }
+.manual :deep(:focus-visible) {
+  outline: 3px solid var(--manual-green);
+  outline-offset: 4px;
 }
-@media (max-width: 680px) and (orientation: portrait) {
-  .hero-intro {
-    align-content: end; padding: 0 24px max(105px, 16svh);
+
+@media (min-width: 48rem) {
+  .manual {
+    width: min(var(--manual-width), 100% - 4rem);
   }
-  .hero-intro h1 { font-size: clamp(43px, 11vw, 59px); margin-block: 18px 16px; }
-  .intro { max-width: 23em; font-size: 15px; }
-  .wide-break { display: none; }
-  .actions { gap: 9px; margin-top: 22px; }
-  .action { padding-inline: 14px; gap: 10px; }
-  .explore { left: 24px; bottom: max(18px, env(safe-area-inset-bottom)); }
-  .directory-heading { gap: 12px; margin-bottom: 14px; }
+
+  .intro {
+    grid-template-columns: 1fr 1fr;
+    padding-block: clamp(3.25rem, 5vw, 4.75rem);
+    gap: 1rem;
+  }
+
+  .copy {
+    text-align: left;
+  }
+
+  h1,
+  .actions {
+    justify-content: start;
+  }
+
+  h1 {
+    font-size: clamp(3.75rem, 6.25vw, 5.75rem);
+  }
+
+  .copy p {
+    margin: 2rem 0 0;
+    font-size: clamp(1rem, 1.4vw, 1.1875rem);
+  }
+
+  .actions {
+    margin-top: 2.125rem;
+  }
+
+  .action {
+    font-size: 1rem;
+  }
+
+  .workstation {
+    width: min(95%, 32rem);
+  }
+
+  .questions {
+    grid-template-columns: 1fr 2.2fr;
+    margin-top: clamp(3rem, 5vw, 4rem);
+    padding-block: 2.75rem;
+    border-top: 1px solid var(--manual-line);
+  }
+
+  h2 {
+    padding-top: .875rem;
+  }
 }
-@media (max-height: 500px) {
-  .hero-intro { padding-block: 54px 12px; }
-  .hero-intro h1 { margin-block: 9px; font-size: 42px; }
-  .intro { font-size: 14px; line-height: 1.5; }
-  .actions { margin-top: 12px; }
-  .explore { display: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .copy,
+  .workstation {
+    animation: enter .4s ease-out backwards;
+  }
+
+  .workstation {
+    animation-delay: 80ms;
+  }
+
+  @keyframes enter {
+    from { opacity: 0; transform: translateY(8px); }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .action,
+  .vpi-plus {
+    transition: none;
+  }
 }
 </style>

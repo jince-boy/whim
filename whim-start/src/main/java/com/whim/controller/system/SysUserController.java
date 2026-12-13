@@ -13,6 +13,7 @@ import com.whim.system.model.dto.user.SysUserAvatarUploadDTO;
 import com.whim.system.model.dto.user.SysUserPasswordDTO;
 import com.whim.system.model.dto.user.SysUserQueryDTO;
 import com.whim.system.model.dto.user.SysUserRoleDTO;
+import com.whim.system.model.dto.user.SysUserRoleQueryDTO;
 import com.whim.system.model.dto.user.SysUserTwoFactorResetDTO;
 import com.whim.system.model.dto.user.SysUserUpdateDTO;
 import com.whim.system.model.vo.user.SysUserDetailVO;
@@ -76,15 +77,15 @@ public class SysUserController {
     }
 
     /**
-     * 查询用户当前角色和可分配的角色。
+     * 按可选的角色类型查询用户当前角色和候选项。
      *
-     * @param id 用户ID
-     * @return 当前角色及候选项
+     * @param query 用户ID及角色类型
+     * @return 选定范围内的已分配角色ID和候选项
      */
     @GetMapping("/roles")
     @SystemCheckPermission("system:userRole:list")
-    public Result<SysUserRolesVO> getUserRoles(@RequestParam Long id) {
-        return Result.success("用户角色查询成功", userService.getUserRoles(id));
+    public Result<SysUserRolesVO> getUserRoles(@Valid SysUserRoleQueryDTO query) {
+        return Result.success("用户角色查询成功", userService.getUserRoles(query));
     }
 
     /**
@@ -171,9 +172,9 @@ public class SysUserController {
     }
 
     /**
-     * 校验角色可授予范围后更新用户角色。
+     * 更新用户的全部角色或指定类型的角色。
      *
-     * @param parameter 用户ID及完整角色集合
+     * @param parameter 用户ID、可选的角色类型及该范围内的完整角色集合
      * @return 分配角色成功响应
      */
     @Log(title = "分配角色", type = LogType.UPDATE)

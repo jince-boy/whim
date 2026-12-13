@@ -34,6 +34,7 @@ import com.whim.system.model.dto.user.SysUserAvatarUploadDTO;
 import com.whim.system.model.dto.user.SysUserPasswordDTO;
 import com.whim.system.model.dto.user.SysUserQueryDTO;
 import com.whim.system.model.dto.user.SysUserRoleDTO;
+import com.whim.system.model.dto.user.SysUserRoleQueryDTO;
 import com.whim.system.model.dto.user.SysUserUpdateDTO;
 import com.whim.system.model.entity.SysDept;
 import com.whim.system.model.entity.SysFile;
@@ -200,15 +201,16 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     }
 
     /**
-     * 查询普通用户当前角色和可分配角色，超级管理员无需进行角色分配。
+     * 按可选的角色类型查询普通用户已分配的角色和候选项。
      *
-     * @param id 用户ID
-     * @return 当前角色及候选项
+     * @param query 用户ID及角色类型
+     * @return 选定范围内的已分配角色ID和候选项
      */
     @Override
     @DataPermission(permission = "system:userRole:list", tables =
             @DataPermissionTable(name = "sys_user", userColumn = "id"))
-    public SysUserRolesVO getUserRoles(Long id) {
+    public SysUserRolesVO getUserRoles(SysUserRoleQueryDTO query) {
+        Long id = query.getId();
         SysUser user = this.getById(id);
         validateManagedUser(user);
         if (Boolean.TRUE.equals(user.getSuperAdministrator())) {
@@ -216,23 +218,29 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         }
         SysUserRolesVO result = new SysUserRolesVO();
         result.setId(id);
-        result.setRoleIds(userRoleService.lambdaQuery().select(SysUserRole::getRoleId)
-                .eq(SysUserRole::getUserId, id).list().stream().map(SysUserRole::getRoleId).toList());
+        String roleType = getAssignmentRoleType(query.getRoleType());
+        Set<Long> currentIds = userRoleService.lambdaQuery().select(SysUserRole::getRoleId)
+                .eq(SysUserRole::getUserId, id).list().stream().map(SysUserRole::getRoleId).collect(Collectors.toSet());
         boolean disabled = id.equals(authenticationContext.getUserId());
-        // 仅返回分配操作需要的角色字段；已停用的现有角色保留回显并允许移除。
+        // 类型限制同时作用于启用角色和已分配的停用角色，后者仍需回显以便移除。
         for (SysRole role : roleService.lambdaQuery()
-                .select(SysRole::getId, SysRole::getRoleName, SysRole::getRoleCode, SysRole::getStatus)
+                .select(SysRole::getId, SysRole::getRoleName, SysRole::getRoleCode, SysRole::getRoleType, SysRole::getStatus)
+                .eq(roleType != null, SysRole::getRoleType, roleType)
                 .and(wrapper -> {
                     wrapper.eq(SysRole::getStatus, 0);
-                    if (!result.getRoleIds().isEmpty()) {
-                        wrapper.or().in(SysRole::getId, result.getRoleIds());
+                    if (!currentIds.isEmpty()) {
+                        wrapper.or().in(SysRole::getId, currentIds);
                     }
                 })
                 .orderByAsc(SysRole::getSort, SysRole::getId).list()) {
+            if (currentIds.contains(role.getId())) {
+                result.getRoleIds().add(role.getId());
+            }
             SysUserRoleOptionVO option = new SysUserRoleOptionVO();
             option.setId(role.getId());
             option.setRoleName(role.getRoleName());
             option.setRoleCode(role.getRoleCode());
+            option.setRoleType(role.getRoleType());
             option.setStatus(role.getStatus());
             option.setDisabled(disabled);
             result.getOptions().add(option);
@@ -554,9 +562,9 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     }
 
     /**
-     * 按角色分配操作权限和目标用户数据范围更新完整角色集合。
+     * 在目标用户的数据权限范围内更新全部角色或指定类型的角色。
      *
-     * @param parameter 用户ID及完整角色集合
+     * @param parameter 用户ID、可选的角色类型及该范围内的完整角色集合
      */
     @Override
     @Lock4j(name = "system:organization")
@@ -572,6 +580,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         if (parameter.getId().equals(authenticationContext.getUserId())) {
             throw new ServiceException("不能修改当前账号的角色");
         }
+        String roleType = getAssignmentRoleType(parameter.getRoleType());
         Set<Long> requestedIds = new LinkedHashSet<>(parameter.getRoleIds());
         Set<Long> currentIds = userRoleService.lambdaQuery().select(SysUserRole::getRoleId)
                 .eq(SysUserRole::getUserId, parameter.getId())
@@ -580,10 +589,28 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         addedIds.removeAll(currentIds);
         Set<Long> removedIds = new LinkedHashSet<>(currentIds);
         removedIds.removeAll(requestedIds);
-        if (!addedIds.isEmpty()) {
-            long availableCount = roleService.lambdaQuery().in(SysRole::getId, addedIds)
-                    .eq(SysRole::getStatus, 0).count();
-            if (availableCount != addedIds.size()) {
+        // 全量保存只校验新增项，按类型保存还需核对已有角色的归属，一次查询完成两项校验。
+        Set<Long> checkedIds = new LinkedHashSet<>(addedIds);
+        if (roleType != null) {
+            checkedIds.addAll(currentIds);
+        }
+        if (!checkedIds.isEmpty()) {
+            Map<Long, Integer> roleStatuses = roleService.lambdaQuery().select(SysRole::getId, SysRole::getStatus)
+                    .in(SysRole::getId, checkedIds)
+                    .eq(roleType != null, SysRole::getRoleType, roleType)
+                    .list().stream().collect(Collectors.toMap(SysRole::getId, SysRole::getStatus));
+            if (roleType != null) {
+                if (!roleStatuses.keySet().containsAll(requestedIds)) {
+                    throw new ServiceException("所选角色不存在或不属于指定类型");
+                }
+                // 只移除本类型的角色，保留其他类型和未分类角色并计入账号总数。
+                removedIds.retainAll(roleStatuses.keySet());
+                if (currentIds.size() - removedIds.size() + addedIds.size() > 100) {
+                    throw new ServiceException("最多选择100个角色");
+                }
+            }
+            // 已有的停用角色可以保留或移除，但不能新增分配。
+            if (addedIds.stream().anyMatch(id -> !Integer.valueOf(0).equals(roleStatuses.get(id)))) {
                 throw new ServiceException("新增分配的角色不存在或已停用");
             }
         }
@@ -641,6 +668,22 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     public void refreshUserAvatarUploadSourceCache() {
         // Flyway更新了已有字典，Redis中上次运行的旧选项不能阻止首次头像上传。
         CacheUtils.evict(CacheKeys.SYS_DICT, "sys_file_upload_source");
+    }
+
+    /**
+     * 统一角色分配的查询和保存范围，避免空白类型被误当作全量操作。
+     *
+     * @param roleType 请求指定的角色类型
+     * @return 去掉首尾空白的类型，未指定时返回null
+     */
+    private String getAssignmentRoleType(String roleType) {
+        if (roleType == null) {
+            return null;
+        }
+        if (roleType.isBlank()) {
+            throw new IllegalArgumentException("指定的角色类型不能为空白");
+        }
+        return roleType.strip();
     }
 
     /**

@@ -1,114 +1,254 @@
 <script setup lang="ts">
 import { withBase } from 'vitepress'
-import { guideSections } from '../catalog.mts'
+import { guides } from '../catalog.mts'
 
-const modules = [
-  ['whim-vue', '管理界面', '页面、表单和前端请求'],
-  ['whim-start', '应用入口', '启动服务、暴露 HTTP 接口'],
-  ['whim-modules', '业务模块', '组织、用户与角色等业务规则'],
-  ['whim-framework', '公共能力', '认证、持久化、缓存与推送']
-]
-
-const steps = [
+const topics = [
   {
-    title: '先跑通服务',
-    description: '准备 MySQL 和 Redis，启动前后端容器。能打开登录页后，再验证后台请求。',
-    link: guideSections[0].items[0].link,
-    label: '查看部署步骤'
+    ...guides.deployment,
+    icon: 'server',
+    description: ['用 Docker Compose', '部署前后端服务。']
   },
   {
-    title: '建立部门与成员',
-    description: '先建部门，再给用户设置主部门。有了正常成员，就可以回到部门选择负责人。',
-    link: guideSections[1].items[0].link + '#业务边界与事务',
-    label: '查看组织规则'
+    ...guides.organization,
+    icon: 'tree',
+    description: ['创建部门和岗位，', '指定部门负责人。']
   },
   {
-    title: '用普通账号验证授权',
-    description: '给用户分配角色，重新登录，核对可见菜单、可执行操作和能查到的数据。',
-    link: guideSections[1].items[1].link + '#关系和授权约束',
-    label: '查看授权约束'
+    ...guides.users,
+    icon: 'users',
+    description: ['为用户分配角色，', '核对数据访问范围。']
+  },
+  {
+    ...guides.encryption,
+    icon: 'shield',
+    description: ['获取服务端公钥，', '加密 JSON 请求体。']
+  },
+  {
+    ...guides.events,
+    icon: 'radio',
+    description: ['订阅和发布事件，', '向在线用户发消息。']
   }
 ]
 </script>
 
 <template>
-  <section id="overview" class="overview" aria-labelledby="about-whim">
-    <div class="overview-copy">
-      <h2 id="about-whim">认识 Whim</h2>
-      <p class="lead">一个围绕组织、账号与权限搭建的管理后台。</p>
-      <p>部门和岗位描述成员在哪里任职。角色决定可以执行哪些操作，以及这些操作能访问哪些数据。前端由 Vue 3 构建，后端通过 Spring Boot 组合业务模块与公共能力。</p>
+  <section aria-labelledby="directory-title">
+    <div class="heading">
+      <h2 id="directory-title">文档导航</h2>
+      <a href="#questions">常见问题 <span aria-hidden="true" class="vpi-arrow-down" /></a>
     </div>
-    <div class="project-map">
-      <h3>项目结构</h3>
-      <dl>
-        <div v-for="[path, title, detail] in modules" :key="path" class="module">
-          <dt><code>{{ path }}/</code></dt>
-          <dd><strong>{{ title }}</strong><span>{{ detail }}</span></dd>
-        </div>
-      </dl>
-    </div>
-  </section>
 
-  <section class="onboarding" aria-labelledby="first-setup">
-    <div class="section-head">
-      <h2 id="first-setup">第一次配置后台</h2>
-      <p>从一套刚部署的服务，到一个可以验证权限的普通账号。</p>
-    </div>
-    <ol class="steps">
-      <li v-for="(step, index) in steps" :key="step.title">
-        <span class="step-index" aria-hidden="true">0{{ index + 1 }}</span>
-        <h3>{{ step.title }}</h3>
-        <p>{{ step.description }}</p>
-        <a :href="withBase(step.link)">{{ step.label }} <span aria-hidden="true">→</span></a>
+    <ul>
+      <li v-for="topic in topics" :key="topic.link">
+        <a class="topic" :class="topic.icon" :href="withBase(topic.link)">
+          <span class="symbol" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <g v-if="topic.icon === 'server'">
+                <rect x="3" y="3" width="18" height="7" rx="2" />
+                <rect x="3" y="14" width="18" height="7" rx="2" />
+                <path d="M7 6.5h.5M7 17.5h.5M15 6.5h2M15 17.5h2" />
+              </g>
+              <g v-else-if="topic.icon === 'tree'">
+                <rect x="9" y="2" width="6" height="6" rx="1.5" />
+                <rect x="2" y="16" width="6" height="6" rx="1.5" />
+                <rect x="16" y="16" width="6" height="6" rx="1.5" />
+                <path d="M12 8v4M5 16v-2a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2" />
+              </g>
+              <g v-else-if="topic.icon === 'users'">
+                <circle cx="9" cy="7.5" r="3.75" />
+                <path d="M2 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1M16 4a3.7 3.7 0 0 1 0 7M18 14a5 5 0 0 1 4 5v1" />
+              </g>
+              <g v-else-if="topic.icon === 'shield'">
+                <path d="M12 2c3 2 6 3 8 3v6q0 7-8 11-8-4-8-11V5q4 0 8-3Z" />
+                <path d="m8.5 11.7 2.5 2.5 4.8-5" />
+              </g>
+              <g v-else>
+                <circle cx="12" cy="12" r="2" />
+                <path d="M7.8 7.8a6 6 0 0 0 0 8.4m8.4-8.4a6 6 0 0 1 0 8.4M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14" />
+              </g>
+            </svg>
+          </span>
+          <h3>{{ topic.text }}</h3>
+          <p><span v-for="phrase in topic.description" :key="phrase">{{ phrase }}</span></p>
+          <span class="vpi-arrow-right" aria-hidden="true" />
+        </a>
       </li>
-    </ol>
+    </ul>
   </section>
 </template>
 
 <style scoped>
-.overview {
-  display: grid;
-  grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr);
-  gap: clamp(24px, 4vw, 64px);
-  align-items: start;
-  scroll-margin-top: 20px;
+.heading,
+.heading a {
+  display: flex;
+  align-items: center;
 }
-.overview-copy, .onboarding { background: var(--sheet-bg); border-radius: 16px; padding: var(--sheet-padding); }
-h2, h3, p, dl, dt, dd, ol { margin: 0; }
-h2 { font-size: clamp(25px, 2.6vw, 38px); line-height: 1.35; font-weight: 650; letter-spacing: -.045em; }
-.overview-copy .lead { margin-block: 20px 12px; font-size: clamp(18px, 1.65vw, 23px); line-height: 1.65; color: var(--whim-ink); }
-.overview-copy p, .section-head p, .steps p { color: var(--whim-muted); font-size: 15px; line-height: 1.9; }
-.project-map { margin-top: clamp(40px, 6vw, 90px); padding: clamp(22px, 2.6vw, 38px); background: rgb(20 45 61 / 92%); color: #f5f3e8; border-radius: 13px; }
-.project-map h3 { padding-bottom: 16px; font-size: 17px; font-weight: 600; }
-.module { display: grid; grid-template-columns: minmax(120px, .9fr) 1.1fr; gap: 12px; padding-block: 12px; border-top: 1px solid #3b505a; }
-.module:last-child { padding-bottom: 0; }
-.module dt { color: #edbc8c; font: 14px/1.6 Consolas, monospace; }
-.module dd { display: grid; gap: 2px; font-size: 13px; line-height: 1.6; }
-.module dd strong { font-weight: 600; }
-.module dd span { color: #c0ced0; }
-.section-head p { margin-top: 9px; }
-.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 32px; padding: 0; list-style: none; }
-.steps li { display: flex; flex-direction: column; align-items: start; padding-inline: clamp(18px, 2.6vw, 40px); border-inline-start: 1px solid var(--whim-rule); }
-.steps li:first-child { border: 0; padding-inline-start: 0; }
-.steps li:last-child { padding-inline-end: 0; }
-.step-index { color: var(--vp-c-brand-1); font: 15px/1.3 Consolas, monospace; }
-.steps h3 { margin-block: 12px 8px; font-size: 20px; font-weight: 630; line-height: 1.5; }
-.steps p { margin-bottom: 16px; font-size: 14px; }
-.steps a { margin-top: auto; padding-block: 6px; color: var(--vp-c-brand-1); font-size: 14px; font-weight: 600; }
-.steps a:hover { text-decoration: underline; }
-.steps a span { margin-inline-start: 6px; }
 
-@media (max-width: 780px) {
-  .overview { grid-template-columns: 1fr; gap: 20px; }
-  .project-map { margin-top: 0; }
-  .steps { grid-template-columns: 1fr; gap: 20px; }
-  .steps li, .steps li:first-child { position: relative; border: 0; padding-inline: 40px 0; }
-  .step-index { position: absolute; inset: 4px auto auto 0; }
-  .steps h3 { margin-block: 0 6px; }
-  .steps p { margin-bottom: 4px; }
+.heading {
+  justify-content: space-between;
+  margin-bottom: 1rem;
 }
-@media (max-width: 390px) {
-  .module { grid-template-columns: minmax(0, 1fr) 1fr; gap: 8px; }
-  .module dt { font-size: 12px; }
+
+h2 {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.heading a {
+  gap: .375rem;
+  min-height: 2.75rem;
+  font-size: .875rem;
+  color: var(--manual-muted);
+}
+
+.heading a:hover {
+  color: var(--manual-green);
+}
+
+ul {
+  display: grid;
+  gap: .875rem;
+}
+
+.server { --accent: #068056; }
+.tree { --accent: #326bd6; }
+.users { --accent: #9656cd; }
+.shield { --accent: #cf731c; }
+.radio { --accent: #088899; }
+
+.topic {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: .3rem 1rem;
+  height: 100%;
+  padding: 1rem;
+  border-radius: 1rem;
+  border: 1px solid var(--manual-line);
+  background: var(--manual-panel);
+  box-shadow: 0 3px 8px rgb(26 53 37 / 3%);
+  transition: border-color .2s, box-shadow .2s, transform .2s;
+}
+
+.symbol {
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 2.875rem;
+  height: 2.875rem;
+  border-radius: .875rem;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.dark .symbol {
+  color: color-mix(in srgb, var(--accent) 48%, white);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.symbol svg {
+  width: 53%;
+}
+
+h3 {
+  font-size: 1.125rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+p {
+  grid-column: 2;
+  font-size: .875rem;
+  color: var(--manual-muted);
+  line-height: 1.7;
+  text-wrap: balance;
+}
+
+p span {
+  display: inline-block;
+}
+
+.server p span:first-child {
+  margin-inline-end: .25em;
+}
+
+.topic .vpi-arrow-right {
+  grid-area: 1 / 3 / 3;
+  font-size: 1.125rem;
+  color: var(--manual-muted);
+  transition: transform .2s;
+}
+
+.topic:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--manual-line));
+  box-shadow: 0 8px 22px rgb(26 53 37 / 7%);
+  transform: translateY(-3px);
+}
+
+.topic:hover .vpi-arrow-right {
+  color: var(--manual-green);
+  transform: translateX(3px);
+}
+
+.topic:active {
+  transform: scale(.98);
+}
+
+@media (42rem <= width < 64rem) {
+  ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  li:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 64rem) {
+  ul {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 1rem;
+  }
+
+  .topic {
+    grid-template-columns: 1fr auto;
+    align-content: start;
+    gap: 0;
+    padding: clamp(1.125rem, 1.65vw, 1.5rem);
+  }
+
+  .symbol {
+    grid-row: 1;
+  }
+
+  .topic .vpi-arrow-right {
+    grid-area: 1 / 2;
+  }
+
+  h3,
+  p {
+    grid-column: 1 / -1;
+  }
+
+  h3 {
+    margin-block: 1.25rem .5rem;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  li {
+    animation: reveal .35s .12s ease-out backwards;
+  }
+
+  @keyframes reveal {
+    from { opacity: 0; transform: translateY(6px); }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .topic,
+  .topic .vpi-arrow-right {
+    transition: none;
+  }
 }
 </style>

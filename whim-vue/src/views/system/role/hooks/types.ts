@@ -8,6 +8,7 @@ export interface RoleItem {
   id: RoleId
   roleName: string
   roleCode: string
+  roleType: string | null
   dataScope: number
   sort: number
   status: RoleStatus
@@ -19,6 +20,7 @@ export interface RoleItem {
 export interface RoleQuery extends TablePageQuery {
   roleName: string
   roleCode: string
+  roleType: string
   status: RoleStatus | null
 }
 
@@ -26,6 +28,7 @@ export interface RoleSave {
   id?: RoleId
   roleName: string
   roleCode: string
+  roleType: string
   sort: number | null
   status: RoleStatus
   remark: string | null

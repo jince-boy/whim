@@ -9,6 +9,7 @@ import com.whim.system.model.dto.user.SysUserAvatarUploadDTO;
 import com.whim.system.model.dto.user.SysUserPasswordDTO;
 import com.whim.system.model.dto.user.SysUserQueryDTO;
 import com.whim.system.model.dto.user.SysUserRoleDTO;
+import com.whim.system.model.dto.user.SysUserRoleQueryDTO;
 import com.whim.system.model.dto.user.SysUserUpdateDTO;
 import com.whim.system.model.entity.SysUser;
 import com.whim.system.model.vo.user.SysUserDetailVO;
@@ -50,12 +51,12 @@ public interface ISysUserService extends IService<SysUser> {
     Set<Long> getKickoutUserIds(Set<Long> userIds);
 
     /**
-     * 查询用户当前角色和可分配的角色。
+     * 按可选的角色类型查询用户当前角色和候选项。
      *
-     * @param id 用户ID
-     * @return 当前角色及候选项
+     * @param query 用户ID及角色类型
+     * @return 选定范围内的已分配角色ID和候选项
      */
-    SysUserRolesVO getUserRoles(Long id);
+    SysUserRolesVO getUserRoles(SysUserRoleQueryDTO query);
 
     /**
      * 读取头像缩略图或原文件，仅允许访问头像来源的图片。
@@ -136,9 +137,9 @@ public interface ISysUserService extends IService<SysUser> {
     void resetUserPassword(SysUserPasswordDTO parameter);
 
     /**
-     * 校验角色可授予范围后更新用户角色。
+     * 更新用户的全部角色或指定类型的角色。
      *
-     * @param parameter 用户ID及完整角色集合
+     * @param parameter 用户ID、可选的角色类型及该范围内的完整角色集合
      */
     void assignUserRoles(SysUserRoleDTO parameter);
 

@@ -32,7 +32,7 @@ const {
     <div class="login-container">
       <header class="login-header">
         <div class="login-brand">
-          <SiteLogo :inverted="themeStore.getTheme.name === 'dark'" />
+          <SiteLogo />
           <span>{{ systemSetting.title }}</span>
         </div>
         <span class="login-header-caption">工作，从这里开始</span>
@@ -45,7 +45,7 @@ const {
           <p class="login-note">留一点从容，给每一个新的开始。</p>
         </section>
         <div class="login-panel">
-          <n-card class="login-box" hoverable>
+          <n-card class="login-box">
             <h2>{{ systemSetting.title }}</h2>
             <n-form v-if="challengeId" :disabled="spinShow" @submit.prevent="handleLogin">
               <n-form-item :label="recovering ? '一次性恢复码' : '验证器动态码'">
@@ -105,7 +105,7 @@ const {
                 <n-checkbox v-model:checked="form.rememberMe">保持登录</n-checkbox>
               </n-form-item>
               <n-form-item :show-feedback="false">
-                <n-button type="primary" attr-type="submit" class="login-button" style="width: 100%" :loading="spinShow" :disabled="captchaLoading || (captchaEnabled && !form.uuid)">登录</n-button>
+                <n-button block type="primary" attr-type="submit" :loading="spinShow" :disabled="captchaLoading || (captchaEnabled && !form.uuid)">登录</n-button>
               </n-form-item>
             </n-form>
           </n-card>
@@ -319,23 +319,12 @@ const {
     0 24px 64px -24px color-mix(in srgb, var(--login-shadow) 19%, transparent),
     0 4px 16px color-mix(in srgb, var(--login-shadow) 2%, transparent);
 
-  &:hover {
-    box-shadow:
-      0 24px 64px -24px color-mix(in srgb, var(--login-shadow) 19%, transparent),
-      0 4px 16px color-mix(in srgb, var(--login-shadow) 2%, transparent);
-  }
-
   :deep(.n-input__placeholder) {
     line-height: 1.6;
   }
 
   h2 {
     margin: 12px auto;
-    text-align: center;
-  }
-
-  .description {
-    margin: 0 0 20px;
     text-align: center;
   }
 
@@ -400,10 +389,6 @@ const {
 
 .verification-actions {
   margin-top: 16px;
-}
-
-.login-button {
-  width: 100%;
 }
 
 .login-footer {

@@ -83,6 +83,7 @@ export interface UserRoleOption {
   id: UserId
   roleName: string
   roleCode: string
+  roleType: string | null
   status: OrganizationStatus
   disabled: boolean
 }
@@ -97,12 +98,17 @@ export interface RoleFormProps {
   initialModel: UserRoles
 }
 
-export interface UserRoleQuery {
+export interface UserRoleFilter {
   roleName: string
   roleCode: string
+  roleType: string
 }
 
-export interface RoleFormModel {
+export interface UserRoleQuery {
   id: UserId
+  roleType?: string
+}
+
+export interface RoleFormModel extends UserRoleQuery {
   roleIds: string[]
 }

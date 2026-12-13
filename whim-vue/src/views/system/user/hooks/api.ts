@@ -1,6 +1,18 @@
 import axiosInstance, { request, RequestMethod } from '@/api'
 import type { TablePage, TablePageQuery } from '@/components/dataTable'
-import type { PasswordFormModel, TwoFactorResetRequest, RoleFormModel, UserAvatarQuery, UserDetail, UserFormModel, UserId, UserItem, UserQuery, UserRoles } from './types'
+import type {
+  PasswordFormModel,
+  TwoFactorResetRequest,
+  RoleFormModel,
+  UserAvatarQuery,
+  UserDetail,
+  UserFormModel,
+  UserId,
+  UserItem,
+  UserQuery,
+  UserRoles,
+  UserRoleQuery,
+} from './types'
 
 export const fetchUserPage = (params: UserQuery & TablePageQuery) =>
   request<TablePage<UserItem>>('/system/user/page', RequestMethod.GET, { params })
@@ -8,8 +20,8 @@ export const fetchUserPage = (params: UserQuery & TablePageQuery) =>
 export const fetchUserDetail = (id: UserId) =>
   request<UserDetail>('/system/user/detail', RequestMethod.GET, { params: { id } })
 
-export const fetchUserRoles = (id: UserId) =>
-  request<UserRoles>('/system/user/roles', RequestMethod.GET, { params: { id } })
+export const fetchUserRoles = (params: UserRoleQuery) =>
+  request<UserRoles>('/system/user/roles', RequestMethod.GET, { params })
 
 export const addUser = async (data: UserFormModel) => {
   await uploadSelectedAvatar(data)
@@ -59,7 +71,7 @@ export const resetUserTwoFactor = (data: TwoFactorResetRequest) =>
 
 export const assignUserRoles = (data: RoleFormModel) =>
   request('/system/user/assignRoles', RequestMethod.PUT, {
-    data: { id: data.id, roleIds: data.roleIds },
+    data: { id: data.id, roleType: data.roleType, roleIds: data.roleIds },
   })
 
 /** 仅发送可维护字段；空值明确清空，密码和确认密码不混入资料修改请求。 */

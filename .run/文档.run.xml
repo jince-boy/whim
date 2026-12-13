@@ -1,0 +1,13 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="文档" type="js.build_tools.npm">
+    <package-json value="$PROJECT_DIR$/whim-docs/package.json" />
+    <command value="run" />
+    <scripts>
+      <script value="docs:dev" />
+    </scripts>
+    <node-interpreter value="project" />
+    <package-manager value="pnpm" />
+    <envs />
+    <method v="2" />
+  </configuration>
+</component>

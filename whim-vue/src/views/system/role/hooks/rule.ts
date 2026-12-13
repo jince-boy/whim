@@ -16,6 +16,7 @@ export const roleRules: FormRules = {
     { required: true, whitespace: true, message: '请输入角色编码', trigger: 'blur' },
     { max: 128, message: '角色编码不能超过128个字符', trigger: 'blur' },
   ],
+  roleType: { max: 64, message: '角色类型不能超过64个字符', trigger: 'blur' },
   sort: {
     required: true,
     type: 'integer',

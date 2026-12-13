@@ -16,7 +16,10 @@ defineExpose({ formRef, formModel })
       <n-form-item-gi label="角色编码" path="roleCode" span="2 560:1">
         <n-input v-model:value="formModel.roleCode" :maxlength="128" placeholder="请输入唯一的角色编码" clearable />
       </n-form-item-gi>
-      <n-form-item-gi label="显示排序" path="sort" span="2">
+      <n-form-item-gi label="角色类型" path="roleType" span="2 560:1">
+        <n-input v-model:value="formModel.roleType" :maxlength="64" placeholder="请输入角色类型" clearable />
+      </n-form-item-gi>
+      <n-form-item-gi label="显示排序" path="sort" span="2 560:1">
         <n-input-number v-model:value="formModel.sort" :min="0" :max="2147483647" :precision="0" style="width: 100%" />
       </n-form-item-gi>
       <n-form-item-gi v-if="!isEdit" label="状态" path="status" span="2">
