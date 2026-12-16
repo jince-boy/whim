@@ -14,6 +14,8 @@ public enum PluginCapability {
 
     /** 批量读取授权范围内员工的 ID 和显示名。 */
     EMPLOYEE_SUMMARY_READ("employee.summary.read"),
+    /** 读取当前操作者可见的组织目录。 */
+    ORGANIZATION_READ("organization.read"),
     PLUGIN_STORAGE("plugin.storage"),
     PLUGIN_FILES("plugin.files"),
     PLUGIN_PUBLIC("plugin.public");

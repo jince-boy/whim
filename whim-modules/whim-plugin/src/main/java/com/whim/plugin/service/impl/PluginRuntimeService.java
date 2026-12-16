@@ -4,6 +4,7 @@ import com.baomidou.lock.annotation.Lock4j;
 import com.whim.core.auth.AuthenticationContext;
 import com.whim.core.exception.AccessDeniedException;
 import com.whim.core.exception.ServiceException;
+import com.whim.plugin.config.PluginRuntimeProperties;
 import com.whim.plugin.model.dto.PluginActivationDTO;
 import com.whim.plugin.model.dto.PluginOperationDTO;
 import com.whim.plugin.model.entity.InstalledPlugin;
@@ -40,6 +41,8 @@ public class PluginRuntimeService {
     private final PluginPackagePartService packages;
     private final PluginMenuService menus;
     private final PluginSqlRuntime runtime;
+    private final TrustedPluginJavaRuntime javaRuntime;
+    private final PluginRuntimeProperties properties;
     private final PluginAttachmentStore attachments;
     private final AuthenticationContext authentication;
     private final JsonMapper mapper;
@@ -66,7 +69,13 @@ public class PluginRuntimeService {
                     .set(InstalledPlugin::getEnabled, false).set(InstalledPlugin::getActivePluginId, null)
                     .set(InstalledPlugin::getRuntimeGrants, "[]").set(InstalledPlugin::getGrantedCapabilityCount, 0)
                     .update(new InstalledPlugin());
-            menus.updatePluginMenus(plugin.getPluginId(), manifest, false);
+            if (manifest.has("frontendEntry")) {
+                menus.updatePluginMenus(plugin.getPluginId(), manifest, false);
+            }
+            return;
+        }
+        if (isNativeCode(manifest)) {
+            configureNativePlugin(plugin, manifest, change.getGrants());
             return;
         }
         if (!"sqlite-v1".equals(manifest.path("runtime").asString("")) || manifest.has("backendEntry")
@@ -126,6 +135,76 @@ public class PluginRuntimeService {
     }
 
     /**
+     * 预检并启用摘要受信的原生插件，不更改声明式插件的数据。
+     *
+     * @param plugin 已加锁的安装记录
+     * @param manifest 插件清单
+     * @param grants 安装管理员实际批准的能力
+     */
+    private void configureNativePlugin(InstalledPlugin plugin, JsonNode manifest, Set<String> grants) {
+        requireTrustedDigest(plugin);
+        boolean backend = manifest.has("backendEntry");
+        String entry = manifest.path("frontendEntry").asString("");
+        JsonNode operations = manifest.get("operations");
+        long pages = operations.properties().stream().filter(item -> item.getValue().path("showInMenu").asBoolean(false)).count();
+        if (manifest.has("runtime") || manifest.has("migrationDirectory") || operations.size() > 64
+                || manifest.get("name").asString().length() > 64
+                || operations.properties().stream().anyMatch(item -> item.getValue().get("title").asString().length() > 64
+                    || plugin.getPluginId().length() + item.getKey().length() > 120)
+                || (!entry.isEmpty() && (!entry.endsWith(".js") || pages != 1))
+                || (backend && operations.size() == 0) || (!backend && operations.size() != 1)) {
+            throw new IllegalArgumentException("可信插件要求独立 Java 入口或原生 JS 页面，且操作声明有效");
+        }
+        JsonNode requested = manifest.get("capabilities");
+        if ((!backend && !requested.properties().isEmpty())
+                || requested.properties().stream().anyMatch(item -> !"organization.read".equals(item.getKey()))
+                || grants.stream().anyMatch(code -> !requested.has(code))
+                || requested.properties().stream().anyMatch(item -> item.getValue().path("required").asBoolean(false)
+                    && !grants.contains(item.getKey()))) {
+            throw new IllegalArgumentException("请选择可信插件所声明的必需能力");
+        }
+        String page = entry.isEmpty() ? null : packages.getRuntimeResources(plugin.getId(), plugin.getSha256(),
+                Set.of(entry)).get(entry);
+        if (backend) {
+            javaRuntime.executePlugin(plugin.getId(), plugin.getSha256(), manifest, mapper.valueToTree(grants), null, null);
+        }
+        try {
+            installations.lambdaUpdate().eq(InstalledPlugin::getId, plugin.getId())
+                    .set(InstalledPlugin::getActivePluginId, plugin.getPluginId()).set(InstalledPlugin::getEnabled, true)
+                    .set(InstalledPlugin::getRuntimeGrants, mapper.writeValueAsString(grants))
+                    .set(InstalledPlugin::getGrantedCapabilityCount, grants.size())
+                    .set(InstalledPlugin::getRuntimeProgram, null).set(InstalledPlugin::getRuntimePage, page)
+                    .update(new InstalledPlugin());
+        } catch (DuplicateKeyException exception) {
+            throw new IllegalArgumentException("请先停用该插件的其他版本", exception);
+        }
+        if (!entry.isEmpty()) {
+            menus.updatePluginMenus(plugin.getPluginId(), manifest, true);
+        }
+    }
+
+    /**
+     * 区分会加载可信代码的插件与受限 SQLite 插件。
+     *
+     * @param manifest 插件清单
+     * @return 声明 Java 或原生 JS 入口时为 true
+     */
+    private boolean isNativeCode(JsonNode manifest) {
+        return manifest.has("backendEntry") || manifest.path("frontendEntry").asString("").endsWith(".js");
+    }
+
+    /**
+     * 按完整 ZIP 摘要检查信任列表，已启用记录也不能绕过撤销。
+     *
+     * @param plugin 安装记录
+     */
+    private void requireTrustedDigest(InstalledPlugin plugin) {
+        if (!properties.getTrustedPackageDigests().contains(plugin.getSha256())) {
+            throw new AccessDeniedException("此插件包含可执行代码，其安装包摘要未获宿主信任");
+        }
+    }
+
+    /**
      * 卸载一个安装版本并收回其能力，保留各版本共用的插件私有库和附件。
      *
      * @param id 安装记录主键
@@ -145,7 +224,7 @@ public class PluginRuntimeService {
                 .ne(InstalledPlugin::getId, id).exists();
         if (!hasOtherVersion) {
             menus.deletePluginMenus(plugin.getPluginId());
-        } else if (plugin.getEnabled()) {
+        } else if (plugin.getEnabled() && mapper.readTree(plugin.getManifest()).has("frontendEntry")) {
             menus.updatePluginMenus(plugin.getPluginId(), mapper.readTree(plugin.getManifest()), false);
         }
         packages.deletePackageParts(id);
@@ -180,7 +259,12 @@ public class PluginRuntimeService {
             throw new AccessDeniedException("没有插件页面权限");
         }
         JsonNode grants = mapper.readTree(plugin.getRuntimeGrants());
-        if (manifest.get("frontendEntry").asString().endsWith(".json")) {
+        if (isNativeCode(manifest)) {
+            requireTrustedDigest(plugin);
+            return Map.of("nativeSource", plugin.getRuntimePage(), "pageFormat", "whim.native.v1",
+                    "version", plugin.getVersion(), "revision", plugin.getSha256(), "operations", allowed, "grants", grants);
+        }
+        if (manifest.path("frontendEntry").asString("").endsWith(".json")) {
             return Map.of("page", mapper.readTree(plugin.getRuntimePage()), "operations", allowed, "grants", grants);
         }
         return Map.of("html", plugin.getRuntimePage(), "operations", allowed, "grants", grants);
@@ -239,8 +323,21 @@ public class PluginRuntimeService {
             throw new IllegalArgumentException("插件尚未启用");
         }
         JsonNode grants = mapper.readTree(plugin.getRuntimeGrants());
-        JsonNode program = mapper.readTree(plugin.getRuntimeProgram());
         String name = command.getOperation();
+        JsonNode manifest = mapper.readTree(plugin.getManifest());
+        if (isNativeCode(manifest)) {
+            requireTrustedDigest(plugin);
+            if (!manifest.has("backendEntry") || publicKind != null || file != null
+                    || !manifest.get("operations").has(name) || !hasOperation(plugin.getPluginId(), name)) {
+                throw new AccessDeniedException("未授权的可信 Java 插件操作");
+            }
+            JsonNode input = command.getInput() == null ? mapper.createObjectNode() : command.getInput();
+            if (!input.isObject() || input.toString().length() > 32768) {
+                throw new IllegalArgumentException("插件操作输入须为不超过 32 KiB 的 JSON 对象");
+            }
+            return javaRuntime.executePlugin(plugin.getId(), plugin.getSha256(), manifest, grants, name, input);
+        }
+        JsonNode program = mapper.readTree(plugin.getRuntimeProgram());
         JsonNode op = program.get("operations").path(name);
         if (!op.isObject() || !hasGrant(grants, "plugin.storage")) {
             throw new AccessDeniedException("插件操作不存在或缺少存储授权");

@@ -1,0 +1,21 @@
+{
+  "manifestVersion": 1,
+  "pluginId": "organizationDirectory",
+  "name": "组织目录",
+  "version": "0.1.0",
+  "supportedApiVersions": [1],
+  "backendEntry": "example.whim.organization.OrganizationDirectoryPlugin",
+  "frontendEntry": "ui/page.js",
+  "operations": {
+    "page": {
+      "title": "组织目录",
+      "showInMenu": true
+    }
+  },
+  "capabilities": {
+    "organization.read": {
+      "required": true,
+      "reason": "沿用当前账号的系统部门查询权限，读取组织目录。"
+    }
+  }
+}

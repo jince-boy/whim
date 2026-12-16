@@ -63,6 +63,10 @@ export interface NativePage {
 }
 
 export interface Workspace {
+  pageFormat?: 'whim.native.v1'
+  nativeSource?: string
+  version?: string
+  revision?: string
   page?: NativePage
   operations: string[]
   grants: string[]

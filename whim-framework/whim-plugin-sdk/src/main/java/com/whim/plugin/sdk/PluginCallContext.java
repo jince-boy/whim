@@ -29,4 +29,13 @@ public interface PluginCallContext {
      * @throws PluginCallException 插件停用、能力未获批准或当前操作者无权使用该功能
      */
     List<EmployeeSummaryVO> getEmployeeSummariesByIds(List<Long> employeeIds);
+
+    /**
+     * 获取当前调用的组织目录能力。
+     *
+     * @return 使用当前操作者身份的部门查询服务
+     */
+    default WhimOrganizationService getOrganizationService() {
+        throw new UnsupportedOperationException("运行器未提供组织目录能力");
+    }
 }

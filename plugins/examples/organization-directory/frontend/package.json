@@ -1,0 +1,21 @@
+{
+  "name": "whim-organization-directory-example",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@whim/plugin-sdk": "0.1.0",
+    "vue": "3.5.43",
+    "naive-ui": "2.45.3"
+  },
+  "devDependencies": {
+    "vite": "8.3.1",
+    "@vitejs/plugin-vue": "6.0.9"
+  },
+  "engines": {
+    "node": "^26.0.0"
+  }
+}

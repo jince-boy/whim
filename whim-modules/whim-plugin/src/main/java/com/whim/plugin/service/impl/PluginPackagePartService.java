@@ -58,28 +58,8 @@ public class PluginPackagePartService extends ServiceImpl<PluginPackagePartMappe
      */
     public Map<String, String> getRuntimeResources(Long id, String digest, Set<String> paths) {
         try {
-            Path archive = Files.createTempFile("whim-enable-", ".zip");
+            Path archive = getVerifiedArchive(id, digest);
             try {
-                try (OutputStream output = Files.newOutputStream(archive)) {
-                    int next = 0;
-                    List<PluginPackagePart> parts;
-                    do {
-                        parts = lambdaQuery().eq(PluginPackagePart::getInstallationId, id)
-                                .ge(PluginPackagePart::getPartNumber, next).lt(PluginPackagePart::getPartNumber, next + 8)
-                                .orderByAsc(PluginPackagePart::getPartNumber).list();
-                        for (PluginPackagePart part : parts) {
-                            if (part.getPartNumber() != next++) {
-                                throw new ServiceException("安装包分块不完整");
-                            }
-                            output.write(part.getContent());
-                        }
-                    } while (parts.size() == 8);
-                }
-                try (InputStream input = Files.newInputStream(archive)) {
-                    if (!digest.equals(DigestUtils.sha256Hex(input))) {
-                        throw new ServiceException("安装包摘要校验失败");
-                    }
-                }
                 Map<String, String> resources = new HashMap<>();
                 try (ZipFile zip = new ZipFile(archive.toFile())) {
                     for (String path : paths) {
@@ -98,6 +78,47 @@ public class PluginPackagePartService extends ServiceImpl<PluginPackagePartMappe
             }
         } catch (IOException exception) {
             throw new ServiceException("读取已安装插件包失败", exception);
+        }
+    }
+
+    /**
+     * 重组安装包并核对摘要，调用者负责删除临时文件。
+     *
+     * @param id 安装记录主键
+     * @param digest 预期 SHA-256
+     * @return 已验证的 ZIP
+     * @throws IOException 无法读取或写入临时文件时抛出
+     */
+    Path getVerifiedArchive(Long id, String digest) throws IOException {
+        Path archive = Files.createTempFile("whim-enable-", ".zip");
+        boolean verified = false;
+        try {
+            try (OutputStream output = Files.newOutputStream(archive)) {
+                int next = 0;
+                List<PluginPackagePart> parts;
+                do {
+                    parts = lambdaQuery().eq(PluginPackagePart::getInstallationId, id)
+                            .ge(PluginPackagePart::getPartNumber, next).lt(PluginPackagePart::getPartNumber, next + 8)
+                            .orderByAsc(PluginPackagePart::getPartNumber).list();
+                    for (PluginPackagePart part : parts) {
+                        if (part.getPartNumber() != next++) {
+                            throw new ServiceException("安装包分块不完整");
+                        }
+                        output.write(part.getContent());
+                    }
+                } while (parts.size() == 8);
+            }
+            try (InputStream input = Files.newInputStream(archive)) {
+                if (!digest.equals(DigestUtils.sha256Hex(input))) {
+                    throw new ServiceException("安装包摘要校验失败");
+                }
+            }
+            verified = true;
+            return archive;
+        } finally {
+            if (!verified) {
+                Files.deleteIfExists(archive);
+            }
         }
     }
 

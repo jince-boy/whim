@@ -35,7 +35,7 @@
 
 - `operations` 定义角色可以执行的插件操作，宿主按插件 ID 和本地操作码共同标识。菜单沿用对应操作的角色授权。
 - `capabilities` 定义本次安装需要管理员逐项批准的宿主能力。示例中的姓名展示是可选功能，管理员可以拒绝，资产卡片仍可显示其他业务信息。必需项缺少批准时，宿主应阻止启用。
-- 纯页面插件填写 `frontendEntry` 即可。后端入口为实现 `WhimPlugin` 并提供公开无参构造器的类。携带数据库迁移时增加 `"migrationDirectory": "db/migration"`。读取清单发生在执行插件代码和迁移之前。
+- 纯页面插件填写 `frontendEntry` 即可。后端入口实现 `WhimPlugin`，可通过构造器接收宿主 SDK 服务。声明的迁移目录不代表宿主会执行 Java 插件迁移；当前不支持该能力。运行器在装配插件前读取并校验清单。
 
 ## 本地安装包
 
@@ -55,23 +55,21 @@
 
 `plugin.storage` 是该运行方式必需的授权。`plugin.files` 允许操作携带私有附件，`plugin.public` 允许匿名调用清单对应的公开只读操作。管理员可以在运行中撤回可选项。具体的参数约束、版本事务和页面通信可见 [软件包插件源码](../../plugins/app-package/)。
 
-### Java SDK 生命周期契约
+### 可信 Java 插件（首个宿主集成）
 
-运行器在启用时调用 `WhimPlugin.start(registry)`。在其中按清单操作码注册业务处理方法，例如查询单个领用人摘要。
+在独立 Maven 项目中以 `provided` 引用 `com.whim:whim-plugin-sdk:0.1.0`，使用 JDK 25。清单的 `backendEntry` 指向实现 `WhimPlugin` 的类，字节码放入 `classes/`，插件专用依赖放入 `lib/*.jar`。不在包内重复分发 SDK、Spring 或宿主类。同名依赖按宿主优先解析，目前不保证可覆盖宿主依赖版本。
 
-```java
-registry.registerOperation("getHolderSummary", Long.class, EmployeeSummaryVO.class,
-        (context, employeeId) -> {
-            if (!context.isCapabilityGranted(PluginCapability.EMPLOYEE_SUMMARY_READ)) {
-                return null;
-            }
-            return context.getEmployeeSummariesByIds(List.of(employeeId)).stream()
-                    .findFirst().orElse(null);
-        });
+入口由一个没有宿主父容器的 Spring 上下文装配。可通过构造器注入 `WhimOrganizationService`，也可通过本次调用的 `context.getOrganizationService()` 获取。声明 `organization.read` 并获批准后，查询还需要操作者拥有 `system:dept:list`，结果沿用宿主数据权限。该接口返回可见的部门树，不公开数据库实体和联系人信息。通过 `@Import` 可以组装插件自身的 Spring 服务，入口使用 `start(registry)` 注册所有清单操作；当前不自动挂载任意 `@RestController`。
+
+默认不执行任何原生 Java 或 JavaScript 包。仅在独立测试环境或部署者确认信任完整归档后，将其 SHA-256 放入应用属性 `whim.plugin.trusted-package-digests`：
+
+```yaml
+whim:
+  plugin:
+    trusted-package-digests:
+      - "<经过审核的 ZIP 的完整 SHA-256>"
 ```
 
-插件页面可依据可选授权隐藏姓名栏。插件也可以在业务处理方法内通过 `context.isCapabilityGranted(PluginCapability.EMPLOYEE_SUMMARY_READ)` 判断是否展示可选信息。即便刚刚查询到已批准，实际调用仍可能因管理员撤权而被拒绝。调用上下文绑定到本次操作，插件应在回调内使用。
+运行器在启用、页面读取和调用时复核摘要；已加载到浏览器的原生代码不会因服务端撤权被远程卸载。独立容器和类加载器不是安全沙箱，不能将未审核的市场包加入白名单。当前不支持 Java 包自带宿主迁移、文件或公开匿名接口；仅后端插件暂由超级管理员调用，不生成页面菜单。
 
-宿主应在每次查询时核验插件状态、插件获准的能力、操作者的权限和记录可见范围。员工摘要仅含 `id` 和 `displayName`。可以批量传入 ID，返回结果按输入首次出现的顺序去重，不可见或不存在的记录均省略。插件可以通过 `PluginCallException.getErrorCode()` 区分插件未获能力授权、操作者无权访问、插件停用和 API 版本不兼容。停用时运行器先关闭入口、等待在途调用收尾，再调用 `WhimPlugin.stop()` 释放资源。
-
-本模块交付 Java 接口和清单格式。身份验证、实时鉴权、角色绑定、隔离执行和迁移由宿主或运行器实现。
+首版在启用预检及每次 Java 操作时分别创建并关闭插件容器，`start` 应仅注册操作和准备本次调用需要的资源，`stop` 应能清理未完全启动的状态，不应依赖跨调用驻留、后台线程或启动阶段的用户数据权限。已有声明式 SQLite 运行方式不受影响。

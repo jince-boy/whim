@@ -32,6 +32,7 @@ export function useInstalledPlugins() {
   )?.name)
   const capabilityNames: Record<string, string> = {
     'plugin.storage': '保存插件自己的业务数据', 'plugin.files': '上传和分发插件私有附件',
+    'organization.read': '在当前用户数据权限内读取组织部门',
     'plugin.public': '向未登录的客户端提供公开查询和下载', 'employee.summary.read': '读取员工 ID 和姓名',
   }
   let detailRequest: AbortController | undefined

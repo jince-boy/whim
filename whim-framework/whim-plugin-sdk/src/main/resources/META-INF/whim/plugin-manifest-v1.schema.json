@@ -33,7 +33,7 @@
     "frontendEntry": {
       "description": "插件包 ui 目录中的原生页面描述（JSON），旧版 HTML 入口用于识别历史安装。",
       "type": "string",
-      "pattern": "^ui/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\\.(?:json|html)$"
+      "pattern": "^ui/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\\.(?:json|html|js)$"
     },
     "migrationDirectory": {
       "description": "提供迁移时声明包内约定目录，由宿主在启用流程中处理。",
@@ -59,6 +59,7 @@
       "additionalProperties": false,
       "properties": {
         "employee.summary.read": { "$ref": "#/definitions/capabilityRequest" },
+        "organization.read": { "$ref": "#/definitions/capabilityRequest" },
         "plugin.storage": { "$ref": "#/definitions/capabilityRequest" },
         "plugin.files": { "$ref": "#/definitions/capabilityRequest" },
         "plugin.public": { "$ref": "#/definitions/capabilityRequest" }
