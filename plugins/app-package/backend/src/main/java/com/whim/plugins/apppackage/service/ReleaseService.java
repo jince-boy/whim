@@ -1,301 +1,150 @@
 package com.whim.plugins.apppackage.service;
 
-import com.baomidou.mybatisplus.core.toolkit.Wrappers;
-import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.whim.plugin.sdk.PluginCallContext;
-import com.whim.plugin.sdk.PluginCapability;
+import com.whim.plugin.sdk.PluginCondition;
+import com.whim.plugin.sdk.PluginStatement;
+import com.whim.plugin.sdk.PluginValue;
+import com.whim.plugins.apppackage.mapper.PlatformMapper;
 import com.whim.plugins.apppackage.mapper.ReleaseMapper;
 import com.whim.plugins.apppackage.model.dto.ClientVersionDTO;
+import com.whim.plugins.apppackage.model.dto.PlatformDTO;
 import com.whim.plugins.apppackage.model.dto.ReleaseActionDTO;
 import com.whim.plugins.apppackage.model.dto.ReleaseAddDTO;
 import com.whim.plugins.apppackage.model.dto.ReleaseQueryDTO;
 import com.whim.plugins.apppackage.model.dto.ReleaseUpdateDTO;
-import com.whim.plugins.apppackage.model.entity.Platform;
-import com.whim.plugins.apppackage.model.entity.Release;
 import com.whim.plugins.apppackage.model.vo.ClientUpdateVO;
-import com.whim.plugins.apppackage.model.vo.DownloadVO;
 import com.whim.plugins.apppackage.model.vo.ReleasePageVO;
-import com.whim.plugins.apppackage.model.vo.ReleaseSummaryVO;
-import com.whim.plugins.apppackage.model.vo.ReleaseVO;
-import lombok.RequiredArgsConstructor;
-import org.springframework.beans.BeanUtils;
-
-import java.net.URI;
-import java.net.URISyntaxException;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
 
 /**
  * @author Jince
- * @date 2026/12/16
- * @description 发行版维护、历史版本约束和客户端分发。
+ * @date 2026/12/17
+ * @description 软件包发布规则。Java 方法在开发时构建操作，涉及真实记录的判断由宿主在事务中执行。
  */
-@RequiredArgsConstructor
-public class ReleaseService extends ServiceImpl<ReleaseMapper, Release> {
-    private static final Map<String, Set<String>> EXTENSIONS = Map.of(
-            "HARMONY", Set.of(".app", ".hap"),
-            "IOS", Set.of(".ipa"),
-            "ANDROID", Set.of(".apk"),
-            "WINDOWS", Set.of(".exe", ".msi", ".msix", ".msixbundle", ".appx", ".appxbundle", ".zip"));
-    private final PlatformService platforms;
+public final class ReleaseService {
+    private static final String STALE = "版本已变化、无权操作或缺少本版附件，请刷新后重试";
+    private static final String INVALID_MINIMUM = "最低支持版本码不能高于当前版本码";
 
     /**
-     * 查询当前平台可见版本及其独立汇总，筛选条件不影响汇总。
+     * 汇总平台各状态数量，并单独按筛选条件分页。
      *
-     * @param context 当前授权
-     * @param query 平台、搜索条件及分页
-     * @return 当前页及汇总
+     * @param context 当前操作上下文
+     * @param query 筛选及分页字段
+     * @return 平台摘要和版本列表
      */
     public ReleasePageVO getReleasePage(PluginCallContext context, ReleaseQueryDTO query) {
-        String platform = query.getPlatform();
-        String keyword = query.getKeyword() == null ? "" : query.getKeyword().strip();
-        Page<Release> page = lambdaQuery().eq(Release::getPlatform, platform)
-                .eq(query.getStatus() != null, Release::getStatus, query.getStatus())
-                .and(!keyword.isEmpty(), filter -> filter.like(Release::getVersionName, keyword)
-                        .or().like(Release::getVersionCode, keyword))
-                .orderByDesc(Release::getVersionCode)
-                .page(new Page<>(query.getPageNum(), query.getPageSize()));
-        ReleaseSummaryVO summary = new ReleaseSummaryVO();
-        summary.setDrafts(getCountByStatus(platform, 0));
-        summary.setPublished(getCountByStatus(platform, 1));
-        summary.setWithdrawn(getCountByStatus(platform, 2));
-        summary.setTotal(summary.getDrafts() + summary.getPublished() + summary.getWithdrawn());
-        Release current = getCurrentRelease(context, platform);
-        if (current != null) {
-            summary.setCurrentCode(current.getVersionCode());
-            summary.setCurrentName(current.getVersionName());
-        }
-        ReleasePageVO result = new ReleasePageVO();
-        result.setSummary(summary);
-        result.setCurrentPage(Math.toIntExact(page.getCurrent()));
-        result.setPages(Math.toIntExact(page.getPages()));
-        result.setTotal(Math.toIntExact(page.getTotal()));
-        result.setSize(Math.toIntExact(page.getSize()));
-        result.setData(page.getRecords().stream().map(release -> {
-            ReleaseVO item = new ReleaseVO();
-            BeanUtils.copyProperties(release, item);
-            item.setCurrentRelease(current != null && current.getId().equals(release.getId()));
-            return item;
-        }).toList());
-        return result;
+        ReleaseMapper releases = new ReleaseMapper(context);
+        PluginStatement drafts = releases.getCount("drafts", query.platform, 0);
+        PluginStatement published = releases.getCount("published", query.platform, 1);
+        PluginStatement withdrawn = releases.getCount("withdrawn", query.platform, 2);
+        PluginStatement current = releases.getCurrent(query.platform);
+        PluginStatement filtered = releases.getFilteredCount(query);
+        return new ReleasePageVO(releases.getRows(query), filtered, drafts, published, withdrawn, current);
     }
 
     /**
-     * 按当前平台和状态统计版本。
+     * 新增带有安装包的草稿。
      *
-     * @param platform 平台编码
-     * @param status 版本状态
-     * @return 可见记录数
+     * @param context 当前操作上下文
+     * @param draft 待保存版本
      */
-    private int getCountByStatus(String platform, int status) {
-        return Math.toIntExact(lambdaQuery().eq(Release::getPlatform, platform).eq(Release::getStatus, status).count());
+    public void addDraft(PluginCallContext context, ReleaseAddDTO draft) {
+        context.acceptFile(false);
+        ReleaseMapper releases = new ReleaseMapper(context);
+        // 删除历史版本不能释放已发布过的版本码。
+        PluginStatement ceiling = new PlatformMapper(context).getCeiling(draft.platform, false);
+        ceiling.require(draft.versionCode.greaterThan(ceiling.column("last_code")), "版本码必须高于历史发布版本");
+        PluginStatement conflicts = releases.getConflicts(draft);
+        conflicts.require(conflicts.column("total").equalTo(0), "版本码必须高于已有版本");
+        releases.addDraft(draft).require(draft.minimumVersionCode.atMost(draft.versionCode), INVALID_MINIMUM);
     }
 
     /**
-     * 校验平台、版本范围和交付方式，草稿修改必须匹配原平台、版本码和修订号。
+     * 编辑草稿，保留或替换本次安装的附件。
      *
-     * @param context 当前操作与宿主附件
-     * @param draft 版本草稿
+     * @param context 当前操作上下文
+     * @param draft 编辑字段和原始修订号
      */
-    public void saveDraft(PluginCallContext context, ReleaseAddDTO draft) {
-        Set<String> extensions = EXTENSIONS.get(draft.getPlatform());
-        if (extensions == null) {
-            throw new IllegalArgumentException("不支持的客户端平台");
-        }
-        if (draft.getMinimumVersionCode() > draft.getVersionCode()) {
-            throw new IllegalArgumentException("最低支持版本码不能高于当前版本码");
-        }
-        String fileName = context.getUploadName();
-        String link = draft.getDownloadUrl();
-        switch (draft.getDelivery()) {
-            case "LINK" -> {
-                if (fileName != null || link == null || link.isBlank()) {
-                    throw new IllegalArgumentException("外链分发须提供一个下载地址且不能同时上传文件");
-                }
-                try {
-                    URI uri = new URI(link.strip());
-                    if (uri.getHost() == null || uri.getRawUserInfo() != null
-                            || !("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))) {
-                        throw new IllegalArgumentException("请输入不含账号信息的 HTTP 或 HTTPS 下载链接");
-                    }
-                } catch (URISyntaxException exception) {
-                    throw new IllegalArgumentException("下载链接格式不正确", exception);
-                }
-            }
-            case "FILE" -> {
-                if (!context.isCapabilityGranted(PluginCapability.PLUGIN_FILES) || fileName == null || link != null) {
-                    throw new IllegalArgumentException("请确认已授权附件并仅选择一个安装文件");
-                }
-                int separator = fileName.lastIndexOf('.');
-                if (separator < 1 || !extensions.contains(fileName.substring(separator).toLowerCase(Locale.ROOT))) {
-                    throw new IllegalArgumentException("安装文件与平台不匹配，请选择 " + String.join("、", extensions));
-                }
-            }
-            case "KEEP" -> {
-                // 保留已有文件不要求重新上传，是否仍有附件在写入锁内校验。
-                if (!(draft instanceof ReleaseUpdateDTO) || fileName != null || link != null) {
-                    throw new IllegalArgumentException("只有编辑草稿时可以保留已有安装文件");
-                }
-            }
-            default -> throw new IllegalArgumentException("不支持的分发方式");
-        }
-        if (draft instanceof ReleaseUpdateDTO edit) {
-            Release previous = getById(edit.getId());
-            if (previous == null || previous.getStatus() != 0 || !previous.getRevision().equals(edit.getRevision())
-                    || !previous.getPlatform().equals(draft.getPlatform()) || previous.getVersionCode() != draft.getVersionCode()
-                    || "KEEP".equals(edit.getDelivery()) && previous.getFileKey() == null) {
-                throw new IllegalArgumentException("草稿已变化或缺少原附件，请刷新后重试");
-            }
-            boolean replace = !"KEEP".equals(edit.getDelivery());
-            boolean changed = lambdaUpdate().eq(Release::getId, edit.getId()).eq(Release::getRevision, edit.getRevision())
-                    .eq(Release::getStatus, 0)
-                    .set(Release::getVersionName, edit.getVersionName().strip())
-                    .set(Release::getMinimumVersionCode, edit.getMinimumVersionCode())
-                    .set(Release::getReleaseNotes, edit.getReleaseNotes().strip())
-                    .set(Release::getDownloadUrl, link == null ? null : link.strip())
-                    .set(replace, Release::getFileKey, context.getUploadKey())
-                    .set(replace, Release::getFileName, fileName)
-                    .set(Release::getRevision, Math.incrementExact(edit.getRevision())).update();
-            if (!changed) {
-                throw new IllegalArgumentException("草稿已变化，请刷新后重试");
-            }
-            return;
-        }
-        // 已发布的版本即使下架、删除，也不能被较低版本号覆盖。
-        if (platforms.getPlatform(draft.getPlatform()).getLastCode() >= draft.getVersionCode()
-                || lambdaQuery().eq(Release::getPlatform, draft.getPlatform())
-                        .ge(Release::getVersionCode, draft.getVersionCode()).count() > 0) {
-            throw new IllegalArgumentException("版本码必须高于已有版本和历史发布版本");
-        }
-        Release release = new Release();
-        BeanUtils.copyProperties(draft, release);
-        release.setVersionName(draft.getVersionName().strip());
-        release.setReleaseNotes(draft.getReleaseNotes().strip());
-        release.setDownloadUrl(link == null ? null : link.strip());
-        release.setFileName(fileName);
-        release.setFileKey(context.getUploadKey());
-        if (!save(release)) {
-            throw new IllegalArgumentException("保存草稿失败");
-        }
+    public void updateDraft(PluginCallContext context, ReleaseUpdateDTO draft) {
+        context.acceptFile(true);
+        ReleaseMapper releases = new ReleaseMapper(context);
+        PluginStatement previous = releases.getDraft(draft);
+        previous.require(previous.column("id").equalTo(draft.id), STALE);
+        // 上传键只能来自宿主，两个分支只有一个能在当前请求中写入。
+        PluginCondition valid = draft.minimumVersionCode.atMost(draft.versionCode);
+        releases.updateDraft(draft, true).when(PluginValue.FILE_KEY.notEqualTo(null)).require(valid, INVALID_MINIMUM);
+        releases.updateDraft(draft, false).when(PluginValue.FILE_KEY.equalTo(null)).require(valid, INVALID_MINIMUM);
     }
 
     /**
-     * 在宿主同一事务内检查修订号、切换状态并维护历史发布上限。
+     * 上架并在同一事务中维护平台发布上限。
      *
-     * @param context 已授权操作
-     * @param action 版本主键和修订号
+     * @param context 当前操作上下文
+     * @param request 目标版本及修订号
      */
-    public void changeRelease(PluginCallContext context, ReleaseActionDTO action) {
-        Release release = getById(action.getId());
-        if (release == null || !Objects.equals(action.getRevision(), release.getRevision())) {
-            throw new IllegalArgumentException("版本已变化或无权访问，请刷新后重试");
-        }
-        boolean publish = "publish".equals(context.getOperation());
-        if ("delete".equals(context.getOperation())) {
-            if (release.getStatus() == 1) {
-                throw new IllegalArgumentException("请先下架再删除版本");
-            }
-            if (!remove(Wrappers.<Release>lambdaQuery().eq(Release::getId, action.getId())
-                    .eq(Release::getRevision, action.getRevision()).ne(Release::getStatus, 1))) {
-                throw new IllegalArgumentException("版本已变化，无法删除");
-            }
-            return;
-        }
-        if (publish == (release.getStatus() == 1)) {
-            throw new IllegalArgumentException("版本状态已变化，请刷新后重试");
-        }
-        if (publish) {
-            if (release.getFileKey() != null && !context.isCapabilityGranted(PluginCapability.PLUGIN_FILES)) {
-                throw new IllegalArgumentException("请先授权附件分发");
-            }
-            Platform platform = platforms.getPlatform(release.getPlatform());
-            if (release.getVersionCode() > platform.getLastCode() && !platforms.lambdaUpdate()
-                    .eq(Platform::getId, platform.getId()).eq(Platform::getLastCode, platform.getLastCode())
-                    .set(Platform::getLastCode, release.getVersionCode()).update()) {
-                throw new IllegalArgumentException("当前平台的发布版本已变化");
-            }
-        }
-        boolean changed = lambdaUpdate().eq(Release::getId, action.getId()).eq(Release::getRevision, action.getRevision())
-                .eq(Release::getStatus, release.getStatus())
-                .set(Release::getStatus, publish ? 1 : 2)
-                .set(Release::getRevision, Math.incrementExact(action.getRevision()))
-                .set(publish && release.getPublishTime() == null, Release::getPublishTime,
-                        LocalDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")))
-                .update();
-        if (!changed) {
-            throw new IllegalArgumentException("版本状态已变化，请刷新后重试");
-        }
+    public void publishRelease(PluginCallContext context, ReleaseActionDTO request) {
+        context.requireDownload();
+        ReleaseMapper releases = new ReleaseMapper(context);
+        PluginStatement item = releases.getUnpublished(request);
+        item.require(item.column("id").equalTo(request.id), STALE).requireAttachment();
+
+        PlatformMapper platforms = new PlatformMapper(context);
+        PluginStatement ceiling = platforms.getCeiling(item.column("platform"), true);
+        ceiling.require(ceiling.column("id").notEqualTo(null), "该平台尚未初始化");
+        PluginValue version = item.column("version_code");
+        platforms.updateCeiling(ceiling, version).when(version.greaterThan(ceiling.column("last_code")));
+
+        // 重新上架保留首次发布时间。
+        PluginValue published = item.column("publish_time");
+        releases.publish(request, true).when(published.equalTo(null));
+        releases.publish(request, false).when(published.notEqualTo(null));
     }
 
     /**
-     * 选择可交付的最高上架版本，撤销文件授权后仅允许外链。
+     * 撤回当前版本，公开查询将重新选取可用版本。
      *
-     * @param context 运行授权
-     * @param platform 平台编码
-     * @return 当前可发布的版本，无可用版本时为空
+     * @param context 当前操作上下文
+     * @param request 目标版本及修订号
      */
-    private Release getCurrentRelease(PluginCallContext context, String platform) {
-        if (!EXTENSIONS.containsKey(platform)) {
-            throw new IllegalArgumentException("不支持的客户端平台");
-        }
-        LambdaQueryChainWrapper<Release> query = lambdaQuery();
-        // 公开查询不接收附件键，下载操作不读取版本说明。宿主仍会独立核对投影和发布状态。
-        switch (context.getOperation()) {
-            case "checkUpdate" -> query.select(Release::getVersionName, Release::getVersionCode,
-                    Release::getMinimumVersionCode, Release::getReleaseNotes, Release::getDownloadUrl);
-            case "download" -> query.select(Release::getId, Release::getFileKey, Release::getFileName, Release::getDownloadUrl);
-            default -> query.select(Release::getId, Release::getVersionName, Release::getVersionCode)
-                    .isNull(!context.isCapabilityGranted(PluginCapability.PLUGIN_FILES), Release::getFileKey);
-        }
-        return query.eq(Release::getPlatform, platform).eq(Release::getStatus, 1)
-                .orderByDesc(Release::getVersionCode).page(new Page<Release>(1, 1, false))
-                .getRecords().stream().findFirst().orElse(null);
+    public void withdrawRelease(PluginCallContext context, ReleaseActionDTO request) {
+        new ReleaseMapper(context).withdraw(request);
     }
 
     /**
-     * 比较客户端版本和最低支持版本，只有可更新时提供下载地址。
+     * 删除非上架记录，授权后由宿主回收关联文件。
      *
-     * @param context 当前公开操作
-     * @param client 客户端版本
+     * @param context 当前操作上下文
+     * @param request 目标版本及修订号
+     */
+    public void deleteRelease(PluginCallContext context, ReleaseActionDTO request) {
+        context.requireUpload();
+        ReleaseMapper releases = new ReleaseMapper(context);
+        PluginStatement item = releases.getUnpublished(request);
+        item.require(item.column("id").equalTo(request.id), STALE);
+        releases.deleteRelease(request);
+    }
+
+    /**
+     * 比较当前版本及最低支持版本，分别判断是否可更新和是否强制更新。
+     *
+     * @param context 当前操作上下文
+     * @param client 客户端平台及版本码
      * @return 客户端更新信息
      */
     public ClientUpdateVO checkUpdate(PluginCallContext context, ClientVersionDTO client) {
-        if (client.getVersionCode() == null) {
-            throw new IllegalArgumentException("缺少客户端版本码");
-        }
-        Release current = getCurrentRelease(context, client.getPlatform());
-        ClientUpdateVO result = new ClientUpdateVO();
-        if (current != null) {
-            result.setVersionName(current.getVersionName());
-            result.setVersionCode(current.getVersionCode());
-            result.setMinimumVersionCode(current.getMinimumVersionCode());
-            result.setReleaseNotes(current.getReleaseNotes());
-            result.setUpdateAvailable(client.getVersionCode() < current.getVersionCode());
-            result.setForceUpdate(client.getVersionCode() < current.getMinimumVersionCode());
-            if (result.isUpdateAvailable()) {
-                result.setDownloadUrl(current.getDownloadUrl() != null ? current.getDownloadUrl()
-                        : "download?pluginId=appPackage&operation=download&platform=" + client.getPlatform());
-            }
-        }
-        return result;
+        context.requireDownload();
+        PluginStatement current = new ReleaseMapper(context).getClientVersion(client.platform);
+        PluginCondition available = client.versionCode.lessThan(current.column("version_code"));
+        PluginCondition forced = client.versionCode.lessThan(current.column("minimum_version_code"));
+        return new ClientUpdateVO(current, available, forced);
     }
 
     /**
-     * 返回当前已上架的安装文件或外链，仅供宿主下载接口使用。
+     * 按客户端平台查询当前可分发的附件。
      *
-     * @param context 当前公开操作
-     * @param client 客户端平台
-     * @return 交付地址或空值
+     * @param context 当前操作上下文
+     * @param client 目标平台
      */
-    public DownloadVO getDownload(PluginCallContext context, ClientVersionDTO client) {
-        Release current = getCurrentRelease(context, client.getPlatform());
-        return current == null ? null : new DownloadVO(current.getFileKey(), current.getFileName(), current.getDownloadUrl());
+    public void getDownload(PluginCallContext context, PlatformDTO client) {
+        new ReleaseMapper(context).getDownload(client.platform);
     }
 }

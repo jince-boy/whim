@@ -9,16 +9,10 @@ import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Set;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
 import org.apache.commons.codec.digest.DigestUtils;
 
 /**
@@ -45,39 +39,6 @@ public class PluginPackagePartService extends ServiceImpl<PluginPackagePartMappe
             if (!removeByIds(ids)) {
                 throw new ServiceException("删除插件安装包分块失败");
             }
-        }
-    }
-
-    /**
-     * 重组并核对已安装 ZIP，仅取运行器声明的文本资源。
-     *
-     * @param id 安装记录主键
-     * @param digest 已安装归档摘要
-     * @param paths 要读取的包内路径
-     * @return 包内资源文本
-     */
-    public Map<String, String> getRuntimeResources(Long id, String digest, Set<String> paths) {
-        try {
-            Path archive = getVerifiedArchive(id, digest);
-            try {
-                Map<String, String> resources = new HashMap<>();
-                try (ZipFile zip = new ZipFile(archive.toFile())) {
-                    for (String path : paths) {
-                        ZipEntry entry = zip.getEntry(path);
-                        if (entry == null || entry.isDirectory() || entry.getSize() > 262144) {
-                            throw new IllegalArgumentException("缺少运行资源或资源超过 256 KiB：" + path);
-                        }
-                        try (InputStream input = zip.getInputStream(entry)) {
-                            resources.put(path, new String(input.readNBytes(262144), StandardCharsets.UTF_8));
-                        }
-                    }
-                }
-                return resources;
-            } finally {
-                Files.deleteIfExists(archive);
-            }
-        } catch (IOException exception) {
-            throw new ServiceException("读取已安装插件包失败", exception);
         }
     }
 

@@ -28,16 +28,16 @@ export function useInstalledPlugins() {
   const configError = ref('')
   const router = useRouter()
   const permission = usePermissionStore()
-  const nativePlugin = computed(() => {
+  const restrictedPlugin = computed(() => {
     const manifest = detail.value?.manifest
-    return !!manifest?.supportedApiVersions.includes(3) && !!(manifest.backendEntry || manifest.frontendEntry?.endsWith('.js'))
+    return manifest?.manifestVersion === 2 && manifest.supportedApiVersions.includes(4)
   })
   const canConfigure = computed(() => user.hasPermission('system:plugin:configure') &&
-    (nativePlugin.value || detail.value?.installation.enabled))
+    (restrictedPlugin.value || detail.value?.installation.enabled))
   const missingGrants = computed(() => Object.entries(detail.value?.manifest.capabilities ?? {})
     .filter(([code, capability]) => capability.required && !selectedGrants.value.includes(code))
     .map(([code]) => code))
-  const needsRiskConsent = computed(() => nativePlugin.value && !detail.value?.installation.official)
+  const needsRiskConsent = computed(() => restrictedPlugin.value && !detail.value?.installation.official)
   // 写入和逻辑删除能力在折叠表清单前汇总，避免授权时遗漏敏感操作。
   const databaseWrites = computed(() => {
     const tables = Object.values(detail.value?.manifest.database ?? {})
@@ -58,15 +58,21 @@ export function useInstalledPlugins() {
   })
   const enableDisabled = computed(() => activationIssues.value.length > 0 || missingGrants.value.length > 0 ||
     (needsRiskConsent.value && !riskAccepted.value))
-  const hasPage = computed(() => /\.js$/.test(detail.value?.manifest.frontendEntry ?? ''))
+  const hasPage = restrictedPlugin
   const workspaceRoute = computed(() => permission.dynamicRoutes.find(
     route => route.name === 'Plugin_' + detail.value?.installation.pluginId,
   )?.name)
   const capabilityNames: Record<string, string> = {
-    'plugin.storage': '按已审核的表和字段访问 MySQL', 'plugin.files': '上传和分发插件私有附件',
+    'plugin.storage': '按已审核的表和字段访问 MySQL', 'files.upload': '上传附件到本安装版本（每个最多 20 MiB）',
+    'files.download': '下载本人私有附件或经批准的公开附件',
     'organization.read': '在当前用户数据权限内读取组织部门',
     'plugin.public': '向未登录的客户端提供公开查询和下载', 'employee.summary.read': '读取员工 ID 和姓名',
   }
+  function capabilityLabel(code: string) {
+    const url = detail.value?.manifest.capabilities[code]?.url
+    return url ? '访问外部网络 · GET ' + url : capabilityNames[code] || code
+  }
+
   let detailRequest: AbortController | undefined
   onScopeDispose(() => detailRequest?.abort())
 
@@ -194,8 +200,8 @@ export function useInstalledPlugins() {
   }
 
   return {
-    nativePlugin, canConfigure, missingGrants, hasPage, needsRiskConsent, riskAccepted, enableDisabled, databaseWrites, activationIssues,
+    restrictedPlugin, canConfigure, missingGrants, hasPage, needsRiskConsent, riskAccepted, enableDisabled, databaseWrites, activationIssues,
     user, picker, uploading, installError, detail, showDetail, loadingDetail, detailError, selectedGrants,
-    saving, configError, router, workspaceRoute, capabilityNames, register, upload, openDetail, saveConfiguration, confirmUninstall,
+    saving, configError, router, workspaceRoute, capabilityLabel, register, upload, openDetail, saveConfiguration, confirmUninstall,
   }
 }

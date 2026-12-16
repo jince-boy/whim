@@ -1,54 +1,25 @@
 {
-  "manifestVersion": 1,
+  "manifestVersion": 2,
   "pluginId": "appPackage",
   "name": "软件包管理",
-  "version": "2.0.0",
-  "supportedApiVersions": [3],
-  "backendEntry": "com.whim.plugins.apppackage.AppPackagePlugin",
-  "frontendEntry": "ui/page.js",
-  "operations": {
-    "page": {
-      "title": "软件包管理",
-      "showInMenu": true
-    },
-    "add": {
-      "title": "新增版本草稿",
-      "acceptFile": true
-    },
-    "update": {
-      "title": "修改草稿",
-      "acceptFile": true
-    },
-    "delete": {
-      "title": "删除版本"
-    },
-    "publish": {
-      "title": "上架版本"
-    },
-    "withdraw": {
-      "title": "下架版本"
-    },
-    "checkUpdate": {
-      "title": "检查客户端更新",
-      "public": "query"
-    },
-    "download": {
-      "title": "下载当前发行版",
-      "public": "download"
-    }
-  },
+  "version": "3.0.0",
+  "supportedApiVersions": [4],
   "capabilities": {
     "plugin.storage": {
       "required": true,
-      "reason": "保存本插件四个平台的版本、草稿、发布状态和更新说明。"
+      "reason": "保存版本记录和历史发布上限，按角色的数据范围读取和维护版本。"
     },
-    "plugin.files": {
+    "files.upload": {
       "required": false,
-      "reason": "上传和分发本插件的安装文件。拒绝后仍可使用商店或外部下载链接。"
+      "reason": "新增草稿、更新或删除版本附件。单个安装文件最多 20 MiB。"
+    },
+    "files.download": {
+      "required": false,
+      "reason": "上架并分发本次安装上传的文件。历史附件和外部链接不参与分发。"
     },
     "plugin.public": {
       "required": false,
-      "reason": "允许未登录的客户端检查更新和下载当前已上架版本。"
+      "reason": "允许匿名客户端检查更新及下载已发布的最高可用版本，还需同时批准附件下载。"
     }
   },
   "database": {
@@ -56,34 +27,34 @@
       "scope": "role",
       "operations": {
         "page": {
-          "select": ["id", "platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name", "download_url", "status", "revision", "publish_time", "deleted"]
+          "select": ["id", "platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name", "status", "revision", "publish_time", "deleted"]
         },
         "add": {
           "select": ["id", "platform", "version_code", "deleted"],
-          "insert": ["platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name", "download_url"]
+          "insert": ["platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name"]
         },
         "update": {
-          "select": ["id", "platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name", "download_url", "status", "revision", "publish_time", "deleted"],
+          "select": ["id", "platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name", "status", "revision", "publish_time", "deleted"],
           "update": ["version_name", "minimum_version_code", "release_notes", "file_key", "file_name", "download_url", "revision"]
         },
         "publish": {
-          "select": ["id", "platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name", "download_url", "status", "revision", "publish_time", "deleted"],
+          "select": ["id", "platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name", "status", "revision", "publish_time", "deleted"],
           "update": ["status", "revision", "publish_time"]
         },
         "withdraw": {
-          "select": ["id", "platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name", "download_url", "status", "revision", "publish_time", "deleted"],
+          "select": ["id", "platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name", "status", "revision", "publish_time", "deleted"],
           "update": ["status", "revision"]
         },
         "delete": {
-          "select": ["id", "platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name", "download_url", "status", "revision", "publish_time", "deleted"],
+          "select": ["id", "platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name", "status", "revision", "publish_time", "deleted"],
           "delete": true
         },
         "checkUpdate": {
-          "select": ["platform", "version_name", "version_code", "minimum_version_code", "release_notes", "download_url", "status", "deleted"],
+          "select": ["platform", "version_name", "version_code", "minimum_version_code", "release_notes", "status", "deleted"],
           "public": "query"
         },
         "download": {
-          "select": ["id", "platform", "version_code", "file_key", "file_name", "download_url", "status", "deleted"],
+          "select": ["id", "platform", "version_code", "file_key", "file_name", "status", "deleted"],
           "public": "download"
         }
       }
@@ -100,6 +71,5 @@
         }
       }
     }
-  },
-  "mappers": ["com.whim.plugins.apppackage.mapper.ReleaseMapper", "com.whim.plugins.apppackage.mapper.PlatformMapper"]
+  }
 }

@@ -8,9 +8,9 @@ import { usePluginMarket } from './hooks/usePluginMarket'
 
 defineOptions({ name: 'InstalledPlugins' })
 const {
-  nativePlugin, canConfigure, missingGrants, hasPage, needsRiskConsent, riskAccepted, enableDisabled, databaseWrites, activationIssues,
+  restrictedPlugin, canConfigure, missingGrants, hasPage, needsRiskConsent, riskAccepted, enableDisabled, databaseWrites, activationIssues,
   user, picker, uploading, installError, detail, showDetail, loadingDetail, detailError, selectedGrants,
-  saving, configError, router, workspaceRoute, capabilityNames, register, upload, openDetail, saveConfiguration, confirmUninstall,
+  saving, configError, router, workspaceRoute, capabilityLabel, register, upload, openDetail, saveConfiguration, confirmUninstall,
 } = useInstalledPlugins()
 const { tab, market, loadingMarket, marketError, installing, loadMarket, installFromMarket } =
   usePluginMarket(openDetail)
@@ -36,6 +36,7 @@ const { tab, market, loadingMarket, marketError, installing, loadMarket, install
           </n-space>
         </div>
       </n-card>
+      <n-alert v-if="tab === 'installed'" type="info">仅支持 API 4 声明式 ZIP。插件不能执行 Java 类或页面脚本，所有授权都在启用时逐项确认。</n-alert>
       <template v-if="tab === 'market'">
         <n-alert v-if="marketError" type="error">{{ marketError }}</n-alert>
         <n-card v-if="loadingMarket" :bordered="false"><n-spin size="small" /> 正在读取市场清单…</n-card>
@@ -94,7 +95,7 @@ const { tab, market, loadingMarket, marketError, installing, loadMarket, install
             <n-descriptions-item label="SHA-256"><code>{{ detail.installation.sha256 }}</code></n-descriptions-item>
             <n-descriptions-item label="支持的平台 API">{{ detail.manifest.supportedApiVersions.join('、') }}</n-descriptions-item>
           </n-descriptions>
-          <n-alert v-if="nativePlugin && (activationIssues.length || detail.databaseIssue)"
+          <n-alert v-if="restrictedPlugin && (activationIssues.length || detail.databaseIssue)"
             :type="activationIssues.length ? 'warning' : 'info'"
             :title="activationIssues.length ? '启用前需要处理' : '可不授予数据库权限'">
             <n-space vertical size="small">
@@ -110,16 +111,23 @@ const { tab, market, loadingMarket, marketError, installing, loadMarket, install
             <h3>插件提供的操作</h3>
             <n-list v-if="Object.keys(detail.manifest.operations).length" bordered>
               <n-list-item v-for="(op, code) in detail.manifest.operations" :key="code">
-                <n-thing :title="op.title" :description="code" />
+                <n-thing :title="op.title" :description="code">
+                  <template v-if="op.action">
+                    <span v-if="op.action === 'page'">宿主工作区</span>
+                    <span v-else class="scope">{{ capabilityLabel(op.action) }}</span>
+                    <n-tag v-if="op.acceptFile" size="small">可上传附件</n-tag>
+                    <n-tag v-if="op.public" type="warning" size="small">允许匿名访问</n-tag>
+                  </template>
+                </n-thing>
               </n-list-item>
             </n-list>
             <n-text v-else depth="3">未声明操作</n-text>
           </section>
           <section>
-            <h3>向宿主申请的数据能力</h3>
+            <h3>申请的宿主权限</h3>
             <n-list v-if="Object.keys(detail.manifest.capabilities).length" bordered>
               <n-list-item v-for="(cap, code) in detail.manifest.capabilities" :key="code">
-                <n-thing :title="capabilityNames[code] || code" :description="code">
+                <n-thing :title="capabilityLabel(code)" :description="code">
                   <template #header-extra><n-tag size="small">{{ cap.required ? '必需' : '可选' }}</n-tag></template>
                   {{ cap.reason }}
                 </n-thing>
@@ -152,12 +160,13 @@ const { tab, market, loadingMarket, marketError, installing, loadMarket, install
               </n-collapse-item>
             </n-collapse>
           </section>
-          <section v-if="canConfigure && Object.keys(detail.manifest.capabilities).length">
+          <section v-if="canConfigure && restrictedPlugin && Object.keys(detail.manifest.capabilities).length" class="scope">
             <h3>启用授权</h3>
+            <p>仅批准勾选的权限。网络仅允许读取所列地址，不跟随跳转。个人附件限当前版本和上传账号。</p>
             <n-checkbox-group v-model:value="selectedGrants" :disabled="saving">
               <n-space vertical>
                 <n-checkbox v-for="(cap, code) in detail.manifest.capabilities" :key="code" :value="code">
-                  {{ capabilityNames[code] || code }}（{{ cap.required ? '必需' : '可选' }}）
+                  {{ capabilityLabel(code) }}（{{ cap.required ? '必需' : '可选' }}）
                 </n-checkbox>
               </n-space>
             </n-checkbox-group>
@@ -167,9 +176,7 @@ const { tab, market, loadingMarket, marketError, installing, loadMarket, install
           </section>
           <n-alert v-if="needsRiskConsent" type="warning" title="第三方插件运行风险">
             <n-space vertical>
-              <span>此安装包未通过官方仓库核验。确认风险并授权后即可运行兼容的第三方插件，无需登记作者。</span>
-              <span v-if="detail.manifest.frontendEntry">插件页面与管理后台同源，可能以打开页面的账号身份读取数据或发起请求。</span>
-              <span v-if="detail.manifest.backendEntry">插件的 Java 代码会在隔离容器中运行，数据库操作仍须通过宿主审核。</span>
+              <span>请核对来源、操作和申请范围。确认仅对本次安装包有效，无法授予原生调用或任意文件、网络访问。</span>
               <n-checkbox v-if="canConfigure" v-model:checked="riskAccepted" :disabled="saving">
                 我已了解风险，同意运行此版本的插件
               </n-checkbox>
@@ -178,14 +185,14 @@ const { tab, market, loadingMarket, marketError, installing, loadMarket, install
           <section v-if="canConfigure">
             <n-alert v-if="configError" type="error">{{ configError }}</n-alert>
             <n-space style="margin-top: 12px">
-              <n-button v-if="nativePlugin" type="primary" :loading="saving" :disabled="enableDisabled" @click="saveConfiguration(true)">
+              <n-button v-if="restrictedPlugin" type="primary" :loading="saving" :disabled="enableDisabled" @click="saveConfiguration(true)">
                 {{ detail.installation.enabled ? '保存授权' : '启用插件' }}
               </n-button>
               <n-button v-if="detail.installation.enabled" :disabled="saving" @click="saveConfiguration(false)">停用</n-button>
             </n-space>
           </section>
-          <n-alert v-if="!nativePlugin" type="info">
-            此版本使用旧版协议，无法启用。请安装支持 API 3 的新版插件，核对迁移数据后再启用。
+          <n-alert v-if="!restrictedPlugin" type="info">
+            此版本使用旧协议，已禁止执行。原安装记录和业务数据保留，仅支持 API 4 声明式安装包。
           </n-alert>
           <n-button v-if="hasPage && detail.installation.enabled && workspaceRoute"
             @click="router.push({ name: workspaceRoute })">打开插件</n-button>
@@ -198,6 +205,7 @@ const { tab, market, loadingMarket, marketError, installing, loadMarket, install
 </template>
 
 <style scoped>
+.scope, .scope :deep(.n-checkbox__label), :deep(.n-thing-header__title) { overflow-wrap: anywhere; unicode-bidi: isolate; }
 .database-policy { overflow-wrap: anywhere; line-height: 1.8; }
 .database-notice { margin-bottom: 12px; }
 .plugin-page { display: grid; gap: 12px; min-width: 0; }

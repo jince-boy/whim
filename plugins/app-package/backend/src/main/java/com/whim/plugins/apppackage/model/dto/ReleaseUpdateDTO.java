@@ -1,20 +1,13 @@
 package com.whim.plugins.apppackage.model.dto;
 
-import jakarta.validation.constraints.NotNull;
-import lombok.Data;
-import lombok.EqualsAndHashCode;
+import com.whim.plugin.sdk.PluginField;
 
 /**
  * @author Jince
- * @date 2026/12/16
- * @description 携带原始修订号的版本草稿修改请求。
+ * @date 2026/12/17
+ * @description 编辑草稿时一并提交原记录主键和修订号。
  */
-@Data
-@EqualsAndHashCode(callSuper = true)
-public class ReleaseUpdateDTO extends ReleaseAddDTO {
-    @NotNull(message = "请选择版本")
-    private Long id;
-
-    @NotNull(message = "缺少原修订号，请刷新页面")
-    private Integer revision;
+public final class ReleaseUpdateDTO extends ReleaseAddDTO {
+    public final PluginField id = integer("id", "记录");
+    public final PluginField revision = integer("revision", "修订号").range(0, Integer.MAX_VALUE - 1);
 }

@@ -37,6 +37,7 @@ final class PluginSqlReview {
     private final OperationScope scope;
     private final String publicKind;
     private final boolean files;
+    private final Long attachmentInstallation;
     private final JsonNode input;
     private final Map<String, Object> changes = new LinkedHashMap<>();
     private int position;
@@ -60,15 +61,17 @@ final class PluginSqlReview {
      * @param publicKind 公开请求种类，后台调用为空
      * @param files 是否获准分发附件
      * @param input 宿主绑定的原始业务参数
+     * @param attachmentInstallation 限定业务附件归属的安装版本，普通查询时为空
      */
     PluginSqlReview(JsonNode request, JsonNode database, String operation, UserInfo user,
-                    OperationScope scope, String publicKind, boolean files, JsonNode input) {
+                    OperationScope scope, String publicKind, boolean files, JsonNode input, Long attachmentInstallation) {
         this.database = database;
         this.operation = operation;
         this.user = user;
         this.scope = scope;
         this.publicKind = publicKind;
         this.files = files;
+        this.attachmentInstallation = attachmentInstallation;
         this.input = input;
         values = request.path("values");
         String source = request.path("sql").asString("");
@@ -257,6 +260,18 @@ final class PluginSqlReview {
         StringBuilder where = new StringBuilder(" WHERE deleted=0");
         if (take("where")) {
             where.append(" AND (").append(predicates(0)).append(")");
+        }
+        // 必须先排除旧安装的附件，再排序与分页，避免最高版本不可下载时遮住有效版本。
+        if (attachmentInstallation != null) {
+            require("select".equals(action));
+            if (files) {
+                where.append(" AND EXISTS (SELECT 1 FROM plugin_attachment pa WHERE pa.installation_id=?")
+                        .append(" AND pa.business_file=1 AND pa.deleted=0 AND pa.file_key=")
+                        .append(table).append(".file_key)");
+                parameters.add(attachmentInstallation);
+            } else {
+                where.append(" AND 1=0");
+            }
         }
         if (publicKind != null) {
             require("role".equals(database.get(table).get("scope").asString()) && allowed("select", "status"));

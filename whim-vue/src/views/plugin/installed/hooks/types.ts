@@ -41,8 +41,7 @@ export interface PluginDetail {
   installation: InstalledPlugin
   manifest: {
     supportedApiVersions: number[]
-    backendEntry?: string
-    frontendEntry?: string
+    manifestVersion: number
     database?: Record<string, {
       scope: 'owner' | 'role' | 'sequence'
       operations: Record<string, {
@@ -53,7 +52,7 @@ export interface PluginDetail {
         public?: 'query' | 'download'
       }>
     }>
-    operations: Record<string, { title: string; showInMenu?: boolean }>
-    capabilities: Record<string, { required: boolean; reason: string }>
+    operations: Record<string, { title: string; showInMenu?: boolean; action?: string; acceptFile?: boolean; public?: string }>
+    capabilities: Record<string, { required: boolean; reason: string; url?: string }>
   }
 }

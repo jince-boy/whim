@@ -1,56 +1,114 @@
 package com.whim.plugin.sdk;
 
+import lombok.AccessLevel;
+import lombok.Getter;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
+import java.util.function.Supplier;
 
 /**
  * @author Jince
- * @date 2026/11/30
- * @description 插件启动时将清单中声明的操作与 Java 处理方法关联。
+ * @date 2026/12/17
+ * @description 构建期操作注册表，逐项调用插件的声明方法并校验操作边界。
  */
-public interface PluginOperationRegistry {
+@Getter(AccessLevel.PACKAGE)
+public final class PluginOperationRegistry {
+    private final Map<String, Map<String, Object>> operations = new LinkedHashMap<>();
 
     /**
-     * 为本插件的一个本地操作码注册处理方法；未声明或重复的操作码应使启动失败。
-     * 运行器通过角色权限校验后，为每次调用提供独立的上下文及已绑定的请求对象。
+     * 注册返回业务结果的后台操作。
      *
-     * @param operationCode 清单 operations 中的本地操作码
-     * @param requestType 请求 DTO 类型，无请求正文时使用 Void.class
-     * @param responseType 返回值类型，无返回正文时使用 Void.class
-     * @param handler 接收调用上下文和请求对象的业务方法，无正文对应的值为 null
-     * @param <I> 请求对象类型
-     * @param <O> 返回值类型
+     * @param code 操作码
+     * @param request 请求模型工厂
+     * @param handler 生成查询和响应映射的业务方法
+     * @param <I> 请求模型类型
      */
-    <I, O> void registerOperation(String operationCode, Class<I> requestType, Class<O> responseType,
-                                  BiFunction<PluginCallContext, I, O> handler);
-
-    /**
-     * 注册返回集合、分页等泛型结果的查询，响应由处理器的返回类型推导。
-     *
-     * @param operationCode 清单操作码
-     * @param requestType 请求类型
-     * @param handler 查询处理器
-     * @param <I> 请求类型
-     * @param <O> 返回类型
-     */
-    default <I, O> void registerQuery(String operationCode, Class<I> requestType,
-                                      BiFunction<PluginCallContext, I, O> handler) {
-        registerOperation(operationCode, requestType, Object.class, handler::apply);
+    public <I extends PluginRequest> void registerOperation(String code, Supplier<I> request,
+            BiFunction<PluginCallContext, I, ? extends PluginResult> handler) {
+        register(code, null, null, request.get(), handler);
     }
 
     /**
-     * 注册保存或删除等无响应正文的操作。
+     * 注册后台变更操作。
      *
-     * @param operationCode 清单操作码
-     * @param requestType 请求类型
-     * @param handler 写入处理器
-     * @param <I> 请求类型
+     * @param code 操作码
+     * @param request 请求模型工厂
+     * @param handler 生成写入规则的业务方法
+     * @param <I> 请求模型类型
      */
-    default <I> void registerCommand(String operationCode, Class<I> requestType,
-                                     BiConsumer<PluginCallContext, I> handler) {
-        registerOperation(operationCode, requestType, Void.class, (context, input) -> {
+    public <I extends PluginRequest> void registerCommand(String code, Supplier<I> request,
+            BiConsumer<PluginCallContext, I> handler) {
+        register(code, null, null, request.get(), (context, input) -> {
             handler.accept(context, input);
             return null;
         });
+    }
+
+    /**
+     * 登记单独授权的公开查询。
+     *
+     * @param code 操作码
+     * @param title 操作名称
+     * @param request 请求模型工厂
+     * @param handler 生成公开查询的业务方法
+     * @param <I> 请求模型类型
+     */
+    public <I extends PluginRequest> void registerQuery(String code, String title, Supplier<I> request,
+            BiFunction<PluginCallContext, I, ? extends PluginResult> handler) {
+        register(code, title, "query", request.get(), handler);
+    }
+
+    /**
+     * 登记只返回宿主业务附件的公开下载。
+     *
+     * @param code 操作码
+     * @param title 操作名称
+     * @param request 请求模型工厂
+     * @param handler 生成附件查询的业务方法
+     * @param <I> 请求模型类型
+     */
+    public <I extends PluginRequest> void registerDownload(String code, String title, Supplier<I> request,
+            BiConsumer<PluginCallContext, I> handler) {
+        register(code, title, "download", request.get(), (context, input) -> {
+            handler.accept(context, input);
+            return null;
+        });
+    }
+
+    /**
+     * 在独立上下文中生成每个操作的后端声明。
+     *
+     * @param code 操作码
+     * @param title 公开操作标题
+     * @param kind 公开入口类型，后台操作为空
+     * @param input 构建期请求模型
+     * @param handler 声明方法
+     * @param <I> 请求模型类型
+     */
+    private <I extends PluginRequest> void register(String code, String title, String kind, I input,
+            BiFunction<PluginCallContext, I, ? extends PluginResult> handler) {
+        Map<String, Object> operation = new LinkedHashMap<>();
+        if (operations.putIfAbsent(code, operation) != null) {
+            throw new IllegalArgumentException("插件操作重复：" + code);
+        }
+        PluginCallContext context = new PluginCallContext();
+        PluginResult result = handler.apply(context, input);
+        if (context.getStatements().isEmpty()) {
+            throw new IllegalArgumentException("存储操作没有声明模板：" + code);
+        }
+        if (kind != null) {
+            operation.put("title", title);
+            operation.put("public", kind);
+        }
+        operation.put("action", PluginCapability.PLUGIN_STORAGE.getCode());
+        operation.putAll(context.getPermissions());
+        if (result != null) {
+            operation.put("output", result.getOutput());
+        }
+        operation.put("fields", input.getFields());
+        operation.put("statements", context.getStatements());
     }
 }

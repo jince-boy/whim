@@ -27,6 +27,7 @@
     <properties>
         <revision>0.0.1</revision>
         <java.version>25</java.version>
+        <jna.version>5.17.0</jna.version>
         <maven.compiler.source>25</maven.compiler.source>
         <maven.compiler.target>25</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -284,9 +285,14 @@
             <dependency>
                 <groupId>com.whim</groupId>
                 <artifactId>whim-plugin-sdk</artifactId>
-                <version>0.3.0</version>
+                <version>0.4.0</version>
             </dependency>
-            <!-- 插件管理业务模块 -->
+            <!-- 插件进程及宿主管理模块 -->
+            <dependency>
+                <groupId>com.whim</groupId>
+                <artifactId>whim-plugin-worker</artifactId>
+                <version>${revision}</version>
+            </dependency>
             <dependency>
                 <groupId>com.whim</groupId>
                 <artifactId>whim-plugin</artifactId>

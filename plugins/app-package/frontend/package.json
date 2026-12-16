@@ -1,26 +1,23 @@
 {
   "name": "whim-app-package",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vue-tsc --noEmit && vite build",
-    "package": "whim-plugin .."
+    "build": "vue-tsc --noEmit && vite build --ssr src/index.ts && node dist/index.js",
+    "package": "mvn -B -ntp -f ../backend/pom.xml clean package && npm run build && whim-plugin .. --project"
   },
   "dependencies": {
-    "@whim/plugin-sdk": "0.3.0",
-    "axios": "^1.20.0",
-    "vue-router": "^5.3.1",
-    "vue": "3.5.43",
-    "naive-ui": "2.45.3"
+    "@whim/plugin-sdk": "file:../../../whim-vue/packages/plugin-sdk",
+    "vue": "3.5.43"
   },
   "devDependencies": {
-    "typescript": "^6.0.0",
-    "vue-tsc": "^3.3.11",
-    "vite": "8.3.1",
-    "@vitejs/plugin-vue": "6.0.9"
+    "@vitejs/plugin-vue": "6.0.10",
+    "typescript": "6.0.3",
+    "vite": "8.3.4",
+    "vue-tsc": "3.3.13"
   },
   "engines": {
-    "node": "^26.0.0"
+    "node": ">=22.12.0"
   }
 }

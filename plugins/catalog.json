@@ -2,9 +2,9 @@
   {
     "pluginId": "appPackage",
     "name": "软件包管理",
-    "version": "2.0.0",
-    "description": "管理鸿蒙、iOS、安卓和 Windows 的版本、安装包和更新说明。需要平台 API 3 和已审批的 MySQL 访问权限。",
-    "file": "app-package-2.0.0.zip",
-    "sha256": "991a1f9f6596e91bafaaea496cf2aef9c92e18ec66da78da9aabb4901cb29e24"
+    "version": "3.0.0",
+    "description": "管理鸿蒙、iOS、安卓和 Windows 版本，支持发布、撤回、检查更新和受控附件下载。需要平台 API 4。",
+    "file": "app-package-3.0.0.zip",
+    "sha256": "945abb3b16ebdd5e86e85258210954597022fc4726d736629fb9331a2a19753b"
   }
 ]

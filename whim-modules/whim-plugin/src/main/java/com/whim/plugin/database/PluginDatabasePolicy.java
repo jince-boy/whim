@@ -2,6 +2,8 @@ package com.whim.plugin.database;
 
 import com.whim.core.exception.AccessDeniedException;
 import com.whim.plugin.config.PluginRuntimeProperties;
+import com.whim.plugin.support.PluginHttpGateway;
+import com.whim.plugin.support.PluginPackageReader;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
@@ -22,7 +24,7 @@ import java.util.Set;
 @Component
 @EnableConfigurationProperties(PluginRuntimeProperties.class)
 public final class PluginDatabasePolicy {
-    private static final Set<String> HOST_TABLES = Set.of("plugin_workspace", "plugin_document", "plugin_package_part");
+    private static final Set<String> HOST_TABLES = Set.of("plugin_workspace", "plugin_document", "plugin_package_part", "plugin_attachment");
     private final JsonNode approved;
 
     /**
@@ -73,33 +75,137 @@ public final class PluginDatabasePolicy {
      * @param manifest 安装清单
      */
     public void validateManifest(JsonNode manifest) {
+        PluginPackageReader.validatePolicy(manifest);
         JsonNode capabilities = manifest.path("capabilities");
         JsonNode database = manifest.path("database");
-        JsonNode operations = manifest.path("operations");
-        if (manifest.has("runtime") || manifest.has("migrationDirectory")
-                || manifest.path("supportedApiVersions").valueStream().noneMatch(version -> version.asInt() == 3)
-                || manifest.has("database") != capabilities.has("plugin.storage")) {
-            throw new IllegalArgumentException("需要 API 3 清单，数据库申请与存储能力声明必须一致");
-        }
-        if (manifest.has("database") && database.propertyNames().stream().anyMatch(HOST_TABLES::contains)) {
-            throw new IllegalArgumentException("插件不能申请访问宿主内部表");
+        JsonNode operations = manifest.get("operations");
+        Set<String> used = new HashSet<>();
+        int pages = 0;
+        if (manifest.has("database") != capabilities.has("plugin.storage")
+                || database.propertyNames().stream().anyMatch(HOST_TABLES::contains)) {
+            throw new IllegalArgumentException("数据库申请与存储能力不一致或涉及宿主内部表");
         }
         for (JsonNode table : database.valueStream().toList()) {
-            if (table.path("operations").propertyNames().stream().anyMatch(code -> !operations.has(code))) {
-                throw new IllegalArgumentException("数据库申请引用了未声明的插件操作");
+            if (table.path("operations").propertyNames().stream()
+                    .anyMatch(code -> !"plugin.storage".equals(operations.path(code).path("action").asString("")))) {
+                throw new IllegalArgumentException("数据库申请引用了未声明的存储操作");
             }
         }
         for (Map.Entry<String, JsonNode> entry : operations.properties()) {
             JsonNode operation = entry.getValue();
-            if (operation.path("acceptFile").asBoolean(false) && (!capabilities.has("plugin.files")
-                    || !manifest.has("database") || operation.has("public"))) {
-                throw new IllegalArgumentException("附件上传必须绑定已申请数据库和附件能力的后台操作");
+            String action = operation.get("action").asString();
+            boolean page = "page".equals(action) || operation.has("view");
+            boolean storage = "plugin.storage".equals(action);
+            boolean upload = operation.path("acceptFile").asBoolean(false);
+            JsonNode fields = operation.path("fields");
+            if (page != operation.path("showInMenu").asBoolean(false) || storage != operation.has("statements")
+                    || !storage && (operation.has("public") || operation.has("acceptFile"))
+                    || manifest.get("pluginId").asString().length() + entry.getKey().length() > 120
+                    || fields.propertyNames().stream().anyMatch(key -> Set.of("constructor", "prototype", "then").contains(key))) {
+                throw new IllegalArgumentException("页面、操作参数或数据能力声明不正确");
             }
-            if (operation.has("public") && (!capabilities.has("plugin.public") || database.valueStream()
-                    .noneMatch(table -> operation.get("public").equals(table.path("operations")
-                            .path(entry.getKey()).path("public"))))) {
-                throw new IllegalArgumentException("公开操作必须声明公开能力和对应的数据库读取范围");
+            if (operation.has("view") && (!storage || operation.has("public") || upload
+                    || !fields.path(operation.get("view").get("groupBy").asString()).path("options")
+                        .has(operation.get("view").get("initialGroup").asString()))
+                    || operation.has("optionalFile") && !upload
+                    || !storage && (operation.has("output") || operation.has("intent") || operation.has("requiresDownload")
+                        || operation.has("requiresUpload") || operation.has("statuses"))) {
+                throw new IllegalArgumentException("列表或操作声明与宿主能力不匹配");
+            }
+            if (page) {
+                pages++;
+            }
+            if (!"page".equals(action)) {
+                used.add(action);
+            }
+            if (action.startsWith("network.get.")) {
+                PluginHttpGateway.validateUrl(capabilities.path(action).path("url").asString(""));
+            }
+            if (fields.size() > 0 && !storage && !"employee.summary.read".equals(action) && !"organization.read".equals(action)
+                    || "employee.summary.read".equals(action) && (fields.size() != 1
+                        || !"ids".equals(fields.path("ids").path("type").asString(""))
+                        || !fields.path("ids").path("required").asBoolean(false))
+                    || "organization.read".equals(action) && (fields.propertyNames().stream()
+                        .anyMatch(key -> !Set.of("name", "status").contains(key))
+                        || fields.has("name") && !"text".equals(fields.path("name").path("type").asString(""))
+                        || fields.has("status") && !"integer".equals(fields.path("status").path("type").asString("")))) {
+                throw new IllegalArgumentException("宿主操作不支持所声明的字段");
+            }
+            if (!storage) {
+                continue;
+            }
+            // 只能引用当前输入与本次已完成的固定查询。模板不可通过结果拼接表名、字段名或 SQL。
+            Set<String> names = new HashSet<>();
+            for (JsonNode statement : operation.get("statements")) {
+                for (JsonNode parameter : statement.get("parameters")) {
+                    validateBindings(parameter, fields, names, upload);
+                }
+                validateBindings(statement.path("when"), fields, names, upload);
+                if (statement.has("as") && !names.add(statement.get("as").asString())) {
+                    throw new IllegalArgumentException("同一操作的查询名称不能重复");
+                }
+                validateBindings(statement.path("assert"), fields, names, upload);
+            }
+            for (JsonNode output : operation.path("output").valueStream().toList()) {
+                if (output.has("download")) {
+                    JsonNode target = operations.path(output.get("download").asString());
+                    if (!"query".equals(operation.path("public").asString(""))
+                            || !"download".equals(target.path("public").asString(""))
+                            || !operation.path("requiresDownload").asBoolean(false)) {
+                        throw new IllegalArgumentException("下载地址只能引用已授权的公开下载操作");
+                    }
+                }
+                validateBindings(output.has("compare") ? output.get("compare")
+                        : output.has("download") ? output.get("when") : output, fields, names, upload);
+            }
+            if (upload || operation.path("requiresUpload").asBoolean(false)) {
+                used.add("files.upload");
+            }
+            if (operation.path("requiresDownload").asBoolean(false)) {
+                used.add("files.download");
+            }
+            if (operation.has("public")) {
+                used.add("plugin.public");
+                if ("download".equals(operation.get("public").asString())) {
+                    used.add("files.download");
+                }
+                if (upload || database.valueStream().noneMatch(table -> operation.get("public").equals(
+                        table.path("operations").path(entry.getKey()).path("public")))) {
+                    throw new IllegalArgumentException("公开操作必须匹配宿主批准的只读范围");
+                }
             }
         }
+        if (pages != 1 || !used.equals(Set.copyOf(capabilities.propertyNames()))) {
+            throw new IllegalArgumentException("须声明唯一的工作区页面，并逐项申请操作所需的能力");
+        }
+    }
+    /**
+     * 校验值引用，比较条件的中间项由清单规范限定为固定操作符。
+     *
+     * @param binding 单个操作数或经清单结构校验的三元比较条件
+     * @param fields 当前操作的字段
+     * @param names 已命名的查询结果
+     * @param upload 是否允许上传
+     */
+    private void validateBindings(JsonNode binding, JsonNode fields, Set<String> names, boolean upload) {
+        if (binding.isArray()) {
+            // 比较符只允许出现在条件的第二位，不能作为未声明的参数名使用。
+            validateBindings(binding.get(0), fields, names, upload);
+            validateBindings(binding.get(2), fields, names, upload);
+            return;
+        }
+        if (!binding.isString()) {
+            return;
+        }
+        String key = binding.asString();
+        if (key.startsWith("$") && names.contains(key.substring(1).split("\\.", 2)[0])
+                || key.startsWith("~") && fields.has(key.substring(1))
+                || fields.has(key) || upload && Set.of("_fileKey", "_fileName").contains(key)
+                || "_offset".equals(key) && fields.has("pageNum") && fields.has("pageSize")
+                || "_nextRevision".equals(key) && fields.has("revision")
+                || "_now".equals(key)) {
+            return;
+        }
+        throw new IllegalArgumentException("数据库模板引用了未声明的字段或结果");
     }
 }

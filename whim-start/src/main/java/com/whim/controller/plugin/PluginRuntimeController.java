@@ -9,6 +9,7 @@ import com.whim.satoken.annotation.SystemCheckLogin;
 import com.whim.satoken.annotation.SystemCheckPermission;
 import com.whim.web.model.Result;
 import jakarta.validation.Valid;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
@@ -90,5 +91,16 @@ public class PluginRuntimeController {
     public Result<JsonNode> uploadPluginFile(@Valid @RequestPart("command") PluginOperationDTO command,
                                              @RequestPart("file") MultipartFile file) {
         return Result.success("插件附件已保存", runtime.invokePlugin(command, file));
+    }
+
+    /**
+     * 下载本安装版本中由登录账号上传的个人附件。
+     *
+     * @param command 插件标识、下载操作及附件标识
+     * @param response 附件流响应
+     */
+    @PostMapping(value = "/download", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public void downloadPluginFile(@Valid @RequestBody PluginOperationDTO command, HttpServletResponse response) {
+        runtime.downloadAttachment(runtime.getPrivateAttachment(command), response);
     }
 }

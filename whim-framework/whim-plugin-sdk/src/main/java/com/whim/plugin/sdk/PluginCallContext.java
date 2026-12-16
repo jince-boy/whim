@@ -1,74 +1,80 @@
 package com.whim.plugin.sdk;
 
-import com.whim.plugin.sdk.model.vo.EmployeeSummaryVO;
+import lombok.AccessLevel;
+import lombok.Getter;
 
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * @author Jince
- * @date 2026/11/30
- * @description 宿主为一次操作绑定的能力调用入口，仅在该次调用期间有效。
+ * @date 2026/12/17
+ * @description 为一个操作收集固定模板和附加权限，不提供任何宿主连接或运行时凭据。
  */
-public interface PluginCallContext {
+public final class PluginCallContext {
+    @Getter(AccessLevel.PACKAGE)
+    private final Map<String, Object> permissions = new LinkedHashMap<>();
+    @Getter(AccessLevel.PACKAGE)
+    private final List<Map<String, Object>> statements = new ArrayList<>();
+    private final Set<String> aliases = new HashSet<>();
 
     /**
-     * 获取当前请求所属的插件标识，不能从操作参数中指定。
+     * 声明命名查询。
      *
-     * @return 清单中的插件标识
+     * @param alias 结果名称
+     * @param sql 固定查询模板
+     * @param parameters 依次对应占位符的输入或前序结果
+     * @return 可被后续操作引用的查询
      */
-    String getPluginId();
+    public PluginStatement query(String alias, String sql, Object... parameters) {
+        if (!alias.matches("[a-z][A-Za-z0-9]{0,31}") || !aliases.add(alias)) {
+            throw new IllegalArgumentException("查询名无效或重复：" + alias);
+        }
+        PluginStatement statement = new PluginStatement(alias, sql, parameters);
+        statements.add(statement.getDefinition());
+        return statement;
+    }
 
     /**
-     * 获取当前操作的本地操作码。
+     * 声明事务内的单行变更。
      *
-     * @return 已授权的操作码
+     * @param sql 固定写入模板
+     * @param parameters 依次对应占位符的输入或前序结果
+     * @return 可继续限定条件的写入模板
      */
-    String getOperation();
+    public PluginStatement change(String sql, Object... parameters) {
+        PluginStatement statement = new PluginStatement(null, sql, parameters);
+        statements.add(statement.getDefinition());
+        return statement;
+    }
 
     /**
-     * 获取执行本次操作的系统账号标识。
+     * 要求上传授权并声明本次操作是否可保留原附件。
      *
-     * @return 当前账号主键，公开操作为空
+     * @param optional 允许本次不传文件
      */
-    Long getUserId();
+    public void acceptFile(boolean optional) {
+        permissions.put("acceptFile", true);
+        if (optional) {
+            permissions.put("optionalFile", true);
+        }
+    }
 
     /**
-     * 读取当前上传的原始文件名，由宿主独立验证保存位置。
-     *
-     * @return 当前操作未携带文件时返回 null
+     * 要求授权维护附件，即使本次不上传文件。
      */
-    String getUploadName();
+    public void requireUpload() {
+        permissions.put("requiresUpload", true);
+    }
 
     /**
-     * 获取本次上传由宿主分配的附件标识，标识不包含文件路径。
-     *
-     * @return 已获授权的上传标识，无文件时返回 null
+     * 要求授权分发业务附件。
      */
-    String getUploadKey();
-
-    /**
-     * 查询本次调用所属插件当前是否获准使用指定能力，供插件调整可选功能。
-     * 查询结果仅反映此刻的授权；后续业务调用仍由宿主重新鉴权。
-     *
-     * @param capability 平台定义的能力
-     * @return 已声明且已获安装管理员批准时为 true
-     */
-    boolean isCapabilityGranted(PluginCapability capability);
-
-    /**
-     * 批量读取当前操作者可见的员工 ID 和显示名。宿主须在执行时检查插件状态、
-     * 员工摘要授权和操作者权限。不可见或不存在的 ID 均省略，重复 ID 仅返回一次。
-     *
-     * @param employeeIds 待查询的员工 ID 列表，空列表表示无需查询
-     * @return 按请求中首次出现的顺序排列的可见员工摘要
-     * @throws PluginCallException 插件停用、能力未获批准或当前操作者无权使用该功能
-     */
-    List<EmployeeSummaryVO> getEmployeeSummariesByIds(List<Long> employeeIds);
-
-    /**
-     * 获取当前调用的组织目录能力。
-     *
-     * @return 使用当前操作者身份的部门查询服务
-     */
-    WhimOrganizationService getOrganizationService();
+    public void requireDownload() {
+        permissions.put("requiresDownload", true);
+    }
 }

@@ -1,249 +1,290 @@
 package com.whim.plugin.runtime;
 
-import com.whim.core.auth.AuthenticationContext;
-import com.whim.core.exception.AccessDeniedException;
 import com.whim.core.exception.ServiceException;
-import com.whim.plugin.database.PluginDatabaseSession;
 import com.whim.plugin.model.dto.PluginOperationDTO;
 import com.whim.plugin.model.entity.InstalledPlugin;
-import com.whim.plugin.service.impl.PluginEmployeeService;
-import com.whim.plugin.service.impl.PluginOrganizationService;
 import com.whim.plugin.service.impl.PluginPackagePartService;
+import com.whim.plugin.support.PluginPackageReader;
+import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.web.multipart.MultipartFile;
-import tools.jackson.databind.DeserializationFeature;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
-import java.io.BufferedInputStream;
-import java.io.BufferedOutputStream;
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.FutureTask;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 /**
  * @author Jince
  * @date 2026/12/16
- * @description 运行一次性隔离进程。宿主始终持有事务和调用身份，管道只接受有界的 JSON 消息。
+ * @description 按安装版本管理有界的进程池。宿主始终持有事务和调用身份，管道只接受有界的 JSON 消息。
  */
 @Service
 @Slf4j
 @RequiredArgsConstructor
 public class PluginWorkerClient {
-    private final PluginWorkerImage workerImage;
+    private static final int MAX_PROCESSES = 4;
+    private final PluginWorkerLauncher launcher;
     private final PluginPackagePartService packages;
-    private final PluginOrganizationService organization;
-    private final PluginEmployeeService employees;
-    private final AuthenticationContext authentication;
-    private final Semaphore slots = new Semaphore(4);
-    private final JsonMapper mapper = JsonMapper.builder()
-            .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY, DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-            .build();
+    private final LinkedHashMap<Long, WorkerSlot> workers = new LinkedHashMap<>(8, 0.75F, true);
+    private boolean closing;
 
     /**
-     * 启用前在无账号、无数据库、无宿主能力的进程中校验 Mapper 和操作注册。
+     * 启用前在无账号、无数据库、无宿主能力的进程中校验已安装归档和清单。
      *
      * @param plugin 已核验官方来源或已确认风险的安装记录
      * @param manifest 安装清单
      */
     public void preparePlugin(InstalledPlugin plugin, JsonNode manifest) {
-        runWorker(plugin, Map.of("manifest", manifest), Set.of(), null);
+        runWorker(plugin, manifest, null);
     }
 
     /**
-     * 仅传送当前操作必需的字段，匿名请求不传登录身份和组织能力。
+     * 独立进程只解析业务字段，不能访问账号、文件流、网络、数据库连接和授权列表。
      *
-     * @param plugin 已锁定的活动版本
-     * @param manifest 宿主已批准的清单
-     * @param grants 当前版本已授予的能力
+     * @param plugin 已锁定的安装记录
+     * @param manifest 宿主已校验的清单
      * @param command 已鉴权的调用
-     * @param file 本次上传的文件
-     * @param session 当前操作的数据库会话，无数据库授权时为空
-     * @return 操作结果
+     * @return 经过字段校验的业务输入
      */
-    public JsonNode executePlugin(InstalledPlugin plugin, JsonNode manifest, Set<String> grants,
-                                  PluginOperationDTO command, MultipartFile file, PluginDatabaseSession session) {
+    public JsonNode bindInput(InstalledPlugin plugin, JsonNode manifest, PluginOperationDTO command) {
         Map<String, Object> request = new HashMap<>();
-        request.put("manifest", manifest);
         request.put("operation", command.getOperation());
-        request.put("input", command.getInput() == null ? mapper.createObjectNode() : command.getInput());
-        request.put("grants", grants);
-        if (!manifest.get("operations").get(command.getOperation()).has("public")) {
-            request.put("userId", authentication.getUserId());
-        }
-        if (file != null) {
-            if (session == null) {
-                throw new AccessDeniedException("上传附件需要业务数据库授权");
-            }
-            request.putAll(session.addUpload(file));
-        }
-        return runWorker(plugin, request, grants, session);
+        request.put("input", command.getInput() == null ? Map.of() : command.getInput());
+        return runWorker(plugin, manifest, request);
     }
 
     /**
-     * 从已校验的安装归档启动无网络、无宿主挂载的进程，所有交互共用总时间预算。
+     * 每个安装版本独占一个解释进程，异常退出时不重放请求。
      *
      * @param plugin 安装版本
-     * @param request 宿主构建的请求
-     * @param grants 当前可访问的宿主服务
-     * @param session 数据库会话
-     * @return 受限进程的最终响应
+     * @param manifest 已验证清单
+     * @param request 本次请求，启用预检时为空
+     * @return 绑定结果，预检成功时为空
      */
-    private JsonNode runWorker(InstalledPlugin plugin, Map<String, Object> request, Set<String> grants,
-                               PluginDatabaseSession session) {
-        String image = workerImage.getImageId(!request.containsKey("operation"));
-        if (!slots.tryAcquire()) {
-            throw new ServiceException("插件执行资源繁忙，请稍后重试");
-        }
+    private JsonNode runWorker(InstalledPlugin plugin, JsonNode manifest, Map<String, Object> request) {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
-        Process process = null;
-        Path path = null;
+        Long id = plugin.getId();
+        WorkerSlot slot = acquire(id, deadline, request == null);
+        boolean reusable = false;
         try {
-            path = packages.getVerifiedArchive(plugin.getId(), plugin.getSha256());
-            Path archive = path;
-            // 不挂载插件目录、套接字或宿主配置，不允许由插件指定命令、镜像、环境或网络。
-            process = new ProcessBuilder("docker", "run", "--rm", "-i", "--pull=never", "--network=none",
-                    "--read-only", "--user=10001:10001", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-                    "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=320m", "--memory=640m", "--cpus=1",
-                    "--pids-limit=80", "--log-driver=none", image).redirectError(ProcessBuilder.Redirect.DISCARD).start();
-            DataInputStream input = new DataInputStream(new BufferedInputStream(process.getInputStream()));
-            DataOutputStream output = new DataOutputStream(new BufferedOutputStream(process.getOutputStream()));
-            exchange(deadline, () -> {
-                output.writeInt(Math.toIntExact(Files.size(archive)));
-                Files.copy(archive, output);
-                send(output, request);
-                return null;
-            });
-            for (int count = 0; count < 32; count++) {
-                JsonNode message = exchange(deadline, () -> {
-                    int size = input.readInt();
-                    if (size < 1 || size > 2_097_152) {
-                        throw new IOException("插件响应长度无效");
-                    }
-                    byte[] bytes = new byte[size];
-                    input.readFully(bytes);
-                    return mapper.readTree(bytes);
-                });
-                String type = message.path("type").asString("");
-                if ("result".equals(type) && message.has("data")) {
-                    if (!process.waitFor(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)
-                            || process.exitValue() != 0) {
-                        throw new IOException("插件未正常退出");
-                    }
-                    if (System.nanoTime() >= deadline) {
-                        throw new TimeoutException("插件执行超过总时限");
-                    }
-                    return message.get("data");
+            // 重配时重新初始化，避免上一份授权或旧代码遗留的状态沿用到新授权。
+            if (slot.process == null || !slot.process.getHandle().isAlive()
+                    || !plugin.getSha256().equals(slot.digest)) {
+                if (slot.process != null) {
+                    slot.process.stop();
                 }
-                if ("invalid".equals(type)) {
-                    String reason = message.path("message").asString("");
-                    throw new IllegalArgumentException(reason.isBlank() || reason.length() > 200 ? "插件请求无效" : reason);
+                Path archive = packages.getVerifiedArchive(id, plugin.getSha256());
+                try {
+                    // 不向进程提供归档路径，核对数据库快照与管理员实际批准的原始 ZIP。
+                    if (!PluginPackageReader.readManifest(archive).equals(manifest)) {
+                        throw new ServiceException("插件清单与原始归档不一致");
+                    }
+                    slot.process = launcher.start();
+                    slot.digest = plugin.getSha256();
+                } finally {
+                    Files.deleteIfExists(archive);
                 }
-                if ("failure".equals(type)) {
-                    throw new ServiceException("插件加载或执行失败，请检查映射及入口配置");
+                JsonNode startup = slot.process.request(new HashMap<>(Map.of("manifest", manifest)), deadline);
+                if (!"ready".equals(startup.path("type").asString("")) || !slot.process.getHandle().isAlive()) {
+                    throw new ServiceException("插件清单加载失败");
                 }
-                // 服务调用始终在原请求线程完成，隔离进程不能改变插件、操作、身份和授权。
-                Object response = invokeService(type, message, grants, session);
-                exchange(deadline, () -> {
-                    send(output, response);
-                    return null;
-                });
+                log.info("已启动插件子进程，安装记录={}，进程号={}", id, slot.process.getHandle().pid());
             }
-            throw new AccessDeniedException("插件调用宿主服务次数超限");
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            throw new ServiceException("插件执行已取消");
-        } catch (IOException | ExecutionException | TimeoutException exception) {
-            log.warn("插件隔离进程异常，安装记录={}，原因={}", plugin.getId(), exception.getClass().getSimpleName());
+            if (request == null) {
+                // 预检已完成，启用事务若回滚，必须关闭刚创建的进程。
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    /**
+                     * 仅在启用成功时保留本次预检创建的进程。
+                     *
+                     * @param status 事务最终状态
+                     */
+                    @Override
+                    public void afterCompletion(int status) {
+                        if (status != STATUS_COMMITTED) {
+                            retire(id, slot);
+                        }
+                    }
+                });
+                reusable = true;
+                return null;
+            }
+            JsonNode message = slot.process.request(request, deadline);
+            // 协议没有任何回调指令。返回数据不能改变本次绑定的宿主动作。
+            String type = message.path("type").asString("");
+            if ("result".equals(type) && message.path("data").isObject()) {
+                reusable = true;
+                return message.get("data");
+            }
+            if ("invalid".equals(type)) {
+                String reason = message.path("message").asString("");
+                throw new IllegalArgumentException(reason.isBlank() || reason.length() > 200 ? "插件请求无效" : reason);
+            }
+            throw new ServiceException("受限插件的字段解析失败");
+        } catch (IOException exception) {
+            log.warn("插件隔离进程异常，安装记录={}", id, exception);
             throw new ServiceException("插件隔离进程不可用、通信失败或执行超时");
         } finally {
-            if (process != null && process.isAlive()) {
-                process.destroyForcibly();
+            synchronized (workers) {
+                if (!reusable || slot.retired || closing) {
+                    workers.remove(id, slot);
+                    reusable = false;
+                }
+                slot.busy = false;
+                slot.lastUse = System.nanoTime();
+                workers.notifyAll();
             }
-            slots.release();
-            if (path != null) {
+            if (!reusable && slot.process != null) {
+                slot.process.close();
+            }
+        }
+    }
+
+    /**
+     * 为同一安装版本顺序分配管道。达到上限时仅回收最久未使用的空闲进程。
+     *
+     * @param id 安装记录主键
+     * @param deadline 包含排队时间的截止时间
+     * @param preparing 是否需要替换上次启用的进程
+     * @return 当前请求独占的进程位置
+     */
+    private WorkerSlot acquire(Long id, long deadline, boolean preparing) {
+        WorkerSlot evicted = null;
+        WorkerSlot slot;
+        synchronized (workers) {
+            while (true) {
+                if (closing || System.nanoTime() >= deadline) {
+                    throw new ServiceException("插件执行资源繁忙，请稍后重试");
+                }
+                slot = workers.get(id);
+                // 启用操作独占新的位置。延迟到达的旧事务回调只能回收自己持有的那一代。
+                if (slot != null && !slot.busy && preparing) {
+                    evicted = workers.remove(id);
+                    slot = null;
+                }
+                if (slot == null) {
+                    if (workers.size() >= MAX_PROCESSES) {
+                        evicted = workers.values().stream().filter(worker -> !worker.busy).findFirst()
+                                .orElseThrow(() -> new ServiceException("插件执行资源繁忙，请稍后重试"));
+                        workers.values().remove(evicted);
+                    }
+                    slot = new WorkerSlot();
+                    workers.put(id, slot);
+                }
+                if (!slot.busy) {
+                    slot.busy = true;
+                    break;
+                }
                 try {
-                    Files.deleteIfExists(path);
-                } catch (IOException exception) {
-                    log.warn("清理插件归档失败，安装记录={}", plugin.getId());
+                    TimeUnit.NANOSECONDS.timedWait(workers, deadline - System.nanoTime());
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new ServiceException("插件执行已取消");
                 }
             }
         }
+        if (evicted != null) {
+            evicted.process.stop();
+        }
+        return slot;
     }
 
     /**
-     * 按实际授权转发受限服务，拒绝隔离进程自行选择权限。
+     * 事务提交后再回收停用或卸载的版本，回滚时仍可继续使用现有进程。
      *
-     * @param type 消息种类
-     * @param message 消息正文
-     * @param grants 宿主实际授予的能力
-     * @param session 宿主数据库会话
-     * @return 宿主响应
+     * @param id 安装记录主键
      */
-    private Object invokeService(String type, JsonNode message, Set<String> grants, PluginDatabaseSession session) {
-        if ("sql".equals(type) && session != null) {
-            return session.executeStatement(message);
+    public void stopAfterCommit(Long id) {
+        WorkerSlot current;
+        synchronized (workers) {
+            current = workers.get(id);
         }
-        if ("employees".equals(type) && grants.contains("employee.summary.read") && message.path("ids").isArray()
-                && message.get("ids").size() <= 100) {
-            return employees.getEmployeeSummariesByIds(message.get("ids").valueStream().map(JsonNode::asLong).toList());
+        if (current != null) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                /**
+                 * 只停止本次停用对应的进程，避免误关重新启用的版本。
+                 */
+                @Override
+                public void afterCommit() {
+                    retire(id, current);
+                }
+            });
         }
-        if ("departments".equals(type) && grants.contains("organization.read")) {
-            return organization.getDepartments(message.path("name").asString(null),
-                    message.has("status") ? message.get("status").asInt() : null);
-        }
-        throw new AccessDeniedException("插件未获该宿主服务授权");
     }
 
     /**
-     * 发送一条大小受限的响应。
+     * 从进程池撤下指定版本，忙碌时由持有管道的请求在退出时完成回收。
      *
-     * @param output 隔离进程输入
-     * @param response 结果对象
-     * @throws IOException 响应过大或管道关闭
+     * @param id 安装记录主键
+     * @param slot 要回收的进程位置
      */
-    private void send(DataOutputStream output, Object response) throws IOException {
-        byte[] bytes = mapper.writeValueAsBytes(response);
-        if (bytes.length > 2_097_152) {
-            throw new IOException("宿主响应超过大小限制");
+    private void retire(Long id, WorkerSlot slot) {
+        synchronized (workers) {
+            if (workers.get(id) != slot) {
+                return;
+            }
+            slot.retired = true;
+            if (slot.busy) {
+                return;
+            }
+            workers.remove(id);
         }
-        output.writeInt(bytes.length);
-        output.write(bytes);
-        output.flush();
+        slot.process.stop();
     }
 
     /**
-     * 将可能阻塞的管道读写限制在本次执行剩余时间内。
-     *
-     * @param deadline 本次调用的截止时间
-     * @param transfer 只执行字节读写的任务
-     * @param <T> 读取类型
-     * @return 通信结果
-     * @throws InterruptedException 请求中断
-     * @throws ExecutionException 读写失败
-     * @throws TimeoutException 总时间用尽
+     * 定时回收已退出或空闲五分钟的插件，下次已授权调用自动恢复。
      */
-    private <T> T exchange(long deadline, Callable<T> transfer)
-            throws InterruptedException, ExecutionException, TimeoutException {
-        FutureTask<T> task = new FutureTask<>(transfer);
-        Thread.startVirtualThread(task);
-        try {
-            return task.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
-        } finally {
-            task.cancel(true);
+    @Scheduled(fixedDelay = 30, timeUnit = TimeUnit.SECONDS)
+    public void releaseIdleWorkers() {
+        List<WorkerSlot> idle = new ArrayList<>();
+        synchronized (workers) {
+            workers.values().removeIf(slot -> {
+                if (!slot.busy && (!slot.process.getHandle().isAlive()
+                        || System.nanoTime() - slot.lastUse >= TimeUnit.MINUTES.toNanos(5))) {
+                    idle.add(slot);
+                    return true;
+                }
+                return false;
+            });
         }
+        idle.forEach(slot -> slot.process.stop());
+    }
+
+    /**
+     * 宿主退出时停止接收新调用，释放所有子进程。
+     */
+    @PreDestroy
+    public void close() {
+        Map<Long, WorkerSlot> current;
+        synchronized (workers) {
+            closing = true;
+            current = Map.copyOf(workers);
+            workers.notifyAll();
+        }
+        current.forEach(this::retire);
+    }
+
+    /**
+     * @author Jince
+     * @date 2026/12/16
+     * @description 通过进程池监视器管理占用和回收状态，不保存用户身份或事务。
+     */
+    private static final class WorkerSlot {
+        private PluginProcess process;
+        private String digest;
+        private boolean busy;
+        private boolean retired;
+        private long lastUse;
     }
 }

@@ -1,61 +1,42 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto'
-import { lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { zipSync } from 'fflate'
 
 const root = resolve(process.argv[2] || '.')
-const sourceOnly = process.argv.includes('--source')
-const files = Object.create(null)
-let total = 0
-let count = 0
+const project = process.argv[3] === '--project'
 
-/** 只收集项目内明确选定的构建产物或源文件，拒绝符号链接和未审核的数据库脚本。 */
-async function collect(path, name) {
+// 仅按固定路径读取普通数据文件。打包不导入插件模块，也不执行插件工程的脚本。
+async function readSource(relative, maxSize = 256 * 1024) {
+  const path = join(root, relative)
   const stat = await lstat(path)
-  if (stat.isDirectory()) {
-    for (const item of (await readdir(path)).sort()) {
-      if (['target', 'node_modules', 'dist', '.git', '.idea', '.vscode'].includes(item) || item.startsWith('.env')) continue
-      await collect(join(path, item), name + '/' + item)
-    }
-    return
-  }
-  if (!stat.isFile() || /\.sql$/i.test(name) || name.includes('\\') || name.includes(':') || files[name]) {
-    throw new Error('不允许的插件包条目 ' + name)
-  }
-  total += stat.size
-  if (++count > 4096 || total > 256 * 1024 * 1024) throw new Error('文件数量或展开大小超过宿主限制')
-  files[name] = await readFile(path)
+  if (!stat.isFile() || stat.size > maxSize) throw new Error('声明文件类型或大小不符合要求：' + relative)
+  return new TextDecoder('utf-8', { fatal: true }).decode(await readFile(path)).replace(/\r\n?/g, '\n')
 }
 
-await collect(join(root, 'whim-plugin.json'), 'whim-plugin.json')
-const manifest = JSON.parse(files['whim-plugin.json'].toString('utf8'))
-if (!manifest.supportedApiVersions?.includes(3) || manifest.runtime || manifest.migrationDirectory
-  || !/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(manifest.version)) {
-  throw new Error('需要 API 3 清单和有效的发布版本')
+let source = await readSource('whim-plugin.json')
+const manifest = JSON.parse(source)
+if (manifest.manifestVersion !== 2 || JSON.stringify(manifest.supportedApiVersions) !== '[4]'
+  || manifest.backendEntry || manifest.frontendEntry || manifest.runtime || manifest.migrationDirectory
+  || typeof manifest.version !== 'string' || !/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?$/.test(manifest.version)) {
+  throw new Error('需要 API 4 声明式清单和有效版本号')
 }
-if (sourceOnly) {
-  const sources = new Set(['README.md', 'backend', 'frontend', 'migration'])
-  for (const name of (await readdir(root)).sort()) {
-    if (sources.has(name)) await collect(join(root, name), name)
-  }
-} else {
-  if (manifest.backendEntry) {
-    await collect(join(root, 'backend/target/classes'), 'classes')
-    for (const type of [manifest.backendEntry, ...(manifest.mappers || [])]) {
-      const file = files['classes/' + type.replaceAll('.', '/') + '.class']
-      if (!file || file.readUInt32BE(0) !== 0xcafebabe) throw new Error('缺少已编译的 Java 类型 ' + type)
-    }
-  }
-  if (manifest.frontendEntry) {
-    if (manifest.frontendEntry !== 'ui/page.js') throw new Error('Vue 入口须为 ui/page.js')
-    await collect(join(root, 'frontend/dist/page.js'), manifest.frontendEntry)
-    if (files[manifest.frontendEntry].length > 256 * 1024) throw new Error('Vue 产物超过 256 KiB')
-  }
+if (project) {
+  const { assembleProject } = await import('./project.mjs')
+  const backend = JSON.parse(await readSource('backend/target/whim-operations.json', 512 * 1024))
+  const page = JSON.parse(await readSource('frontend/dist/whim-page.json'))
+  source = assembleProject(manifest, backend, page)
+} else if (!manifest.operations) {
+  throw new Error('工程清单需要先构建 Java 和 Vue，请在 frontend 目录运行 npm run package')
 }
+const bytes = new TextEncoder().encode(source)
+if (bytes.length > 256 * 1024) throw new Error('安装清单超过 256 KiB')
+const files = { 'whim-plugin.json': bytes }
 const archive = zipSync(files, { level: 9, mtime: new Date(2000, 0, 1) })
 if (archive.length > 64 * 1024 * 1024) throw new Error('安装包超过 64 MiB')
-const name = basename(root) + '-' + manifest.version + (sourceOnly ? '-source' : '') + '.zip'
+const name = basename(root) + '-' + manifest.version + '.zip'
 await mkdir(join(root, 'dist'), { recursive: true })
+if (project) await writeFile(join(root, 'dist', 'whim-plugin.json'), bytes)
 await writeFile(join(root, 'dist', name), archive)
 console.info(name, 'SHA-256', createHash('sha256').update(archive).digest('hex'))

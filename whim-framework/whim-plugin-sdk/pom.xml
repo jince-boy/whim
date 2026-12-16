@@ -10,10 +10,14 @@
     </parent>
 
     <artifactId>whim-plugin-sdk</artifactId>
-    <version>0.3.0</version>
+    <version>0.4.0</version>
     <description>Whim 插件开发者公共契约</description>
 
     <dependencies>
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>

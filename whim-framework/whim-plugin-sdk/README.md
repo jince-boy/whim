@@ -1,20 +1,70 @@
-# Whim Java 插件 SDK
+# Whim 插件 SDK 0.4.0
 
-**0.3.0 · 平台 API 3 · JDK 25 · Spring Boot 4.1**
+平台 API 4 使用[声明式清单](src/main/resources/META-INF/whim/plugin-manifest-v2.schema.json)。宿主提供操作、渲染表单、检查权限和访问资源。安装包只包含根目录的 `whim-plugin.json`，无自定义程序入口。
 
-插件可以在独立工程里写实体、Mapper、Service 和 Vue 页面。Java 负责业务，MyBatis-Plus 展开最终语句，宿主核对权限、重建 SQL 并在当前 MySQL 库里执行。数据库账号只保存在宿主。
+## 独立插件工程
 
-| 我要做的事 | 入口 |
-| --- | --- |
-| 创建 Java 入口、绑定 DTO 与操作 | [Java 开发](docs/java.md) |
-| 申请表和字段、理解事务与过滤 | [数据库审核](docs/storage.md) |
-| 了解包结构、版本、隔离进程、部署授权 | [构建和部署](docs/package.md) |
-| 开发 Vue 页面、表格和表单 | [Vue SDK](../../whim-vue/packages/plugin-sdk/README.md) |
-| 查看含发布、附件、公开下载的完整实现 | [软件包管理](../../plugins/app-package/README.md) |
-| 查看组织服务和个人备忘 | [组织目录](../../plugins/examples/organization-directory/README.md) |
+参考[软件包管理的 Java 与 Vue 源码](../../plugins/app-package/README.md)。开发机上，Java 入口实现 [WhimPlugin](src/main/java/com/whim/plugin/sdk/WhimPlugin.java)，通过 [PluginOperationRegistry](src/main/java/com/whim/plugin/sdk/PluginOperationRegistry.java) 将 DTO、Service 和 Mapper 组合为固定操作。Vue 单文件组件定义列表和表单。构建时检查两端的操作绑定并生成完整声明。安装时不加载开发工程及其依赖。
 
-## 工程边界
+- [打包、授权和部署](docs/package.md)
+- [宿主能力和操作参数](docs/java.md)
+- [数据库审批与事务](docs/storage.md)
+- [打包命令](../../whim-vue/packages/plugin-sdk/README.md)
 
-`com.whim:whim-plugin-sdk:0.3.0` 是开发者依赖。根包提供入口、调用上下文、操作注册器和错误类型，`service` 定义宿主服务，`model.vo` 是可公开的投影，`manifest` 和 [JSON Schema](src/main/resources/META-INF/whim/plugin-manifest-v1.schema.json) 定义清单。
+## 安装授权
 
-[执行进程](../../whim-modules/whim-plugin-worker/) 和 [数据库网关](../../whim-modules/whim-plugin/src/main/java/com/whim/plugin/database/) 都由平台部署。插件工程不要引用宿主业务模块。开发者可独立编译、检查类型、构建和打包。真实身份、数据权限和事务联调需要部署了同版本执行进程的开发宿主及隔离的开发数据库。
+上传仅保存归档。每个版本独立审批，官方核验只说明来源匹配。管理员可以拒绝可选能力，缺少必需能力时无法启用。系统角色还需获得页面和按钮对应的操作权限。管理员、插件作者或浏览器均不能新增未由宿主实现的动作。
+
+已安装的 API 1 至 3 版本保留在列表中供核对和卸载。V15 停用其活动版本和菜单并清空运行授权。旧包、业务表和历史附件不会自动迁移。旧版 Java 接口、Vue 入口、脚本和 Mapper 不属于 API 4 运行协议。
+
+## 单文件清单结构
+
+下例展示两个私有附件动作和一个独立审批的外部地址。`example.com` 仅为文档占位域名。正式使用时必须指向实际提供 JSON 的固定 HTTPS 路径。
+
+```json
+{
+  "manifestVersion": 2,
+  "pluginId": "privateLibrary",
+  "name": "个人附件",
+  "version": "1.0.0",
+  "supportedApiVersions": [
+    4
+  ],
+  "operations": {
+    "workspace": {
+      "title": "打开页面",
+      "action": "page",
+      "showInMenu": true
+    },
+    "upload": {
+      "title": "上传附件",
+      "action": "files.upload"
+    },
+    "download": {
+      "title": "下载附件",
+      "action": "files.download"
+    },
+    "status": {
+      "title": "读取状态",
+      "action": "network.get.status"
+    }
+  },
+  "capabilities": {
+    "files.upload": {
+      "required": true,
+      "reason": "保存当前账号提交的附件"
+    },
+    "files.download": {
+      "required": false,
+      "reason": "读取当前账号在此版本上传的附件"
+    },
+    "network.get.status": {
+      "required": false,
+      "reason": "读取公开的服务状态",
+      "url": "https://example.com/status"
+    }
+  }
+}
+```
+
+表单字段由宿主渲染。页面只显示获准的操作，操作的结果按文本展示。外部地址、操作标题、数据和返回文本都不能作为页面脚本执行。

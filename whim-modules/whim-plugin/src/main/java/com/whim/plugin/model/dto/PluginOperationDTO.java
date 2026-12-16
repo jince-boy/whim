@@ -18,5 +18,9 @@ public class PluginOperationDTO {
     @NotBlank
     @Pattern(regexp = "[a-z][A-Za-z0-9]{0,63}")
     private String operation;
+    /** 绑定用户打开工作区时看到的版本，避免切换版本后执行同名的新操作。 */
+    @NotBlank
+    @Pattern(regexp = "[0-9a-f]{64}", message = "插件版本摘要无效")
+    private String revision;
     private JsonNode input;
 }

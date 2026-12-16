@@ -17,7 +17,10 @@ public enum PluginCapability {
     /** 读取当前操作者可见的组织目录。 */
     ORGANIZATION_READ("organization.read"),
     PLUGIN_STORAGE("plugin.storage"),
-    PLUGIN_FILES("plugin.files"),
+    FILE_UPLOAD("files.upload"),
+    FILE_DOWNLOAD("files.download"),
+    /** 运行时必须在此前缀后附加清单中独立审批的目标标识。 */
+    NETWORK_GET_PREFIX("network.get."),
     PLUGIN_PUBLIC("plugin.public");
 
     private final String code;

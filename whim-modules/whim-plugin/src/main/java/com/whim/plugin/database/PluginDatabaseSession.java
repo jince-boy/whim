@@ -36,6 +36,7 @@ import java.util.Set;
 public final class PluginDatabaseSession {
     private final Connection connection;
     private final PluginAttachmentStore attachments;
+    private final Long installationId;
     private final String pluginId;
     private final String operation;
     private final JsonNode database;
@@ -43,10 +44,10 @@ public final class PluginDatabaseSession {
     private final UserInfo user;
     private final OperationScope scope;
     private final String publicKind;
-    private final boolean files;
+    private final boolean readFiles;
+    private final boolean writeFiles;
     private final Map<Long, String> previousFiles = new HashMap<>();
     private final Map<String, String> availableFiles = new HashMap<>();
-    private final Set<String> availableLinks = new HashSet<>();
     private final Set<String> written = new HashSet<>();
     private Map<String, String> upload = Map.of();
     private boolean attached;
@@ -60,15 +61,15 @@ public final class PluginDatabaseSession {
      * @return 本次新分配的附件键及原始名称
      */
     public Map<String, String> addUpload(MultipartFile file) {
-        if (!files || publicKind != null || !upload.isEmpty()) {
+        if (!writeFiles || publicKind != null || !upload.isEmpty()) {
             throw new AccessDeniedException("当前操作不允许上传附件");
         }
-        upload = attachments.addAttachment(pluginId, file);
+        upload = attachments.addAttachment(installationId, file, true);
         return upload;
     }
 
     /**
-     * 逐条检查来自隔离进程的请求，不记录业务值、凭据或原始 SQL。
+     * 逐条检查宿主已批准模板生成的请求，不记录业务值、凭据或原始 SQL。
      *
      * @param message 最终映射语句与参数
      * @return 查询行或写入结果
@@ -80,7 +81,8 @@ public final class PluginDatabaseSession {
             if (++statements > 20) {
                 throw new AccessDeniedException("单次插件操作超过语句上限");
             }
-            PluginSqlReview plan = new PluginSqlReview(message, database, operation, user, scope, publicKind, files, input);
+            PluginSqlReview plan = new PluginSqlReview(message, database, operation, user, scope, publicKind, readFiles, input,
+                    message.path("requireAttachment").asBoolean(false) ? installationId : null);
             boolean insert = "insert".equals(plan.getAction());
             boolean query = "select".equals(plan.getAction());
             int keys = insert ? Statement.RETURN_GENERATED_KEYS : Statement.NO_GENERATED_KEYS;
@@ -136,10 +138,8 @@ public final class PluginDatabaseSession {
                     previousFiles.put(id.longValue(), (String) row.get("file_key"));
                 }
                 if ("download".equals(publicKind)) {
-                    if (files && row.get("file_key") instanceof String key && row.get("file_name") instanceof String name) {
+                    if (readFiles && row.get("file_key") instanceof String key && row.get("file_name") instanceof String name) {
                         availableFiles.put(key, name);
-                    } else if (row.get("file_key") == null && row.get("download_url") instanceof String url) {
-                        availableLinks.add(url);
                     }
                 }
                 result.add(row);
@@ -184,7 +184,7 @@ public final class PluginDatabaseSession {
                 || !Objects.equals(upload.get("_fileName"), plan.getChanges().get("file_name")))) {
             throw new AccessDeniedException("只能引用本次上传的附件");
         }
-        if (replacing && plan.getTargetId() != null && !previousFiles.containsKey(plan.getTargetId())) {
+        if (replacing && (!writeFiles || plan.getTargetId() != null && !previousFiles.containsKey(plan.getTargetId()))) {
             throw new AccessDeniedException("修改附件前必须读取有权维护的目标记录");
         }
         if (statement.executeUpdate() != 1) {
@@ -195,7 +195,8 @@ public final class PluginDatabaseSession {
         }
         String oldKey = previousFiles.get(plan.getTargetId());
         if (replacing && oldKey != null) {
-            attachments.releaseAttachment(pluginId, oldKey);
+            // 只回收当前安装保存的业务附件，历史归档不会被当成本次附件删除。
+            attachments.releaseAttachment(installationId, oldKey);
         }
         if ("insert".equals(plan.getAction())) {
             try (ResultSet generated = statement.getGeneratedKeys()) {
@@ -211,7 +212,7 @@ public final class PluginDatabaseSession {
     /**
      * 提交前验证上传已落库，禁止公开下载借用未通过发布状态过滤的附件。
      *
-     * @param result 隔离进程返回的数据
+     * @param result 宿主操作返回的数据
      */
     void verifyResult(JsonNode result) {
         if (!upload.isEmpty() && !attached) {
@@ -221,10 +222,7 @@ public final class PluginDatabaseSession {
             // 不接受隔离进程另行拼装的跳转地址、文件名或其他平台的附件。
             String key = result.path("fileKey").asString(null);
             String name = result.path("fileName").asString(null);
-            String link = result.path("downloadUrl").asString(null);
-            boolean permitted = key == null ? name == null && availableLinks.contains(link)
-                    : link == null && name != null && name.equals(availableFiles.get(key));
-            if (!permitted) {
+            if (key == null || name == null || !name.equals(availableFiles.get(key))) {
                 throw new AccessDeniedException("下载目标与本次查询可见的发布记录不一致");
             }
         }

@@ -6,6 +6,8 @@ import com.whim.core.exception.AccessDeniedException;
 import com.whim.core.exception.ServiceException;
 import com.whim.mybatisplus.permission.OperationScope;
 import com.whim.plugin.model.dto.PluginOperationDTO;
+import com.whim.plugin.model.entity.InstalledPlugin;
+import com.whim.plugin.config.PluginRuntimeProperties;
 import com.whim.plugin.support.PluginAttachmentStore;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -35,16 +37,21 @@ import java.util.function.Function;
 public class PluginDatabaseGateway {
     private final JdbcOperations jdbc;
     private final PluginDatabasePolicy policy;
+    private final PluginRuntimeProperties properties;
     private final AuthenticationContext authentication;
     private final PluginAttachmentStore attachments;
 
     /**
      * 启用前检查宿主已部署的业务表，不读取业务记录。
      *
+     * @param digest 宿主已审核的安装包摘要
      * @param manifest 插件清单
      */
     @Transactional(readOnly = true)
-    public void verifyTables(JsonNode manifest) {
+    public void verifyTables(String digest, JsonNode manifest) {
+        if (!properties.getDatabaseDigests().contains(digest)) {
+            throw new AccessDeniedException("该安装包的数据库操作尚未通过宿主审核");
+        }
         JsonNode database = policy.getApprovedDatabase(manifest);
         try {
             jdbc.execute((ConnectionCallback<Void>) connection -> {
@@ -68,25 +75,23 @@ public class PluginDatabaseGateway {
     /**
      * 在锁定活动版本的宿主事务中执行插件操作，审核或结果校验失败时整体回滚。
      *
+     * @param plugin 宿主锁定的安装版本
      * @param manifest 已通过宿主校验的活动版本清单
      * @param command 已授权操作
      * @param grants 已批准能力
      * @param publicKind 公开请求类型，后台调用为空
-     * @param invocation 隔离进程调用
+     * @param invocation 宿主控制的固定模板调用
      * @return 完成审核的操作响应
      */
-    public JsonNode executeOperation(JsonNode manifest, PluginOperationDTO command, Set<String> grants,
+    public JsonNode executeOperation(InstalledPlugin plugin, JsonNode manifest, PluginOperationDTO command, Set<String> grants,
                                      String publicKind, Function<PluginDatabaseSession, JsonNode> invocation) {
         String pluginId = manifest.get("pluginId").asString();
         String operation = command.getOperation();
-        JsonNode database = grants.contains("plugin.storage") ? policy.getApprovedDatabase(manifest) : null;
-        // 普通操作未申请数据库访问时不给会话，公开读取和上传必须绑定已审批的数据库操作。
-        if (database == null || database.valueStream().noneMatch(table -> table.path("operations").has(operation))) {
-            if (publicKind != null || manifest.get("operations").get(operation).path("acceptFile").asBoolean(false)) {
-                throw new AccessDeniedException("当前操作缺少插件数据库授权");
-            }
-            return invocation.apply(null);
+        // 仅凭插件标识无法取得其他发布者的业务数据，宿主还必须批准安装包确切摘要。
+        if (!grants.contains("plugin.storage") || !properties.getDatabaseDigests().contains(plugin.getSha256())) {
+            throw new AccessDeniedException("当前安装版本未获数据库访问授权");
         }
+        JsonNode database = policy.getApprovedDatabase(manifest);
         UserInfo user = publicKind == null ? authentication.getCurrentUserInfo() : null;
         OperationScope scope = user == null ? null : OperationScope.getScope(user, "plugin:" + pluginId + ":" + operation);
         Long actor = user == null ? null : user.getUserId();
@@ -108,8 +113,9 @@ public class PluginDatabaseGateway {
         });
         // 复用当前事务绑定的连接，不在持有版本锁时从同一连接池再次借用连接。
         return jdbc.execute((ConnectionCallback<JsonNode>) connection -> {
-            PluginDatabaseSession session = new PluginDatabaseSession(connection, attachments, pluginId, operation,
-                    database, command.getInput(), user, scope, publicKind, grants.contains("plugin.files"));
+            PluginDatabaseSession session = new PluginDatabaseSession(connection, attachments, plugin.getId(), pluginId, operation,
+                    database, command.getInput(), user, scope, publicKind, grants.contains("files.download"),
+                    publicKind == null && grants.contains("files.upload"));
             JsonNode response = invocation.apply(session);
             session.verifyResult(response);
             return response;

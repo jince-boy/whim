@@ -167,10 +167,11 @@ sa-token:
 # 请求加密：首次启动自动生成私钥并持久保存，前端运行时自动获取公钥。
 whim:
   plugin:
+    # 仅登记后端已审核过静态数据库操作的 API 4 安装包 SHA-256；空列表禁止插件访问数据库。
+    database-digests:
+      - 945abb3b16ebdd5e86e85258210954597022fc4726d736629fb9331a2a19753b
     # 公开市场仓库，默认分支根目录提供 catalog.json 和版本化插件 ZIP。
     market-repository: https://github.com/jince-boy/whim-plugin.git
-    # 默认自动锁定宿主本地的 whim-plugin-worker:api3，可选用固定摘要覆盖。
-    worker-image: ${WHIM_PLUGIN_WORKER_IMAGE:}
   monitor:
     database:
       # SQL 执行达到此耗时后计入本实例的慢 SQL 统计，单位毫秒。

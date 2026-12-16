@@ -13,6 +13,32 @@
     <description>插件管理业务模块</description>
 
     <dependencies>
+        <!-- 仅用于确定构建顺序和嵌入独立运行器，不能向宿主传递执行器依赖。 -->
+        <dependency>
+            <groupId>com.whim</groupId>
+            <artifactId>whim-plugin-worker</artifactId>
+            <scope>runtime</scope>
+            <optional>true</optional>
+            <exclusions>
+                <exclusion>
+                    <groupId>*</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>net.java.dev.jna</groupId>
+            <artifactId>jna-platform</artifactId>
+            <version>${jna.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.squareup.okhttp3</groupId>
+            <artifactId>okhttp-jvm</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.whim</groupId>
+            <artifactId>whim-file</artifactId>
+        </dependency>
         <dependency>
             <groupId>com.whim</groupId>
             <artifactId>whim-system</artifactId>
@@ -39,6 +65,30 @@
 
     <build>
         <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>embed-plugin-worker</id>
+                        <phase>prepare-package</phase>
+                        <goals>
+                            <goal>copy</goal>
+                        </goals>
+                        <configuration>
+                            <artifactItems>
+                                <artifactItem>
+                                    <groupId>com.whim</groupId>
+                                    <artifactId>whim-plugin-worker</artifactId>
+                                    <outputDirectory>${project.build.outputDirectory}/whim</outputDirectory>
+                                    <destFileName>worker.jar</destFileName>
+                                    <overWrite>true</overWrite>
+                                </artifactItem>
+                            </artifactItems>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-resources-plugin</artifactId>

@@ -1,189 +1,108 @@
 package com.whim.plugin.worker;
 
-import com.whim.plugin.sdk.PluginCallException;
-import com.whim.plugin.sdk.PluginErrorCode;
-import com.whim.plugin.sdk.WhimOrganizationService;
-import com.whim.plugin.sdk.WhimPlugin;
-import com.whim.plugin.sdk.service.EmployeeService;
-import jakarta.validation.Validation;
-import jakarta.validation.ValidatorFactory;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import lombok.RequiredArgsConstructor;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.net.URL;
-import java.net.URLClassLoader;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.stream.Stream;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
+import java.util.Map;
 
 /**
  * @author Jince
- * @date 2026/12/16
- * @description 单个安装版本的类加载器、Spring 容器和操作表，调用身份不保存在实例字段中。
+ * @date 2026/12/17
+ * @description 只解释宿主定义的表单字段，不加载第三方类、脚本、表达式或自定义反序列化器。
  */
-@Slf4j
-final class PluginInstance implements AutoCloseable {
-    private final ScopedValue<PluginInvocation> scope = ScopedValue.newInstance();
-    private final String pluginId;
-    private final JsonMapper mapper;
-    private final Path directory;
-    private final AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
-    private URLClassLoader loader;
-    private ValidatorFactory validation;
-    private WhimPlugin plugin;
-    private PluginHandlers handlers;
-    private boolean closed;
+@RequiredArgsConstructor
+final class PluginInstance {
+    private final JsonNode manifest;
 
     /**
-     * 从校验过的归档加载入口，启动任一阶段失败时回收已分配资源。
+     * 逐项绑定已声明字段。返回普通数据，宿主自行确定操作、授权对象及访问范围。
      *
-     * @param archive 宿主已完成来源核验或风险确认的归档
-     * @param manifest 安装清单
-     * @param channel 当前进程独占的宿主通信管道
-     * @throws IOException 读取插件失败
-     * @throws ClassNotFoundException 找不到入口类
+     * @param request 本次操作和原始输入
+     * @return 经过类型和大小校验的业务参数
      */
-    PluginInstance(Path archive, JsonNode manifest, HostChannel channel) throws IOException, ClassNotFoundException {
-        pluginId = manifest.get("pluginId").asString();
-        // 插件 DTO 的编解码器和校验元数据随实例一起释放。
-        mapper = channel.getMapper();
-        directory = Files.createTempDirectory("whim-trusted-plugin-");
-        boolean started = false;
-        try {
-            loader = new URLClassLoader(extractClassPath(archive), WhimPlugin.class.getClassLoader());
-            Class<? extends WhimPlugin> entry = Class.forName(manifest.get("backendEntry").asString(), false, loader)
-                    .asSubclass(WhimPlugin.class);
-            if (entry.getClassLoader() != loader) {
-                throw new IllegalArgumentException("插件 Java 入口必须来自当前安装包");
+    JsonNode bindInput(JsonNode request) {
+        JsonNode operation = manifest.path("operations").path(request.get("operation").asString());
+        JsonNode input = request.get("input");
+        JsonNode fields = operation.path("fields");
+        ObjectNode result = JsonNodeFactory.instance.objectNode();
+        if ("files.download".equals(operation.path("action").asString(""))) {
+            if (input.size() != 1 || !input.path("fileKey").isString()
+                    || !input.get("fileKey").asString().matches("[0-9a-f]{32}")) {
+                throw new IllegalArgumentException("请提供有效的附件标识");
             }
-            // 单例门面在调用时解析身份，禁止在构造、启动或关闭阶段读取用户数据。
-            WhimOrganizationService organization = (name, status) -> getInvocation().getOrganizationService()
-                    .getDepartments(name, status);
-            EmployeeService employees = ids -> getInvocation().getEmployeeSummariesByIds(ids);
-            context.setClassLoader(loader);
-            context.getBeanFactory().registerSingleton("whimOrganizationService", organization);
-            context.getBeanFactory().registerSingleton("whimEmployeeService", employees);
-            Thread.currentThread().setContextClassLoader(loader);
-            if (manifest.has("mappers")) {
-                PluginMapperExecutor.registerMappers(context, manifest.get("mappers"), channel);
-            }
-            context.register(entry);
-            context.refresh();
-            plugin = context.getBean(entry);
-            validation = Validation.buildDefaultValidatorFactory();
-            handlers = new PluginHandlers(manifest.get("operations"), mapper, validation.getValidator());
-            plugin.start(handlers);
-            handlers.finishRegistration();
-            started = true;
-        } finally {
-            if (!started) {
-                close();
-            }
+            return result.put("fileKey", input.get("fileKey").asString());
         }
-    }
-
-    /**
-     * 在独立作用域中执行一次操作，启动和关闭阶段都没有调用身份。
-     *
-     * @param request 宿主校验后的本次请求
-     * @param channel 本次操作的通信管道
-     * @return 操作结果
-     */
-    JsonNode invoke(JsonNode request, HostChannel channel) {
-        PluginInvocation invocation = new PluginInvocation(scope, pluginId, request, channel);
-        return ScopedValue.where(scope, invocation).call(() -> handlers.invoke(invocation, request.get("input")));
-    }
-
-    /**
-     * 仅在本实例的有效操作中解析调用上下文。
-     *
-     * @return 当前操作上下文
-     */
-    private PluginInvocation getInvocation() {
-        if (!scope.isBound()) {
-            throw new PluginCallException(PluginErrorCode.OPERATION_FORBIDDEN, "只能在插件操作中访问宿主服务");
+        if (!operation.isObject() || !input.isObject() || input.propertyNames().stream().anyMatch(key -> !fields.has(key))) {
+            throw new IllegalArgumentException("请求包含未声明的字段");
         }
-        return scope.get();
-    }
-
-    /**
-     * 只解压类资源及私有依赖，SDK 由父加载器提供。
-     *
-     * @param archive 已验证的 ZIP
-     * @return 插件类路径
-     * @throws IOException 归档或路径无效
-     */
-    private URL[] extractClassPath(Path archive) throws IOException {
-        Path classes = Files.createDirectory(directory.resolve("classes"));
-        List<URL> libraries = new ArrayList<>();
-        libraries.add(classes.toUri().toURL());
-        try (ZipFile zip = new ZipFile(archive.toFile())) {
-            for (ZipEntry item : zip.stream().filter(entry -> !entry.isDirectory()).toList()) {
-                String name = item.getName();
-                if (!name.startsWith("classes/") && !name.matches("lib/[A-Za-z0-9_.-]+\\.jar")) {
-                    continue;
+        for (Map.Entry<String, JsonNode> field : fields.properties()) {
+            String key = field.getKey();
+            JsonNode rule = field.getValue();
+            JsonNode value = input.path(key);
+            if (value.isMissingNode() || value.isNull()) {
+                if (rule.get("required").asBoolean()) {
+                    throw new IllegalArgumentException("缺少必填字段：" + key);
                 }
-                Path file = directory.resolve(name).normalize();
-                if (!file.startsWith(directory)) {
-                    throw new IOException("插件类路径超出临时目录");
+                if (rule.has("initial")) {
+                    result.set(key, rule.get("initial"));
+                } else {
+                    result.putNull(key);
                 }
-                Files.createDirectories(file.getParent());
-                try (InputStream content = zip.getInputStream(item)) {
-                    Files.copy(content, file);
+                continue;
+            }
+            // 公开查询的参数来自查询串，整数与后台 JSON 使用相同的十进制范围。
+            switch (rule.get("type").asString()) {
+                case "text" -> {
+                    String text = value.isString() ? value.asString().strip() : null;
+                    if (text == null || text.length() > rule.path("maxLength").asInt(4096)
+                            || rule.get("required").asBoolean() && text.isEmpty()
+                            || rule.has("options") && !rule.get("options").has(text)) {
+                        throw new IllegalArgumentException(rule.get("title").asString() + "内容无效");
+                    }
+                    result.put(key, text);
                 }
-                if (name.startsWith("lib/")) {
-                    libraries.add(file.toUri().toURL());
+                case "integer" -> {
+                    long number = parseInteger(value);
+                    if (number < rule.path("min").asLong(Long.MIN_VALUE)
+                            || number > rule.path("max").asLong(Long.MAX_VALUE)) {
+                        throw new IllegalArgumentException(rule.get("title").asString() + "超出允许范围");
+                    }
+                    result.put(key, number);
                 }
+                case "boolean" -> {
+                    if (!value.isBoolean()) {
+                        throw new IllegalArgumentException("需要布尔字段");
+                    }
+                    result.set(key, value);
+                }
+                case "ids" -> {
+                    if (!value.isArray() || value.isEmpty() || value.size() > 100) {
+                        throw new IllegalArgumentException("请选择 1 至 100 个账号");
+                    }
+                    value.forEach(item -> result.withArrayProperty(key).add(parseInteger(item)));
+                }
+                default -> throw new IllegalArgumentException("不支持的字段类型");
             }
         }
-        return libraries.toArray(URL[]::new);
+        return result;
     }
 
     /**
-     * 按依赖顺序停止插件并回收资源，单项清理失败不影响其余资源释放。
-     */
-    @Override
-    public void close() {
-        if (closed) {
-            return;
-        }
-        closed = true;
-        if (plugin != null) {
-            closeResource(plugin::stop);
-        }
-        closeResource(context);
-        closeResource(validation);
-        closeResource(loader);
-        try (Stream<Path> paths = Files.walk(directory)) {
-            for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
-                Files.deleteIfExists(path);
-            }
-        } catch (IOException exception) {
-            log.warn("清理插件临时目录失败，插件标识={}，目录={}", pluginId, directory, exception);
-        }
-    }
-
-    /**
-     * 回收一个已构建的插件资源。
+     * 拒绝小数截断和越界整数，保留长整数精度。
      *
-     * @param resource 待关闭资源
+     * @param value 数字或十进制字符串
+     * @return 有符号长整数
      */
-    private void closeResource(AutoCloseable resource) {
-        if (resource != null) {
+    private long parseInteger(JsonNode value) {
+        if ((value.isString() || value.isIntegralNumber()) && value.asString().matches("-?[0-9]{1,19}")) {
             try {
-                resource.close();
-            } catch (Exception | LinkageError exception) {
-                log.warn("关闭插件资源失败，插件标识={}", pluginId, exception);
+                return Long.parseLong(value.asString());
+            } catch (NumberFormatException exception) {
+                throw new IllegalArgumentException("整数超出范围", exception);
             }
         }
+        throw new IllegalArgumentException("需要有效整数");
     }
 }

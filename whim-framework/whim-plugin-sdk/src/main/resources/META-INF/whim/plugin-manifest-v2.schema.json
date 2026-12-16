@@ -1,0 +1,539 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Whim 受限插件清单 v2（API 4）",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "manifestVersion",
+    "pluginId",
+    "name",
+    "version",
+    "supportedApiVersions",
+    "operations",
+    "capabilities"
+  ],
+  "properties": {
+    "manifestVersion": {
+      "const": 2
+    },
+    "pluginId": {
+      "$ref": "#/definitions/code"
+    },
+    "name": {
+      "$ref": "#/definitions/label"
+    },
+    "version": {
+      "description": "插件发布版本，使用语义化版本号。",
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "supportedApiVersions": {
+      "const": [
+        4
+      ]
+    },
+    "operations": {
+      "description": "键是本插件内的操作码。由宿主纳入角色授权，显示为菜单时使用该操作的名称。",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/definitions/code"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title",
+          "action"
+        ],
+        "properties": {
+          "title": {
+            "$ref": "#/definitions/label"
+          },
+          "showInMenu": {
+            "type": "boolean",
+            "default": false
+          },
+          "acceptFile": {
+            "type": "boolean"
+          },
+          "public": {
+            "enum": [
+              "query",
+              "download"
+            ]
+          },
+          "action": {
+            "type": "string",
+            "maxLength": 80,
+            "pattern": "^(page|organization\\.read|employee\\.summary\\.read|files\\.(upload|download)|plugin\\.storage|network\\.get\\.[a-z][a-zA-Z0-9]{0,31})$"
+          },
+          "fields": {
+            "type": "object",
+            "maxProperties": 32,
+            "propertyNames": {
+              "$ref": "#/definitions/code"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "title",
+                "type",
+                "required"
+              ],
+              "properties": {
+                "title": {
+                  "$ref": "#/definitions/label"
+                },
+                "type": {
+                  "enum": [
+                    "text",
+                    "integer",
+                    "ids",
+                    "boolean"
+                  ]
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "min": {
+                  "type": "integer"
+                },
+                "max": {
+                  "type": "integer"
+                },
+                "maxLength": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 4096
+                },
+                "options": {
+                  "type": "object",
+                  "minProperties": 1,
+                  "maxProperties": 20,
+                  "propertyNames": {
+                    "pattern": "^[A-Za-z0-9]{1,32}$"
+                  },
+                  "additionalProperties": {
+                    "$ref": "#/definitions/label"
+                  }
+                },
+                "immutable": {
+                  "type": "boolean"
+                },
+                "multiline": {
+                  "type": "boolean"
+                },
+                "initial": {
+                  "type": "integer"
+                },
+                "extensions": {
+                  "type": "object",
+                  "minProperties": 1,
+                  "maxProperties": 20,
+                  "propertyNames": {
+                    "pattern": "^[A-Za-z0-9]{1,32}$"
+                  },
+                  "additionalProperties": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^\\.[a-z0-9]{1,16}$"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "statements": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "sql",
+                "parameters"
+              ],
+              "properties": {
+                "sql": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 8192
+                },
+                "parameters": {
+                  "type": "array",
+                  "maxItems": 100,
+                  "items": {
+                    "$ref": "#/definitions/operand"
+                  }
+                },
+                "as": {
+                  "type": "string",
+                  "pattern": "^[a-z][A-Za-z0-9]{0,31}$"
+                },
+                "when": {
+                  "$ref": "#/definitions/comparison"
+                },
+                "assert": {
+                  "$ref": "#/definitions/comparison"
+                },
+                "failure": {
+                  "$ref": "#/definitions/label"
+                },
+                "requireAttachment": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "optionalFile": {
+            "type": "boolean"
+          },
+          "requiresDownload": {
+            "type": "boolean"
+          },
+          "requiresUpload": {
+            "type": "boolean"
+          },
+          "view": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "groupBy",
+              "initialGroup",
+              "columns",
+              "states",
+              "metrics",
+              "currentLabel"
+            ],
+            "properties": {
+              "groupBy": {
+                "$ref": "#/definitions/code"
+              },
+              "initialGroup": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9]{1,32}$"
+              },
+              "columns": {
+                "type": "object",
+                "minProperties": 1,
+                "maxProperties": 16,
+                "propertyNames": {
+                  "$ref": "#/definitions/code"
+                },
+                "additionalProperties": {
+                  "$ref": "#/definitions/label"
+                }
+              },
+              "states": {
+                "type": "object",
+                "minProperties": 1,
+                "maxProperties": 10,
+                "propertyNames": {
+                  "pattern": "^[0-9]$"
+                },
+                "additionalProperties": {
+                  "$ref": "#/definitions/label"
+                }
+              },
+              "metrics": {
+                "type": "object",
+                "minProperties": 1,
+                "maxProperties": 6,
+                "propertyNames": {
+                  "$ref": "#/definitions/code"
+                },
+                "additionalProperties": {
+                  "$ref": "#/definitions/label"
+                }
+              },
+              "currentLabel": {
+                "$ref": "#/definitions/label"
+              },
+              "details": {
+                "type": "object",
+                "minProperties": 1,
+                "maxProperties": 16,
+                "propertyNames": {
+                  "$ref": "#/definitions/code"
+                },
+                "additionalProperties": {
+                  "$ref": "#/definitions/label"
+                }
+              }
+            }
+          },
+          "intent": {
+            "enum": [
+              "create",
+              "edit",
+              "publish",
+              "withdraw",
+              "delete"
+            ]
+          },
+          "statuses": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 10,
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9
+            }
+          },
+          "output": {
+            "type": "object",
+            "minProperties": 1,
+            "maxProperties": 32,
+            "propertyNames": {
+              "$ref": "#/definitions/code"
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/operand"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "compare"
+                  ],
+                  "properties": {
+                    "compare": {
+                      "$ref": "#/definitions/comparison"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "download",
+                    "when"
+                  ],
+                  "properties": {
+                    "download": {
+                      "$ref": "#/definitions/code"
+                    },
+                    "when": {
+                      "$ref": "#/definitions/comparison"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "minProperties": 1,
+      "maxProperties": 64
+    },
+    "capabilities": {
+      "description": "键是平台能力码。每项声明都是待审批的申请，批准状态由宿主保存。",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "employee.summary.read": {
+          "$ref": "#/definitions/capabilityRequest"
+        },
+        "organization.read": {
+          "$ref": "#/definitions/capabilityRequest"
+        },
+        "plugin.storage": {
+          "$ref": "#/definitions/capabilityRequest"
+        },
+        "plugin.public": {
+          "$ref": "#/definitions/capabilityRequest"
+        },
+        "files.upload": {
+          "$ref": "#/definitions/capabilityRequest"
+        },
+        "files.download": {
+          "$ref": "#/definitions/capabilityRequest"
+        }
+      },
+      "maxProperties": 32,
+      "patternProperties": {
+        "^network\\.get\\.[a-z][a-zA-Z0-9]{0,31}$": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "required",
+            "reason",
+            "url"
+          ],
+          "properties": {
+            "required": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": "string",
+              "maxLength": 500,
+              "pattern": "\\S"
+            },
+            "url": {
+              "type": "string",
+              "pattern": "^https://[a-z0-9.-]+/[a-zA-Z0-9_./-]*$",
+              "maxLength": 512
+            }
+          }
+        }
+      }
+    },
+    "database": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 16,
+      "propertyNames": {
+        "pattern": "^plugin_[a-z0-9_]{1,57}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "scope",
+          "operations"
+        ],
+        "properties": {
+          "scope": {
+            "enum": [
+              "owner",
+              "role",
+              "sequence"
+            ]
+          },
+          "operations": {
+            "type": "object",
+            "minProperties": 1,
+            "maxProperties": 64,
+            "propertyNames": {
+              "$ref": "#/definitions/code"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": false,
+              "properties": {
+                "select": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 64,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{0,62}$"
+                  }
+                },
+                "insert": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 64,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{0,62}$"
+                  }
+                },
+                "update": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 64,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{0,62}$"
+                  }
+                },
+                "delete": {
+                  "const": true
+                },
+                "public": {
+                  "enum": [
+                    "query",
+                    "download"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "code": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z][A-Za-z0-9]*$"
+    },
+    "label": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^(?!.*[\\u0000-\\u001f\\u007f<>\\u202a-\\u202e\\u2066-\\u2069])(?=.*\\S).+$"
+    },
+    "capabilityRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "required",
+        "reason"
+      ],
+      "properties": {
+        "required": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 500,
+          "pattern": "\\S"
+        }
+      }
+    },
+    "operand": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "pattern": "^(~?[a-z][A-Za-z0-9]{0,63}|_fileKey|_fileName|_now|_offset|_nextRevision|\\$[a-z][a-zA-Z0-9]{0,31}(?:\\.[a-z][a-z0-9_]{0,62})?)$"
+        }
+      ]
+    },
+    "comparison": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": [
+        {
+          "$ref": "#/definitions/operand"
+        },
+        {
+          "enum": [
+            "eq",
+            "ne",
+            "gt",
+            "lt",
+            "le",
+            "ge"
+          ]
+        },
+        {
+          "$ref": "#/definitions/operand"
+        }
+      ]
+    }
+  }
+}

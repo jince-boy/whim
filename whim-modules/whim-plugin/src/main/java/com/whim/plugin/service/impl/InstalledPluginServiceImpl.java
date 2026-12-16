@@ -13,7 +13,7 @@ import com.whim.plugin.mapper.InstalledPluginMapper;
 import com.whim.plugin.model.entity.InstalledPlugin;
 import com.whim.plugin.model.vo.InstalledPluginDetailVO;
 import com.whim.plugin.model.vo.InstalledPluginVO;
-import com.whim.plugin.runtime.PluginWorkerImage;
+import com.whim.plugin.runtime.PluginWorkerLauncher;
 import com.whim.plugin.service.IInstalledPluginService;
 import com.whim.plugin.support.PluginPackageReader;
 import lombok.RequiredArgsConstructor;
@@ -49,7 +49,7 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
     private final PluginPackagePartService partService;
     private final PluginDatabasePolicy policy;
     private final PluginDatabaseGateway gateway;
-    private final PluginWorkerImage workerImage;
+    private final PluginWorkerLauncher workerLauncher;
     private final PluginCatalogService catalog;
     private final PlatformTransactionManager transactionManager;
     private final JsonMapper jsonMapper;
@@ -92,14 +92,17 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
                 .eq(InstalledPlugin::getEnabled, true).exists()) {
             issues.add("该插件已有其他版本在运行，请先停用旧版本");
         }
-        if (manifest.has("backendEntry")) {
-            String workerIssue = workerImage.getWorkerIssue();
+        if (manifest.path("manifestVersion").asInt(0) != 2) {
+            issues.add("旧版安装包包含可执行入口，已禁止运行。安装记录和业务数据仍保留。");
+        } else {
+            policy.validateManifest(manifest);
+            String workerIssue = workerLauncher.getWorkerIssue();
             if (workerIssue != null) {
                 issues.add(workerIssue);
             }
             if (manifest.has("database")) {
                 try {
-                    gateway.verifyTables(manifest);
+                    gateway.verifyTables(plugin.getSha256(), manifest);
                 } catch (AccessDeniedException | ServiceException exception) {
                     // 数据库是可选能力时，不影响用户使用已获准的其他功能。
                     databaseIssue = exception.getMessage();
