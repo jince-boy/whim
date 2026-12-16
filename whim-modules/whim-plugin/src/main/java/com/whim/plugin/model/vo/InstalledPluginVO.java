@@ -19,6 +19,8 @@ public class InstalledPluginVO {
     private String version;
     private String name;
     private String sha256;
+    /** 官方仓库已核对标识、版本和完整归档摘要。 */
+    private boolean official;
     private Long packageSize;
     private Boolean enabled;
     private Integer grantedCapabilityCount;

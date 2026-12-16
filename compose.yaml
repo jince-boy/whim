@@ -22,6 +22,8 @@ services:
     environment:
       TZ: Asia/Shanghai
       SPRING_PROFILES_ACTIVE: prod
+      # Java 插件共用运行器，默认从部署方配置的 Docker 引擎定位本地 API 3 镜像。
+      WHIM_PLUGIN_WORKER_IMAGE: "${WHIM_PLUGIN_WORKER_IMAGE:-}"
       SERVER_PORT: "8089"
       WHIM_TRUSTED_PROXY_ADDRESSES: "${WHIM_TRUSTED_PROXY_ADDRESSES:-${IP_PROXY_PREFIX:-172.30.89}.2/32}"
       SERVER_SHUTDOWN: graceful

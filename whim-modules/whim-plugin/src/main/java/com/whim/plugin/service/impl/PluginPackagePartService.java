@@ -89,7 +89,7 @@ public class PluginPackagePartService extends ServiceImpl<PluginPackagePartMappe
      * @return 已验证的 ZIP
      * @throws IOException 无法读取或写入临时文件时抛出
      */
-    Path getVerifiedArchive(Long id, String digest) throws IOException {
+    public Path getVerifiedArchive(Long id, String digest) throws IOException {
         Path archive = Files.createTempFile("whim-enable-", ".zip");
         boolean verified = false;
         try {

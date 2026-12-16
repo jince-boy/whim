@@ -1,27 +1,27 @@
 package example.whim.organization;
 
 import com.whim.plugin.sdk.PluginOperationRegistry;
-import com.whim.plugin.sdk.WhimOrganizationService;
 import com.whim.plugin.sdk.WhimPlugin;
-import com.whim.plugin.sdk.model.vo.PluginDepartment;
+import com.whim.plugin.sdk.service.OrganizationService;
+import example.whim.organization.service.NoteService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.context.annotation.Import;
+import example.whim.organization.model.dto.NoteAddDTO;
+import example.whim.organization.model.dto.NoteDeleteDTO;
+import example.whim.organization.model.dto.NoteQueryDTO;
+import example.whim.organization.model.dto.NoteUpdateDTO;
 
 /**
  * @author Jince
  * @date 2026/12/16
  * @description 使用 Whim 组织服务的独立插件示例。
  */
+@Import(NoteService.class)
+@RequiredArgsConstructor
 public final class OrganizationDirectoryPlugin implements WhimPlugin {
 
-    private final WhimOrganizationService organizationService;
-
-    /**
-     * 由插件的 Spring 上下文注入宿主公开的组织服务。
-     *
-     * @param organizationService 宿主提供的组织读取服务
-     */
-    public OrganizationDirectoryPlugin(WhimOrganizationService organizationService) {
-        this.organizationService = organizationService;
-    }
+    private final OrganizationService organizationService;
+    private final NoteService notes;
 
     /**
      * 注册组织目录页面使用的查询操作。
@@ -30,16 +30,10 @@ public final class OrganizationDirectoryPlugin implements WhimPlugin {
      */
     @Override
     public void start(PluginOperationRegistry registry) {
-        registry.registerOperation("page", Void.class, PluginDepartment[].class,
-                (context, input) -> organizationService.getDepartments(null, null)
-                        .toArray(PluginDepartment[]::new));
-    }
-
-    /**
-     * 本示例不持有需要手动释放的资源。
-     */
-    @Override
-    public void stop() {
-        // 组织服务由宿主管理，不由插件关闭。
+        registry.registerQuery("page", Void.class, (context, input) -> organizationService.getDepartments(null, null));
+        registry.registerQuery("getNotes", NoteQueryDTO.class, (context, query) -> notes.getNotes(query));
+        registry.registerQuery("addNote", NoteAddDTO.class, (context, note) -> notes.addNote(note));
+        registry.registerCommand("updateNote", NoteUpdateDTO.class, (context, note) -> notes.updateNote(note));
+        registry.registerCommand("deleteNote", NoteDeleteDTO.class, (context, note) -> notes.deleteNote(note));
     }
 }

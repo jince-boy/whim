@@ -1,0 +1,73 @@
+{
+  "appPackage": {
+    "plugin_app_package_release": {
+      "scope": "role",
+      "operations": {
+        "page": {
+          "select": ["id", "platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name", "download_url", "status", "revision", "publish_time", "deleted"]
+        },
+        "add": {
+          "select": ["id", "platform", "version_code", "deleted"],
+          "insert": ["platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name", "download_url"]
+        },
+        "update": {
+          "select": ["id", "platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name", "download_url", "status", "revision", "publish_time", "deleted"],
+          "update": ["version_name", "minimum_version_code", "release_notes", "file_key", "file_name", "download_url", "revision"]
+        },
+        "publish": {
+          "select": ["id", "platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name", "download_url", "status", "revision", "publish_time", "deleted"],
+          "update": ["status", "revision", "publish_time"]
+        },
+        "withdraw": {
+          "select": ["id", "platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name", "download_url", "status", "revision", "publish_time", "deleted"],
+          "update": ["status", "revision"]
+        },
+        "delete": {
+          "select": ["id", "platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name", "download_url", "status", "revision", "publish_time", "deleted"],
+          "delete": true
+        },
+        "checkUpdate": {
+          "select": ["platform", "version_name", "version_code", "minimum_version_code", "release_notes", "download_url", "status", "deleted"],
+          "public": "query"
+        },
+        "download": {
+          "select": ["id", "platform", "version_code", "file_key", "file_name", "download_url", "status", "deleted"],
+          "public": "download"
+        }
+      }
+    },
+    "plugin_app_package_platform": {
+      "scope": "sequence",
+      "operations": {
+        "add": {
+          "select": ["id", "platform", "last_code", "deleted"]
+        },
+        "publish": {
+          "select": ["id", "platform", "last_code", "deleted"],
+          "update": ["last_code"]
+        }
+      }
+    }
+  },
+  "organizationDirectory": {
+    "plugin_organization_directory_note": {
+      "scope": "owner",
+      "operations": {
+        "getNotes": {
+          "select": ["id", "title", "content", "version", "deleted"]
+        },
+        "addNote": {
+          "insert": ["title", "content"]
+        },
+        "updateNote": {
+          "select": ["id", "title", "content", "version", "deleted"],
+          "update": ["title", "content", "version"]
+        },
+        "deleteNote": {
+          "select": ["id", "title", "content", "version", "deleted"],
+          "delete": true
+        }
+      }
+    }
+  }
+}

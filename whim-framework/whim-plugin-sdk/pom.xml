@@ -10,7 +10,7 @@
     </parent>
 
     <artifactId>whim-plugin-sdk</artifactId>
-    <version>0.1.0</version>
+    <version>0.3.0</version>
     <description>Whim 插件开发者公共契约</description>
 
     <dependencies>

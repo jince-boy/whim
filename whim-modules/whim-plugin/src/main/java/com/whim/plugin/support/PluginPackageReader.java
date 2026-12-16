@@ -4,6 +4,7 @@ import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaLocation;
 import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.SpecificationVersion;
+import com.whim.plugin.sdk.manifest.PluginRuntimeType;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
@@ -16,7 +17,6 @@ import tools.jackson.databind.json.JsonMapper;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.math.BigDecimal;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
@@ -124,7 +124,7 @@ public final class PluginPackageReader {
                     throw new IllegalArgumentException("插件包的文件与目录重名");
                 }
             }
-            return validateManifest(manifest.toByteArray(), files, declared);
+            return validateManifest(manifest.toByteArray(), files);
         } catch (JacksonException exception) {
             throw new IllegalArgumentException("插件清单 JSON 无效，请检查重复字段和多余内容", exception);
         } catch (IOException exception) {
@@ -137,11 +137,10 @@ public final class PluginPackageReader {
      *
      * @param manifest 根目录清单的原始字节
      * @param files 实际存在的文件路径
-     * @param declared 归档中显式声明的文件和目录路径
      * @return 通过校验的清单
      * @throws CharacterCodingException 清单包含无效的 UTF-8 字节
      */
-    private static JsonNode validateManifest(byte[] manifest, Set<String> files, NavigableSet<String> declared)
+    private static JsonNode validateManifest(byte[] manifest, Set<String> files)
             throws CharacterCodingException {
         if (!files.contains(MANIFEST)) {
             throw new IllegalArgumentException("插件包根目录缺少 whim-plugin.json");
@@ -156,9 +155,14 @@ public final class PluginPackageReader {
         if (!errors.isEmpty()) {
             throw new IllegalArgumentException("插件清单校验失败：" + errors.getFirst().getMessage());
         }
-        if (document.get("supportedApiVersions").valueStream()
-                .noneMatch(version -> BigDecimal.ONE.compareTo(version.decimalValue()) == 0)) {
-            throw new IllegalArgumentException("插件不支持当前平台 API 版本 1");
+        PluginRuntimeType runtime = PluginRuntimeType.getRuntimeType(document.has("backendEntry"),
+                document.path("frontendEntry").asString(""));
+        if (files.stream().anyMatch(file -> file.startsWith("runtime/") || file.startsWith("db/")
+                || file.toLowerCase(Locale.ROOT).endsWith(".sql"))) {
+            throw new IllegalArgumentException("插件包不能包含运行脚本或数据库迁移，表结构须由宿主审核部署");
+        }
+        if (runtime.getApiVersion(document.get("supportedApiVersions").valueStream().map(JsonNode::decimalValue).toList()) == 0) {
+            throw new IllegalArgumentException("插件必须支持平台 API 3");
         }
         if (document.has("frontendEntry") && !files.contains(document.get("frontendEntry").asString())) {
             throw new IllegalArgumentException("插件包缺少清单声明的前端入口");
@@ -167,12 +171,9 @@ public final class PluginPackageReader {
                 + document.get("backendEntry").asString().replace('.', '/') + ".class")) {
             throw new IllegalArgumentException("插件包 classes 目录缺少清单声明的 Java 入口类");
         }
-        if (document.has("migrationDirectory")) {
-            String directory = document.get("migrationDirectory").asString();
-            String descendant = declared.ceiling(directory + "/");
-            boolean hasDescendants = descendant != null && descendant.startsWith(directory + "/");
-            if (files.contains(directory) || (!declared.contains(directory) && !hasDescendants)) {
-                throw new IllegalArgumentException("插件包缺少清单声明的 db/migration 目录");
+        for (JsonNode mapper : document.path("mappers")) {
+            if (!files.contains("classes/" + mapper.asString().replace('.', '/') + ".class")) {
+                throw new IllegalArgumentException("插件包缺少声明的数据库映射接口");
             }
         }
         return document;

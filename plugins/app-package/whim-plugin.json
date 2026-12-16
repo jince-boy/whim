@@ -2,22 +2,22 @@
   "manifestVersion": 1,
   "pluginId": "appPackage",
   "name": "软件包管理",
-  "version": "1.1.0",
-  "supportedApiVersions": [
-    1
-  ],
-  "runtime": "sqlite-v1",
-  "frontendEntry": "ui/page.json",
+  "version": "2.0.0",
+  "supportedApiVersions": [3],
+  "backendEntry": "com.whim.plugins.apppackage.AppPackagePlugin",
+  "frontendEntry": "ui/page.js",
   "operations": {
     "page": {
       "title": "软件包管理",
       "showInMenu": true
     },
     "add": {
-      "title": "新增版本草稿"
+      "title": "新增版本草稿",
+      "acceptFile": true
     },
     "update": {
-      "title": "修改草稿"
+      "title": "修改草稿",
+      "acceptFile": true
     },
     "delete": {
       "title": "删除版本"
@@ -29,10 +29,12 @@
       "title": "下架版本"
     },
     "checkUpdate": {
-      "title": "检查客户端更新"
+      "title": "检查客户端更新",
+      "public": "query"
     },
     "download": {
-      "title": "下载当前发行版"
+      "title": "下载当前发行版",
+      "public": "download"
     }
   },
   "capabilities": {
@@ -48,5 +50,56 @@
       "required": false,
       "reason": "允许未登录的客户端检查更新和下载当前已上架版本。"
     }
-  }
+  },
+  "database": {
+    "plugin_app_package_release": {
+      "scope": "role",
+      "operations": {
+        "page": {
+          "select": ["id", "platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name", "download_url", "status", "revision", "publish_time", "deleted"]
+        },
+        "add": {
+          "select": ["id", "platform", "version_code", "deleted"],
+          "insert": ["platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name", "download_url"]
+        },
+        "update": {
+          "select": ["id", "platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name", "download_url", "status", "revision", "publish_time", "deleted"],
+          "update": ["version_name", "minimum_version_code", "release_notes", "file_key", "file_name", "download_url", "revision"]
+        },
+        "publish": {
+          "select": ["id", "platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name", "download_url", "status", "revision", "publish_time", "deleted"],
+          "update": ["status", "revision", "publish_time"]
+        },
+        "withdraw": {
+          "select": ["id", "platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name", "download_url", "status", "revision", "publish_time", "deleted"],
+          "update": ["status", "revision"]
+        },
+        "delete": {
+          "select": ["id", "platform", "version_name", "version_code", "minimum_version_code", "release_notes", "file_key", "file_name", "download_url", "status", "revision", "publish_time", "deleted"],
+          "delete": true
+        },
+        "checkUpdate": {
+          "select": ["platform", "version_name", "version_code", "minimum_version_code", "release_notes", "download_url", "status", "deleted"],
+          "public": "query"
+        },
+        "download": {
+          "select": ["id", "platform", "version_code", "file_key", "file_name", "download_url", "status", "deleted"],
+          "public": "download"
+        }
+      }
+    },
+    "plugin_app_package_platform": {
+      "scope": "sequence",
+      "operations": {
+        "add": {
+          "select": ["id", "platform", "last_code", "deleted"]
+        },
+        "publish": {
+          "select": ["id", "platform", "last_code", "deleted"],
+          "update": ["last_code"]
+        }
+      }
+    }
+  },
+  "mappers": ["com.whim.plugins.apppackage.mapper.ReleaseMapper", "com.whim.plugins.apppackage.mapper.PlatformMapper"]
 }

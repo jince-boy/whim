@@ -2,20 +2,58 @@
   "manifestVersion": 1,
   "pluginId": "organizationDirectory",
   "name": "组织目录",
-  "version": "0.1.0",
-  "supportedApiVersions": [1],
+  "version": "0.3.0",
+  "supportedApiVersions": [3],
   "backendEntry": "example.whim.organization.OrganizationDirectoryPlugin",
   "frontendEntry": "ui/page.js",
   "operations": {
     "page": {
       "title": "组织目录",
       "showInMenu": true
+    },
+    "getNotes": {
+      "title": "查看个人备忘"
+    },
+    "addNote": {
+      "title": "新增个人备忘"
+    },
+    "updateNote": {
+      "title": "修改个人备忘"
+    },
+    "deleteNote": {
+      "title": "删除个人备忘"
     }
   },
   "capabilities": {
+    "plugin.storage": {
+      "required": false,
+      "reason": "保存当前账号的个人备忘，拒绝后仍可查询组织目录。"
+    },
     "organization.read": {
       "required": true,
       "reason": "沿用当前账号的系统部门查询权限，读取组织目录。"
     }
-  }
+  },
+  "database": {
+    "plugin_organization_directory_note": {
+      "scope": "owner",
+      "operations": {
+        "getNotes": {
+          "select": ["id", "title", "content", "version", "deleted"]
+        },
+        "addNote": {
+          "insert": ["title", "content"]
+        },
+        "updateNote": {
+          "select": ["id", "title", "content", "version", "deleted"],
+          "update": ["title", "content", "version"]
+        },
+        "deleteNote": {
+          "select": ["id", "title", "content", "version", "deleted"],
+          "delete": true
+        }
+      }
+    }
+  },
+  "mappers": ["example.whim.organization.mapper.NoteMapper"]
 }

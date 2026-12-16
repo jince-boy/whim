@@ -2,14 +2,18 @@ package com.whim.plugin.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.whim.core.exception.AccessDeniedException;
 import com.whim.core.exception.ServiceException;
 import com.whim.core.utils.BeanConvertUtils;
 import com.whim.mybatisplus.model.dto.PageQueryDTO;
 import com.whim.mybatisplus.model.vo.PageDataVO;
+import com.whim.plugin.database.PluginDatabaseGateway;
+import com.whim.plugin.database.PluginDatabasePolicy;
 import com.whim.plugin.mapper.InstalledPluginMapper;
 import com.whim.plugin.model.entity.InstalledPlugin;
 import com.whim.plugin.model.vo.InstalledPluginDetailVO;
 import com.whim.plugin.model.vo.InstalledPluginVO;
+import com.whim.plugin.runtime.PluginWorkerImage;
 import com.whim.plugin.service.IInstalledPluginService;
 import com.whim.plugin.support.PluginPackageReader;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +32,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
 /**
  * @author Jince
@@ -40,6 +47,10 @@ import java.nio.file.Path;
 public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMapper, InstalledPlugin>
         implements IInstalledPluginService {
     private final PluginPackagePartService partService;
+    private final PluginDatabasePolicy policy;
+    private final PluginDatabaseGateway gateway;
+    private final PluginWorkerImage workerImage;
+    private final PluginCatalogService catalog;
     private final PlatformTransactionManager transactionManager;
     private final JsonMapper jsonMapper;
 
@@ -56,8 +67,9 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
                         InstalledPlugin::getName, InstalledPlugin::getSha256, InstalledPlugin::getPackageSize,
                         InstalledPlugin::getEnabled, InstalledPlugin::getGrantedCapabilityCount, InstalledPlugin::getCreateTime)
                 .orderByDesc(InstalledPlugin::getCreateTime, InstalledPlugin::getId);
+        Map<String, String> digests = catalog.getOfficialDigests();
         return new PageDataVO<>(page(query.<InstalledPlugin>getPage(), conditions)
-                .convert(plugin -> BeanConvertUtils.convert(plugin, InstalledPluginVO.class)));
+                .convert(plugin -> getInstallationInfo(plugin, digests)));
     }
 
     /**
@@ -72,9 +84,44 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
         if (plugin == null) {
             throw new IllegalArgumentException("插件安装记录不存在");
         }
-        return new InstalledPluginDetailVO(BeanConvertUtils.convert(plugin, InstalledPluginVO.class),
-                jsonMapper.readTree(plugin.getManifest()), plugin.getRuntimeGrants() == null
-                ? jsonMapper.createArrayNode() : jsonMapper.readTree(plugin.getRuntimeGrants()));
+        JsonNode manifest = jsonMapper.readTree(plugin.getManifest());
+        List<String> issues = new ArrayList<>();
+        String databaseIssue = null;
+        // 只检查宿主环境和已批准的业务表。未经管理员确认，不导入插件类或启动其代码。
+        if (!plugin.getEnabled() && lambdaQuery().eq(InstalledPlugin::getActivePluginId, plugin.getPluginId())
+                .eq(InstalledPlugin::getEnabled, true).exists()) {
+            issues.add("该插件已有其他版本在运行，请先停用旧版本");
+        }
+        if (manifest.has("backendEntry")) {
+            String workerIssue = workerImage.getWorkerIssue();
+            if (workerIssue != null) {
+                issues.add(workerIssue);
+            }
+            if (manifest.has("database")) {
+                try {
+                    gateway.verifyTables(manifest);
+                } catch (AccessDeniedException | ServiceException exception) {
+                    // 数据库是可选能力时，不影响用户使用已获准的其他功能。
+                    databaseIssue = exception.getMessage();
+                }
+            }
+        }
+        return new InstalledPluginDetailVO(getInstallationInfo(plugin, catalog.getOfficialDigests()), manifest,
+                plugin.getRuntimeGrants() == null ? jsonMapper.createArrayNode() : jsonMapper.readTree(plugin.getRuntimeGrants()),
+                issues, databaseIssue);
+    }
+
+    /**
+     * 使用同一份服务端清单判断安装来源，本地上传的官方原包也可以通过核验。
+     *
+     * @param plugin 安装记录
+     * @param digests 版本摘要索引
+     * @return 含官方核验结果的安装信息
+     */
+    private InstalledPluginVO getInstallationInfo(InstalledPlugin plugin, Map<String, String> digests) {
+        InstalledPluginVO info = BeanConvertUtils.convert(plugin, InstalledPluginVO.class);
+        info.setOfficial(plugin.matchesOfficialPackage(digests));
+        return info;
     }
 
     /**
@@ -94,6 +141,7 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
             file.transferTo(path);
             Path archive = path;
             JsonNode manifest = PluginPackageReader.readManifest(archive);
+            policy.validateManifest(manifest);
             String digest;
             try (InputStream input = Files.newInputStream(archive)) {
                 digest = DigestUtils.sha256Hex(input);

@@ -23,15 +23,47 @@ export function useInstalledPlugins() {
   const loadingDetail = ref(false)
   const detailError = ref('')
   const selectedGrants = ref<string[]>([])
+  const riskAccepted = ref(false)
   const saving = ref(false)
   const configError = ref('')
   const router = useRouter()
   const permission = usePermissionStore()
+  const nativePlugin = computed(() => {
+    const manifest = detail.value?.manifest
+    return !!manifest?.supportedApiVersions.includes(3) && !!(manifest.backendEntry || manifest.frontendEntry?.endsWith('.js'))
+  })
+  const canConfigure = computed(() => user.hasPermission('system:plugin:configure') &&
+    (nativePlugin.value || detail.value?.installation.enabled))
+  const missingGrants = computed(() => Object.entries(detail.value?.manifest.capabilities ?? {})
+    .filter(([code, capability]) => capability.required && !selectedGrants.value.includes(code))
+    .map(([code]) => code))
+  const needsRiskConsent = computed(() => nativePlugin.value && !detail.value?.installation.official)
+  // 写入和逻辑删除能力在折叠表清单前汇总，避免授权时遗漏敏感操作。
+  const databaseWrites = computed(() => {
+    const tables = Object.values(detail.value?.manifest.database ?? {})
+    const rules = tables.flatMap(table => Object.values(table.operations))
+    const actions: string[] = []
+    if (rules.some(rule => rule.insert?.length)) actions.push('新增')
+    if (rules.some(rule => rule.update?.length)) actions.push('修改')
+    if (rules.some(rule => rule.delete)) actions.push('逻辑删除')
+    return actions.join('、')
+  })
+  // 可选的数据库能力未获批时仍可使用其他功能，卸载和停用始终可用。
+  const activationIssues = computed(() => {
+    const issues = [...(detail.value?.activationIssues ?? [])]
+    const databaseIssue = detail.value?.databaseIssue
+    if (databaseIssue && (detail.value?.manifest.capabilities['plugin.storage']?.required ||
+      selectedGrants.value.includes('plugin.storage'))) issues.push(databaseIssue)
+    return issues
+  })
+  const enableDisabled = computed(() => activationIssues.value.length > 0 || missingGrants.value.length > 0 ||
+    (needsRiskConsent.value && !riskAccepted.value))
+  const hasPage = computed(() => /\.js$/.test(detail.value?.manifest.frontendEntry ?? ''))
   const workspaceRoute = computed(() => permission.dynamicRoutes.find(
     route => route.name === 'Plugin_' + detail.value?.installation.pluginId,
   )?.name)
   const capabilityNames: Record<string, string> = {
-    'plugin.storage': '保存插件自己的业务数据', 'plugin.files': '上传和分发插件私有附件',
+    'plugin.storage': '按已审核的表和字段访问 MySQL', 'plugin.files': '上传和分发插件私有附件',
     'organization.read': '在当前用户数据权限内读取组织部门',
     'plugin.public': '向未登录的客户端提供公开查询和下载', 'employee.summary.read': '读取员工 ID 和姓名',
   }
@@ -43,6 +75,9 @@ export function useInstalledPlugins() {
       { title: '插件名称', key: 'name', ellipsis: { tooltip: true } },
       { title: '插件标识', key: 'pluginId', ellipsis: { tooltip: true } },
       { title: '版本', key: 'version', ellipsis: { tooltip: true } },
+      { title: '来源', key: 'official', render: row =>
+        h(NTag, { size: 'small', bordered: false, type: row.official ? 'success' : 'warning' },
+          () => row.official ? '官方' : '第三方') },
       { title: '状态', key: 'enabled', render: row =>
         h(NTag, { size: 'small', bordered: false, type: row.enabled ? 'success' : 'default' },
           () => row.enabled ? '已启用' : '未启用') },
@@ -65,7 +100,7 @@ export function useInstalledPlugins() {
     return items
   })
   const [register, table] = useDataTable<InstalledPlugin>(() => ({
-    title: '已安装插件', rowKey: row => row.id, columns, scrollX: 880, request: fetchPluginPage,
+    title: '已安装插件', rowKey: row => row.id, columns, scrollX: 980, request: fetchPluginPage,
   }))
 
   async function openDetail(id: InstalledPlugin['id']) {
@@ -73,6 +108,9 @@ export function useInstalledPlugins() {
     const controller = new AbortController()
     detailRequest = controller
     detail.value = undefined
+    // 每次打开详情都重新确认，避免将另一个版本的授权和风险选择带入当前安装包。
+    riskAccepted.value = false
+    selectedGrants.value = []
     detailError.value = ''
     configError.value = ''
     showDetail.value = true
@@ -115,18 +153,22 @@ export function useInstalledPlugins() {
     }
   }
 
+  /** 第三方插件仅在操作者主动勾选后提交所见包的摘要，停用始终可用。 */
   async function saveConfiguration(enabled: boolean) {
-    if (!detail.value || saving.value) return
-    const id = detail.value.installation.id
+    if (!detail.value || saving.value || (enabled && enableDisabled.value)) return
+    const { id, sha256 } = detail.value.installation
+    const acceptedRiskSha256 = enabled && needsRiskConsent.value && riskAccepted.value ? sha256 : undefined
     saving.value = true
     configError.value = ''
     try {
-      const result = await configurePlugin({ id, enabled, grants: enabled ? selectedGrants.value : [] })
+      const result = await configurePlugin({ id, enabled, grants: enabled ? [...selectedGrants.value] : [], acceptedRiskSha256 })
       if (result.code !== 200) throw new Error(result.message)
       message.success(result.message)
-      await Promise.all([openDetail(id), table.reload(), permission.reloadMenus()])
+      await Promise.all([showDetail.value && detail.value?.installation.id === id && openDetail(id), table.reload(), permission.reloadMenus()])
     } catch (cause) {
-      configError.value = cause instanceof Error ? cause.message : '保存插件配置失败'
+      if (detail.value?.installation.id === id) {
+        configError.value = cause instanceof Error ? cause.message : '保存插件配置失败'
+      }
     } finally {
       saving.value = false
     }
@@ -152,6 +194,7 @@ export function useInstalledPlugins() {
   }
 
   return {
+    nativePlugin, canConfigure, missingGrants, hasPage, needsRiskConsent, riskAccepted, enableDisabled, databaseWrites, activationIssues,
     user, picker, uploading, installError, detail, showDetail, loadingDetail, detailError, selectedGrants,
     saving, configError, router, workspaceRoute, capabilityNames, register, upload, openDetail, saveConfiguration, confirmUninstall,
   }

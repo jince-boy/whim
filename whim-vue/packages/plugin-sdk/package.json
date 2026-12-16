@@ -1,9 +1,14 @@
 {
   "name":"@whim/plugin-sdk",
-  "version":"0.1.0",
+  "version":"0.3.0",
   "description":"Whim 原生后台插件前端开发接口",
   "type":"module",
-  "files":["index.js","index.d.ts","vite.js","vite.d.ts","README.md"],
+  "scripts": {
+    "prepack": "node scripts/sync-types.mjs"
+  },
+  "bin": {"whim-plugin": "./scripts/package.mjs"},
+  "dependencies": {"fflate": "0.8.2"},
+  "files":["scripts/package.mjs","index.js","index.d.ts","types","vite.js","vite.d.ts","README.md"],
   "exports": {
     ".": {"types":"./index.d.ts","import":"./index.js"},
     "./vite": {"types":"./vite.d.ts","import":"./vite.js"}

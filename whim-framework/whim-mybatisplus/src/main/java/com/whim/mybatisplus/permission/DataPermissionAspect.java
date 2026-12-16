@@ -1,12 +1,10 @@
 package com.whim.mybatisplus.permission;
 
 import com.whim.core.auth.AuthenticationContext;
-import com.whim.core.auth.model.RoleInfo;
 import com.whim.core.auth.model.UserInfo;
 import com.whim.core.exception.DataAccessDeniedException;
 import com.whim.mybatisplus.annotation.DataPermission;
 import com.whim.mybatisplus.annotation.DataPermissionTable;
-import com.whim.mybatisplus.model.enums.DataScopeType;
 import lombok.RequiredArgsConstructor;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
@@ -15,9 +13,6 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 
 import java.util.Deque;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Set;
 
 /**
  * @author Jince
@@ -53,37 +48,10 @@ public class DataPermissionAspect {
             }
         }
         UserInfo user = authenticationContext.getCurrentUserInfo();
-        boolean all = user.isSuperAdministrator();
-        boolean self = false;
-        Set<Long> departmentIds = new LinkedHashSet<>();
-        // 超级管理员身份与角色无关；普通账号只有授予当前确切操作的角色才贡献数据范围。
-        if (!all) {
-            Set<Long> roleIds = user.getPermissionRoleIds().getOrDefault(permission.permission(), Set.of());
-            List<RoleInfo> roles = user.getRoleInfoList().stream()
-                    .filter(role -> roleIds.contains(role.getRoleId())).toList();
-            if (roles.isEmpty()) {
-                throw new DataAccessDeniedException("登录上下文缺少本次操作的角色范围，请重新登录");
-            }
-            for (RoleInfo role : roles) {
-                switch (DataScopeType.fromCode(role.getDataScope())) {
-                    case ALL -> all = true;
-                    case SELF -> self = true;
-                    case CUSTOM_DEPARTMENTS, OWN_DEPARTMENT, DEPARTMENT_AND_DESCENDANTS -> {
-                        Set<Long> roleDepartments = user.getRoleDepartmentIds().get(role.getRoleId());
-                        if (roleDepartments == null) {
-                            throw new DataAccessDeniedException("登录上下文缺少角色部门范围，请重新登录");
-                        }
-                        departmentIds.addAll(roleDepartments);
-                    }
-                }
-                if (all) {
-                    break;
-                }
-            }
-        }
+        OperationScope scope = OperationScope.getScope(user, permission.permission());
         Deque<DataPermissionContext.Frame> frames = DataPermissionContext.frames();
-        frames.push(new DataPermissionContext.Frame(user.getUserId(), all, self,
-                departmentIds, permission.tables()));
+        frames.push(new DataPermissionContext.Frame(user.getUserId(), scope.isAll(), scope.isSelf(),
+                scope.getDepartmentIds(), permission.tables()));
         try {
             return invocation.proceed();
         } finally {

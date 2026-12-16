@@ -1,17 +1,22 @@
 {
   "name": "whim-organization-directory-example",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build"
+    "build": "vue-tsc --noEmit && vite build",
+    "package": "whim-plugin .."
   },
   "dependencies": {
-    "@whim/plugin-sdk": "0.1.0",
+    "@whim/plugin-sdk": "0.3.0",
+    "axios": "^1.20.0",
+    "vue-router": "^5.3.1",
     "vue": "3.5.43",
     "naive-ui": "2.45.3"
   },
   "devDependencies": {
+    "typescript": "^6.0.0",
+    "vue-tsc": "^3.3.11",
     "vite": "8.3.1",
     "@vitejs/plugin-vue": "6.0.9"
   },

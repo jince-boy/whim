@@ -33,7 +33,7 @@ export function useWorkspace() {
         if (signal.aborted) return
         if (result.code !== 200) throw new Error(result.message)
         const page = result.data
-        const key = `${id}:${page.revision ?? page.version ?? ''}`
+        const key = `${id}:${page.revision}`
         if (page.pageFormat === 'whim.native.v1' && typeof page.nativeSource === 'string' && page.revision) {
           if (!nativePage.value || retainedKey !== key) {
             const { loadNativePluginPage } = await import('@/plugins/nativePlugin')
@@ -42,8 +42,6 @@ export function useWorkspace() {
             if (signal.aborted) return
             nativePage.value = component
           }
-        } else if (page.page?.format === 'whim.table.v1') {
-          nativePage.value = undefined
         } else {
           throw new Error('此版本没有当前宿主支持的页面入口。')
         }

@@ -23,7 +23,7 @@ WORKDIR /app
 
 # 验证码依赖字体；curl 用于健康检查，util-linux 提供启动时降权使用的 setpriv。
 RUN timeout 180 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update \
-    && timeout 180 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends curl fontconfig fonts-dejavu-core util-linux python3 \
+    && timeout 180 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends curl fontconfig fonts-dejavu-core util-linux \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 whim \
     && useradd --uid 10001 --gid whim --no-create-home --shell /usr/sbin/nologin whim \
@@ -31,6 +31,8 @@ RUN timeout 180 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Ac
     && chmod 0700 /app/data/keys \
     && chown -R whim:whim /app
 
+# 仅提供客户端。部署时连接专用的无特权执行环境，不向插件容器传递客户端配置。
+COPY --from=docker:28-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=build --chown=whim:whim /output/app.jar /app/app.jar
 
 ENV TZ=Asia/Shanghai \

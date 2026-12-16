@@ -1,5 +1,6 @@
 package com.whim.plugin.sdk;
 
+import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 
 /**
@@ -22,4 +23,34 @@ public interface PluginOperationRegistry {
      */
     <I, O> void registerOperation(String operationCode, Class<I> requestType, Class<O> responseType,
                                   BiFunction<PluginCallContext, I, O> handler);
+
+    /**
+     * 注册返回集合、分页等泛型结果的查询，响应由处理器的返回类型推导。
+     *
+     * @param operationCode 清单操作码
+     * @param requestType 请求类型
+     * @param handler 查询处理器
+     * @param <I> 请求类型
+     * @param <O> 返回类型
+     */
+    default <I, O> void registerQuery(String operationCode, Class<I> requestType,
+                                      BiFunction<PluginCallContext, I, O> handler) {
+        registerOperation(operationCode, requestType, Object.class, handler::apply);
+    }
+
+    /**
+     * 注册保存或删除等无响应正文的操作。
+     *
+     * @param operationCode 清单操作码
+     * @param requestType 请求类型
+     * @param handler 写入处理器
+     * @param <I> 请求类型
+     */
+    default <I> void registerCommand(String operationCode, Class<I> requestType,
+                                     BiConsumer<PluginCallContext, I> handler) {
+        registerOperation(operationCode, requestType, Void.class, (context, input) -> {
+            handler.accept(context, input);
+            return null;
+        });
+    }
 }

@@ -1,23 +1,33 @@
-# 软件包管理插件
+# 软件包管理 2.0.0
 
-[安装包](../app-package-1.1.0.zip)包含原生页面描述和服务端版本规则。插件复用 Whim 的菜单、标签页、主题、公共表格和表单弹窗。运行此版本需要支持 `whim.table.v1` 的 Whim 前后端。
+插件标识 `appPackage`。后端使用 Java SDK 0.3.0 和 MyBatis-Plus，前端使用 Vue SDK 0.3.0，运行协议为 API 3。
 
-从 1.0.0 升级时，可以先上传 1.1.0，然后停用旧版本并给新版本勾选授权。两版使用相同的插件标识、操作码和数据结构，原有版本记录、附件及角色操作授权继续使用。
+| 代码位置 | 职责 |
+| --- | --- |
+| [清单](whim-plugin.json) | 菜单、操作、能力、Mapper 及申请访问的表和字段 |
+| [后端服务](backend/src/main/java/com/whim/plugins/apppackage/service/) | 草稿、发布、版本上限、下载及升级决策 |
+| [Vue 页面](frontend/src/views/releases/) | 平台切换、汇总、筛选分页和版本表单 |
+| [迁移工具](migration/import-releases.mjs) | 离线审核旧发行数据并生成导入 SQL，不连接数据库 |
 
-1. 在一级菜单「插件市场」安装软件包管理，或在「已安装」标签页上传 ZIP，打开详情。
-2. 勾选「保存插件自己的业务数据」。需要上传 APK、IPA 等安装文件时勾选附件权限，需要供客户端查询和下载时勾选公开分发权限。点击「启用插件」。
-3. 点击「打开插件」或通过「系统管理 → 软件包管理」进入。普通账号由管理员在角色管理中勾选软件包页面和所需的新增、编辑、上架、下架、删除操作。已有会话刷新菜单后可看到新入口。
-4. 选择鸿蒙、iOS、安卓或 Windows，新增草稿并填写版本码、最低支持版本码和更新说明。选择安装文件或 HTTP/HTTPS 商店链接。上架后，客户端获取该平台版本码最高的已上架版本。下架当前版后会回到上一条仍在架的版本。
+## 使用
 
-通过浏览器打开插件的「客户端更新地址」可复制当前部署的地址。安卓示例（路径以实际 API 前缀为准）：
+按 [部署说明](../../whim-framework/whim-plugin-sdk/docs/package.md) 准备执行镜像及 SDK。数据库操作由宿主审核后通过现有数据源执行。编译后端后在 `frontend` 运行 `npm run build` 和 `npm run package`，安装 `dist/app-package-2.0.0.zip`。带 `-source` 的包仅供阅读源码。
 
-- `GET /pluginPublic/query?pluginId=appPackage&operation=checkUpdate&platform=ANDROID&versionCode=1`
-- `GET /pluginPublic/download?pluginId=appPackage&operation=download&platform=ANDROID`
+必需授权为 `plugin.storage`。选择 `plugin.files` 后可上传和分发文件，撤销后只对外分发有效外链。选择 `plugin.public` 后开放以下路由，客户端查询与后台权限分开。
 
-附件下载通过宿主分发。使用外链时下载接口返回 302。客户端版本低于最低支持版本码时，更新结果中的 `forceUpdate` 为真。停用插件会关闭后台和公开接口，保留版本记录和附件；重新启用时重新选择授权。
+- 检查更新使用 `/pluginPublic/query?pluginId=appPackage&operation=checkUpdate&platform=ANDROID&versionCode=1`。
+- 获取当前安装包使用 `/pluginPublic/download?pluginId=appPackage&operation=download&platform=ANDROID`。文件直接返回，外链使用 HTTP 302。
 
-开发环境需要 Python 3.11 或更高版本，并带 sqlite3 的 `serialize`、`deserialize` 和 `setlimit`。Windows 默认使用 `py -3`，Linux 使用 `python3`，可以通过 `WHIM_PLUGIN_PYTHON` 指定可执行文件的绝对路径。部署镜像包含 Python。每个插件的版本记录数据库上限为 2 MiB，附件单独存放在 `whim.plugin.directory`，单次上传上限为 200 MiB。备份和多实例部署需同时覆盖 MySQL 及共享的插件附件目录。
+四个平台使用 HARMONY、IOS、ANDROID、WINDOWS。已发布版本不能直接编辑，先下架才能删除。修改、上架、下架和删除都带上一次查询的修订号。业务表与平台发布上限在同一事务中更新，删除已发布历史也不会降低上限。
 
-改动插件后更新 `whim-plugin.json` 中的版本，并执行 `python package.py` 生成对应 ZIP。
+## 从旧版迁移
 
-发布到插件市场时，将版本化 ZIP 和 [catalog.json](../catalog.json) 放在市场仓库默认分支的根目录。清单里的 `pluginId`、`name`、`version` 与包内清单一致，`file` 填写 ZIP 文件名，`sha256` 填写该文件的 SHA-256 十六进制摘要。将 ZIP 和对应的清单变更一起提交，管理员刷新「插件市场」即可看到新版本。市场仓库地址在宿主的 `application.yml` 中通过 `whim.plugin.market-repository` 配置。
+V14 不解析旧版二进制快照。停用旧插件并备份 `plugin_workspace` 中 `plugin_id='appPackage'` 的原始 `database_image` 和对应附件目录。由旧环境把完整 `releases` 表导出为 UTF-8 JSON 数组，包含已删除记录。管理页面列表省略附件键，不能作为导入文件。
+
+每行保留 `id, platform, versionName, versionCode, minimumVersionCode, releaseNotes, fileKey, fileName, downloadUrl, status, revision, publishTime, deleted`。无值字段用 null。超出 JavaScript 安全整数范围的主键使用十进制字符串。下列命令仅生成待审核的 SQL 文件，末尾两个参数由管理员指定为历史记录的创建账号和所属部门，部门可省略。
+
+```text
+node migration/import-releases.mjs releases.json import.sql 创建人ID 部门ID
+```
+
+工具拒绝重复版本、非法附件、无效版本范围或覆盖已有输出。确认目标发行表为空、权限归属正确，核对各平台数量、最高发布版本和原附件路径后，在维护窗口用迁移账号执行，出错时停止并回滚。保留原插件 ID 和附件目录，切换后复核实际下载及版本查询。原始快照不自动删除。

@@ -12,6 +12,41 @@ import java.util.List;
 public interface PluginCallContext {
 
     /**
+     * 获取当前请求所属的插件标识，不能从操作参数中指定。
+     *
+     * @return 清单中的插件标识
+     */
+    String getPluginId();
+
+    /**
+     * 获取当前操作的本地操作码。
+     *
+     * @return 已授权的操作码
+     */
+    String getOperation();
+
+    /**
+     * 获取执行本次操作的系统账号标识。
+     *
+     * @return 当前账号主键，公开操作为空
+     */
+    Long getUserId();
+
+    /**
+     * 读取当前上传的原始文件名，由宿主独立验证保存位置。
+     *
+     * @return 当前操作未携带文件时返回 null
+     */
+    String getUploadName();
+
+    /**
+     * 获取本次上传由宿主分配的附件标识，标识不包含文件路径。
+     *
+     * @return 已获授权的上传标识，无文件时返回 null
+     */
+    String getUploadKey();
+
+    /**
      * 查询本次调用所属插件当前是否获准使用指定能力，供插件调整可选功能。
      * 查询结果仅反映此刻的授权；后续业务调用仍由宿主重新鉴权。
      *
@@ -35,7 +70,5 @@ public interface PluginCallContext {
      *
      * @return 使用当前操作者身份的部门查询服务
      */
-    default WhimOrganizationService getOrganizationService() {
-        throw new UnsupportedOperationException("运行器未提供组织目录能力");
-    }
+    WhimOrganizationService getOrganizationService();
 }

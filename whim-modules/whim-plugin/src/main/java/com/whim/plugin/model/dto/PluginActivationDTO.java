@@ -2,6 +2,7 @@ package com.whim.plugin.model.dto;
 
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
@@ -21,4 +22,8 @@ public class PluginActivationDTO {
     @NotNull
     @Size(max = 32)
     private Set<@NotBlank String> grants;
+
+    /** 操作者明确接受风险后由页面绑定本次看到的第三方安装包，禁止跨版本复用确认。 */
+    @Pattern(regexp = "[0-9a-f]{64}", message = "插件风险确认摘要格式错误")
+    private String acceptedRiskSha256;
 }

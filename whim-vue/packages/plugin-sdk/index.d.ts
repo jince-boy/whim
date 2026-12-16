@@ -1,45 +1,60 @@
-import type { AxiosRequestConfig } from 'axios'
-import type { DataTableColumns, DataTableRowKey, PaginationProps } from 'naive-ui'
-import type { Component, MaybeRefOrGetter } from 'vue'
+import type { Component, ComputedRef, MaybeRefOrGetter, Ref, VNode } from 'vue'
+import type { DataTableInst, DataTableRowKey, FormInst, MessageApi } from 'naive-ui'
+import type { DataTableOptions, DataTableRegister, TableActionProps } from './types/dataTable.js'
+import type { SearchFormOptions, SearchFormRegister } from './types/searchForm.js'
+import type { ConfirmDialogOptions, DialogController, DialogFormComponent, FormDialogOptions } from './types/formDialog.js'
+
+export * from './types/http.js'
+export * from './types/plugin.js'
+export type { DataTableOptions, DataTableRegister, TableActionProps, TablePage, TablePageQuery, TableToolbarOptions } from './types/dataTable.js'
+export type { SearchFormOptions, SearchFormField, SearchFormRegister } from './types/searchForm.js'
+export type { ConfirmDialogOptions, DialogController, DialogFormComponent, FormDialogOptions } from './types/formDialog.js'
 
 export const DataTable: Component
-export const TableAction: Component
+export const TableAction: Component<TableActionProps & { onClick?: (event: MouseEvent) => void }>
+export const SearchForm: Component
+export const AppIcon: Component<{ name?: string | null; size?: number | string; color?: string; strokeWidth?: number }>
+export const message: MessageApi
+export function createIcon(name?: string | null, size?: number | string, color?: string): () => VNode
+export function formatFileSize(size: string | number): string
 
-export interface ApiResponse<T> {
-  code: number
-  message: string
-  data: T
-}
-export interface TablePage<Row> {
-  data: Row[]
-  total: number
-  currentPage: number
-  size: number
-  pages: number
-}
-export interface TablePageQuery {
-  pageNum: number
-  pageSize: number
-}
-export interface DataTableOptions<Row extends object, Query extends object> {
-  title?: string
-  columns: MaybeRefOrGetter<DataTableColumns<Row>>
-  rowKey: (row: Row) => DataTableRowKey
-  request?: (query: Query & TablePageQuery) => Promise<ApiResponse<TablePage<Row> | Row[]>>
-  data?: MaybeRefOrGetter<Row[]>
-  immediate?: boolean
-  pagination?: false | Omit<PaginationProps, 'page' | 'pageCount' | 'itemCount'>
-  toolbar?: { showRefresh?: boolean; showColumns?: boolean; showFullscreen?: boolean }
-}
-export function useDataTable<Row extends object, Query extends object = Record<string, never>>(
+export function useDataTable<Row extends object, Query extends object = Record<never, never>>(
   source: MaybeRefOrGetter<DataTableOptions<Row, Query>>,
-): readonly [registerTable: (instance: unknown) => void, table: { reload: () => Promise<boolean> }]
+): readonly [registerTable: DataTableRegister, table: {
+  reload(): Promise<boolean>
+  search(): Promise<boolean>
+  resetSearch(): Promise<boolean>
+  searchModel: Ref<Query>
+  setSearchValues(values: Partial<Query>): void
+  getSearchValues(): Query
+  getCheckedRowKeys(): DataTableRowKey[]
+  getExpandedRowKeys(): DataTableRowKey[]
+  setCheckedRowKeys(keys: DataTableRowKey[]): void
+  setExpandedRowKeys(keys: DataTableRowKey[]): void
+  getTableInstance(): DataTableInst
+  data: ComputedRef<Row[]>
+  submittedQuery: ComputedRef<Query>
+  loading: ComputedRef<boolean>
+  error: ComputedRef<string | undefined>
+}]
 
-export enum RequestMethod {
-  GET = 'GET',
-  POST = 'POST',
-  PUT = 'PUT',
-  DELETE = 'DELETE',
-  PATCH = 'PATCH',
+export function useSearchForm<Values extends object>(
+  source: MaybeRefOrGetter<SearchFormOptions<Values>>,
+): readonly [register: SearchFormRegister, form: {
+  model: Ref<Values>
+  getValues(): Values
+  setValues(values: Partial<Values>): void
+  resetFields(): void
+  validate: FormInst['validate']
+  submit(): Promise<boolean>
+  reset(): void
+  commitValues(): void
+  removeFilter(key: string): boolean
+  submittedValues: ComputedRef<Values>
+}]
+
+export function useFormDialog(): {
+  openFormDialog<C extends DialogFormComponent>(options: FormDialogOptions<C>): DialogController
+  openConfirmDialog(options: ConfirmDialogOptions): DialogController
+  openDeleteDialog(options: ConfirmDialogOptions): DialogController
 }
-export function request<T>(url: string, method?: RequestMethod, options?: AxiosRequestConfig): Promise<ApiResponse<T>>

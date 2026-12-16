@@ -1,6 +1,6 @@
 import { request, RequestMethod } from '@/api'
 import type { TablePage, TablePageQuery } from '@/components/dataTable'
-import type { InstalledPlugin, MarketPlugin, PluginDetail, PluginMarket } from './types'
+import type { InstalledPlugin, MarketPlugin, PluginActivation, PluginDetail, PluginMarket } from './types'
 
 export const fetchPluginMarket = (signal: AbortSignal) =>
   request<PluginMarket>('/system/plugin/market', RequestMethod.GET, { signal, timeout: 40000 })
@@ -32,8 +32,8 @@ export function installPlugin(file: File) {
   return request<string>('/system/plugin/install', RequestMethod.POST, { data, timeout: 120000 })
 }
 
-export const configurePlugin = (data: { id: InstalledPlugin['id']; enabled: boolean; grants: string[] }) =>
-  request('/system/plugin/configure', RequestMethod.POST, { data })
+export const configurePlugin = (data: PluginActivation) =>
+  request('/system/plugin/configure', RequestMethod.POST, { data, timeout: 30000 })
 
 export const uninstallPlugin = (id: InstalledPlugin['id']) =>
   request('/system/plugin/uninstall', RequestMethod.DELETE, { params: { id } })
