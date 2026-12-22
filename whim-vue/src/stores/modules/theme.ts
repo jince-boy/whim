@@ -8,11 +8,7 @@ import type {
   ThemeMode,
 } from '@/stores/type'
 import tinycolor from 'tinycolor2'
-import {
-  darkThemeOverrides,
-  defaultPrimaryColor,
-  lightThemeOverrides,
-} from '@/config/NaiveTheme'
+import { defaultPrimaryColor, getThemeOverrides } from '@/config/NaiveTheme'
 import systemSetting from '@/config/SystemSetting'
 import { isPageTransitionMode } from '@/config/PageTransition'
 import { isTabStyle } from '@/config/TabStyle'
@@ -109,21 +105,7 @@ export const useThemeStore = defineStore('theme', {
     },
     /** 默认使用原生深浅主题，仅在用户选择自定义主色时覆盖公共颜色。 */
     getThemeOverrides(): GlobalThemeOverrides {
-      const dark = this.getTheme === darkTheme
-      const defaults = dark ? darkThemeOverrides : lightThemeOverrides
-      if (this.config.primaryColor === defaultPrimaryColor) return defaults
-      const primary = tinycolor(this.config.primaryColor)
-      const hover = primary.clone().lighten(5).toHexString()
-      return {
-        ...defaults,
-        common: {
-          ...defaults.common,
-          primaryColor: primary.toHexString(),
-          primaryColorHover: hover,
-          primaryColorPressed: primary.clone().darken(10).toHexString(),
-          primaryColorSuppl: hover,
-        },
-      }
+      return getThemeOverrides(this.getTheme === darkTheme, this.config.primaryColor)
     },
     /** 返回菜单反色开关。 */
     getMenuInverted: (state): boolean => state.config.menuInverted,

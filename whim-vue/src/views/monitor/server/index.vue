@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { pageCardThemeOverrides } from '@/config/NaiveTheme'
+import PageLoading from '@/components/pageLoading/PageLoading.vue'
 import AppIcon from '@/components/appIcon/AppIcon.vue'
 import MonitorTrend from '@/components/monitorTrend/MonitorTrend.vue'
 import { useServerMonitor } from './hooks/useServerMonitor'
@@ -27,7 +28,7 @@ const { canView, overview, trends, loading, failed, refresh } = useServerMonitor
             <div><n-text depth="3">操作系统</n-text><n-text strong>{{ overview.system }}</n-text><n-text depth="3">系统已运行 {{ overview.uptime }}</n-text></div>
           </div>
         </template>
-        <n-skeleton v-else-if="loading" text :repeat="2" />
+        <PageLoading v-else-if="loading" />
       </n-card>
       <template v-if="overview">
         <div class="trends">

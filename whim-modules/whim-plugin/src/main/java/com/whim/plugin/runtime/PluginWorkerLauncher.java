@@ -3,6 +3,7 @@ package com.whim.plugin.runtime;
 import com.whim.core.exception.ServiceException;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.FileSystemUtils;
 import tools.jackson.databind.JsonNode;
@@ -16,6 +17,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 /**
  * @author Jince
@@ -24,11 +27,29 @@ import java.util.stream.Stream;
  */
 @Service
 @Slf4j
-public class PluginWorkerLauncher {
+public class PluginWorkerLauncher implements AutoCloseable {
     private static final boolean WINDOWS = System.getProperty("os.name").startsWith("Windows");
     private static final Path JAVA_HOME = Path.of(System.getProperty("java.home"));
     private Path windowsRuntime;
     private long verifiedAt;
+    private final PluginDevelopment development;
+
+    /**
+     * 独立命令始终运行受限进程。
+     */
+    public PluginWorkerLauncher() {
+        this.development = null;
+    }
+
+    /**
+     * 仅本机开发宿主装配开发配置。
+     *
+     * @param development 开发者主动指定的联调工程
+     */
+    @Autowired
+    public PluginWorkerLauncher(java.util.Optional<PluginDevelopment> development) {
+        this.development = development.orElse(null);
+    }
 
     /**
      * 详情页仅验证内置运行器和系统隔离，不接触任何已安装插件的类。
@@ -57,17 +78,31 @@ public class PluginWorkerLauncher {
     }
 
     /**
-     * 工作目录仅含宿主发布的运行器。插件归档和依赖永远不会进入类路径。
+     * 启动不包含任何第三方代码的清单解释进程。
      *
      * @return 受限子进程
      * @throws IOException 系统隔离或启动失败
      */
     PluginProcess start() throws IOException {
+        return start(null);
+    }
+
+    /**
+     * 通过相同的系统隔离入口启动内置运行器，私有 JAR 仅在子进程完成隔离后加载。
+     *
+     * @param plugin 已校验的 Java 包，空值用于环境检查和声明式插件
+     * @return 独占工作目录和通信管道的运行器
+     * @throws IOException 准备运行资源或启动受限进程失败
+     */
+    PluginProcess start(JavaPluginPackage plugin) throws IOException {
         Path directory = Files.createTempDirectory("whim-worker-").toRealPath();
         WindowsPluginSandbox sandbox = null;
         boolean started = false;
         try {
-            if (WINDOWS) {
+            boolean debugging = plugin != null && development != null && development.canDebug(plugin.getDigest());
+            if (debugging) {
+                log.warn("正在以本机开发者权限调试已信任的作者工程，摘要={}，仅允许本人编写的代码", plugin.getDigest());
+            } else if (WINDOWS) {
                 sandbox = new WindowsPluginSandbox();
                 sandbox.allowRead(directory, false);
             } else if (!"Linux".equals(System.getProperty("os.name"))) {
@@ -79,6 +114,10 @@ public class PluginWorkerLauncher {
                 }
                 Files.copy(resource, directory.resolve("worker.jar"));
             }
+            if (plugin != null) {
+                prepareFramework(directory);
+                plugin.stage(directory);
+            }
             // 只允许使用启动宿主的 Java 版本，不接受外部 JAVA_TOOL_OPTIONS 和应用的 classpath。
             List<String> options = new ArrayList<>(List.of("-Xmx192m", "-XX:MaxDirectMemorySize=32m",
                     "-XX:MaxMetaspaceSize=128m", "-XX:ReservedCodeCacheSize=64m", "-XX:ActiveProcessorCount=2",
@@ -86,12 +125,27 @@ public class PluginWorkerLauncher {
                     "-Djava.awt.headless=true", "-Djava.io.tmpdir=.", "-Duser.home=.", "-Dfile.encoding=UTF-8"));
             PluginProcess process;
             if (sandbox != null) {
-                options.addAll(List.of("--illegal-native-access=deny", "-jar", "worker.jar"));
+                options.add("--illegal-native-access=deny");
+                if (plugin == null) {
+                    options.addAll(List.of("-jar", "worker.jar"));
+                } else {
+                    options.addAll(List.of("-cp", "worker.jar;framework/*", "com.whim.plugin.worker.PluginWorker"));
+                }
                 process = sandbox.start(directory, getWindowsJava(sandbox), options);
             } else {
-                options.addFirst(JAVA_HOME.resolve("bin/java").toString());
-                options.addAll(List.of("--illegal-native-access=deny", "--enable-native-access=com.whim.plugin.worker",
-                        "--module-path", "worker.jar", "--module", "com.whim.plugin.worker/com.whim.plugin.worker.PluginWorker"));
+                options.addFirst(JAVA_HOME.resolve(WINDOWS ? "bin/java.exe" : "bin/java").toString());
+                if (debugging) {
+                    // 仅开发者在 JVM 命令行固定的自有代码可被 IDE 控制，归档和管理接口均不能开启此入口。
+                    options.addAll(List.of("-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,quiet=y,address=127.0.0.1:5005",
+                            "-cp", "worker.jar" + java.io.File.pathSeparator + "framework/*", "com.whim.plugin.worker.DevelopmentWorker"));
+                } else {
+                    if (plugin != null) {
+                        // Linux 通过具名模块启动，显式解析类路径框架所需的默认 JDK 模块（含 JDBC）。
+                        options.addAll(List.of("--add-modules=ALL-DEFAULT", "-cp", "framework/*"));
+                    }
+                    options.addAll(List.of("--illegal-native-access=deny", "--enable-native-access=com.whim.plugin.worker",
+                            "--module-path", "worker.jar", "--module", "com.whim.plugin.worker/com.whim.plugin.worker.PluginWorker"));
+                }
                 ProcessBuilder builder = new ProcessBuilder(options).directory(directory.toFile())
                         .redirectError(ProcessBuilder.Redirect.DISCARD);
                 builder.environment().clear();
@@ -116,6 +170,30 @@ public class PluginWorkerLauncher {
                     sandbox.close();
                 }
                 FileSystemUtils.deleteRecursively(directory);
+            }
+        }
+    }
+
+    /**
+     * 将随宿主构建的公共框架放在只读目录，避免插件声明的依赖影响可信启动阶段。
+     *
+     * @param directory 本次启动的独占目录
+     * @throws IOException 公共框架缺失或写入失败
+     */
+    private void prepareFramework(Path directory) throws IOException {
+        Path framework = Files.createDirectory(directory.resolve("framework"));
+        try (InputStream resource = getClass().getResourceAsStream("/whim/worker-framework.jar")) {
+            if (resource == null) {
+                throw new IOException("缺少内置运行器框架，请重新构建完整后端");
+            }
+            try (ZipInputStream libraries = new ZipInputStream(resource)) {
+                ZipEntry library;
+                while ((library = libraries.getNextEntry()) != null) {
+                    String name = library.getName();
+                    if (!name.contains("/") && !name.contains("\\") && name.endsWith(".jar")) {
+                        Files.copy(libraries, framework.resolve(name));
+                    }
+                }
             }
         }
     }
@@ -166,6 +244,7 @@ public class PluginWorkerLauncher {
      * 在所有插件进程退出后释放宿主创建的临时运行文件。
      */
     @PreDestroy
+    @Override
     public synchronized void close() {
         if (windowsRuntime != null) {
             try {

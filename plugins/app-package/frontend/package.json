@@ -8,7 +8,7 @@
     "package": "mvn -B -ntp -f ../backend/pom.xml clean package && npm run build && whim-plugin .. --project"
   },
   "dependencies": {
-    "@whim/plugin-sdk": "file:../../../whim-vue/packages/plugin-sdk",
+    "@whim/plugin-sdk": "file:../../../whim-vue/packages/plugin-sdk-legacy",
     "vue": "3.5.43"
   },
   "devDependencies": {

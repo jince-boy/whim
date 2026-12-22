@@ -81,6 +81,34 @@ final class PluginProcess implements AutoCloseable {
     }
 
     /**
+     * 在原调用线程上处理已授权的宿主访问，确保登录上下文不会丢失或流入通信线程。
+     *
+     * @param request 插件业务请求
+     * @param deadline 包含所有回调的截止时间
+     * @param services 本次调用获准的系统服务和数据库
+     * @return 最终业务响应
+     * @throws IOException 超时、回调超限或协议异常
+     */
+    JsonNode invoke(Map<String, Object> request, long deadline, PluginInvocation services) throws IOException {
+        JsonNode response = request(request, deadline);
+        int calls = 0;
+        while ("host".equals(response.path("type").asString(""))) {
+            if (++calls > 1024 || System.nanoTime() >= deadline) {
+                throw new IOException("插件回调超过次数或时间限制");
+            }
+            JsonNode frame = response;
+            // 数据库传输受同一总超时约束，业务服务必须留在原认证线程。
+            Object data = frame.path("service").asString("").startsWith("database.")
+                    ? transfer(() -> services.call(frame, deadline), deadline) : services.call(frame, deadline);
+            // 拒绝也必须应答并读取同一请求的结束帧，避免下一位用户收到上一请求的结果。
+            response = services.getRejection() == null
+                    ? exchange(Map.of("requestId", requestId, "data", data), deadline)
+                    : exchange(Map.of("requestId", requestId, "rejected", true), deadline);
+        }
+        return response;
+    }
+
+    /**
      * 发送单次请求并读取唯一响应，通信线程只接触管道。
      *
      * @param response 要写给子进程的内容数据
@@ -162,7 +190,7 @@ final class PluginProcess implements AutoCloseable {
             try {
                 transfer(() -> {
                     send(Map.of("requestId", IdUtils.uuid32(), "stop", true));
-                    return handle.onExit().get();
+                    return handle.onExit().get(2, TimeUnit.SECONDS);
                 }, System.nanoTime() + TimeUnit.SECONDS.toNanos(2));
             } catch (IOException exception) {
                 log.debug("插件未在停用期限内正常退出，进程号={}", handle.pid());
@@ -175,7 +203,7 @@ final class PluginProcess implements AutoCloseable {
      * 异常时丢弃全部通信状态，绝不重放已经交给插件的操作。
      */
     @Override
-    public void close() {
+    public synchronized void close() {
         if (closed) {
             return;
         }

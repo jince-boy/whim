@@ -1,0 +1,4 @@
+com.whim.plugin.sdk.service.EmployeeService
+com.whim.plugin.sdk.service.OrganizationService
+com.whim.plugin.sdk.service.DictionaryService
+com.whim.plugin.sdk.service.PluginResources

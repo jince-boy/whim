@@ -5,13 +5,9 @@ import router from '@/router'
 import { useAuthStore } from '@/stores/modules/auth.ts'
 import { encryptRequest } from './requestEncryption'
 import { message } from '@/plugins'
+import { RequestMethod, type ApiResponse } from './contract'
 
-/** 接口统一响应结构。 */
-export interface ApiResponse<T = unknown> {
-  code: number
-  message: string
-  data: T
-}
+export { RequestMethod, type ApiResponse } from './contract'
 
 const axiosInstance = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL,
@@ -136,14 +132,6 @@ axiosInstance.interceptors.response.use(
   },
 )
 
-export enum RequestMethod {
-  GET = 'GET',
-  POST = 'POST',
-  PUT = 'PUT',
-  DELETE = 'DELETE',
-  PATCH = 'PATCH',
-}
-
 /** 通过认证请求头订阅系统事件，重连后由调用方重新同步业务状态。 */
 export async function subscribeSystemEvents(
   signal: AbortSignal,
@@ -186,6 +174,10 @@ export async function subscribeSystemEvents(
           if (event.event === 'sessionInvalidated') {
             stop = true
             void handleUnauthorized(SESSION_INVALID_MESSAGE, authorization)
+            return
+          }
+          if (event.event === 'plugin.changed' || event.event === 'plugin.message') {
+            window.dispatchEvent(new CustomEvent(event.event, { detail: event.data }))
             return
           }
           if (event.event) onEvent(event.event)

@@ -1,3 +1,5 @@
+export type InstallSource = 'local' | File | MarketPlugin
+
 export interface MarketPlugin {
   pluginId: string
   version: string
@@ -32,16 +34,23 @@ export interface PluginActivation {
   enabled: boolean
   grants: string[]
   acceptedRiskSha256?: string
+  previousDigest?: string
 }
 
 export interface PluginDetail {
+  activeVersion?: string
+  previousDigest?: string
+  activeGrants?: string[]
+  processId?: number | string
+  runtimeError?: string
   activationIssues: string[]
   databaseIssue?: string | null
   grants: string[]
   installation: InstalledPlugin
   manifest: {
-    supportedApiVersions: number[]
-    manifestVersion: number
+    runtime?: 'java'
+    pages?: Record<string, { title: string; entry: string }>
+    migrations?: Record<string, string>
     database?: Record<string, {
       scope: 'owner' | 'role' | 'sequence'
       operations: Record<string, {
@@ -52,7 +61,7 @@ export interface PluginDetail {
         public?: 'query' | 'download'
       }>
     }>
-    operations: Record<string, { title: string; showInMenu?: boolean; action?: string; acceptFile?: boolean; public?: string }>
+    operations: Record<string, { title: string; showInMenu?: boolean; action?: string; acceptFile?: boolean; public?: string; path?: string; method?: string }>
     capabilities: Record<string, { required: boolean; reason: string; url?: string }>
   }
 }

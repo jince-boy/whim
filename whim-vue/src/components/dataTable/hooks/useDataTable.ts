@@ -366,6 +366,10 @@ export function useDataTable<Row extends object, Query extends object = Record<s
       setExpandedRowKeys,
       getTableInstance,
       data,
+      // 卡片与表格切换时共用服务端分页和请求状态。
+      pagination,
+      changePage,
+      changePageSize,
       submittedQuery,
       loading: computed(() => loading.value),
       error: computed(() => error.value),

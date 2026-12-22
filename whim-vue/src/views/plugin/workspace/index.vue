@@ -1,14 +1,21 @@
 <script setup lang="ts">
+import PageLoading from '@/components/pageLoading/PageLoading.vue'
 import PluginCollection from './components/PluginCollection.vue'
+import JavaWorkspace from './components/JavaWorkspace.vue'
 import { useWorkspace } from './hooks/useWorkspace'
 
-const { workspace, pluginId, collection, error, selected, action, choices, fields, pending, result, selectFile, submit } = useWorkspace()
+const { workspace, application, pluginId, collection, error, selected, action, choices, fields, pending, result, selectFile, submit, reloadWorkspace } = useWorkspace()
 </script>
 
 <template>
   <div class="workspace">
-    <n-alert v-if="error" type="warning">{{ error }}</n-alert>
-    <PluginCollection v-if="workspace && collection?.[1].view" :key="workspace.revision"
+    <n-alert v-if="error" type="warning">
+      {{ error }}
+      <n-button v-if="!workspace" text type="primary" @click="reloadWorkspace">重新加载插件</n-button>
+    </n-alert>
+    <JavaWorkspace v-if="application" :key="application.activation" :plugin-id="pluginId" :workspace="application"
+      @reload="reloadWorkspace" />
+    <PluginCollection v-else-if="workspace && collection?.[1].view" :key="workspace.revision"
       :plugin-id="pluginId" :workspace="workspace" :operation="collection[0]" :view="collection[1].view" />
     <n-card v-else-if="workspace" :title="workspace.name" :bordered="false">
       <template #header-extra><n-tag size="small">{{ workspace.version }}</n-tag></template>
@@ -33,7 +40,7 @@ const { workspace, pluginId, collection, error, selected, action, choices, field
         <n-button type="primary" :loading="pending" @click="submit">{{ action.title }}</n-button>
       </n-form>
     </n-card>
-    <n-spin v-else-if="!error" />
+    <PageLoading v-else-if="!error" />
     <n-card v-if="result && !collection" title="操作结果" :bordered="false">
       <pre>{{ result }}</pre>
     </n-card>

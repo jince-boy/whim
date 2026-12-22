@@ -81,7 +81,7 @@ public class PluginMenuService {
                     .collect(Collectors.toMap(SysPermission::getPerms, Function.identity()));
             for (Map.Entry<String, JsonNode> item : operations.properties()) {
                 String code = prefix + item.getKey();
-                if (item.getKey().equals(entry)) {
+                if (item.getKey().equals(entry) || item.getValue().path("transport").asString("").startsWith("public")) {
                     continue;
                 }
                 String title = item.getValue().get("title").asString();

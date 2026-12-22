@@ -1,217 +1,322 @@
 <script setup lang="ts">
-import { DataTable } from '@/components/dataTable'
 import AppIcon from '@/components/appIcon/AppIcon.vue'
-import { pageTabThemeOverrides } from '@/config/NaiveTheme'
+import { useIcon } from '@/components/appIcon/hooks/useIcon'
+import { DataTable } from '@/components/dataTable'
+import PageLoading from '@/components/pageLoading/PageLoading.vue'
+import { pageCardThemeOverrides, pageTabThemeOverrides } from '@/config/NaiveTheme'
 import { formatFileSize } from '@/views/system/file/utils'
+import PluginDetailModal from './components/PluginDetailModal.vue'
+import PluginDropzone from './components/PluginDropzone.vue'
+import PluginIdentity from './components/PluginIdentity.vue'
+import PluginInstallModal from './components/PluginInstallModal.vue'
+import PluginStatus from './components/PluginStatus.vue'
 import { useInstalledPlugins } from './hooks/useInstalledPlugins'
 import { usePluginMarket } from './hooks/usePluginMarket'
 
 defineOptions({ name: 'InstalledPlugins' })
+const { createIcon } = useIcon()
 const {
-  restrictedPlugin, canConfigure, missingGrants, hasPage, needsRiskConsent, riskAccepted, enableDisabled, databaseWrites, activationIssues,
-  user, picker, uploading, installError, detail, showDetail, loadingDetail, detailError, selectedGrants,
-  saving, configError, router, workspaceRoute, capabilityLabel, register, upload, openDetail, saveConfiguration, confirmUninstall,
+  tab, view, canViewPage, canInstall, canView, canUninstall, workspaceRoutes,
+  register, installed, pagination, changePage, changePageSize, loading, error, reload,
+  installSource, detailId, modalTarget, handleInstalled, refreshPlugins, openWorkspace, confirmUninstall,
 } = useInstalledPlugins()
-const { tab, market, loadingMarket, marketError, installing, loadMarket, installFromMarket } =
-  usePluginMarket(openDetail)
+const { market, keyword, plugins, loadingMarket, marketError, loadMarket } = usePluginMarket(tab)
 </script>
 
 <template>
   <div class="plugin-page">
-    <template v-if="user.hasPermission('system:plugin:page')">
-      <n-card :bordered="false" size="small">
-        <div class="market-toolbar">
-          <n-tabs v-model:value="tab" type="segment" size="small" class="market-tabs"
-            :theme-overrides="pageTabThemeOverrides" aria-label="插件管理栏目">
-            <n-tab name="market" :disabled="uploading">插件市场</n-tab>
-            <n-tab name="installed" :disabled="!!installing">已安装</n-tab>
-          </n-tabs>
-          <n-space v-if="tab === 'market'" align="center">
-            <n-button v-if="market" tag="a" :href="market.repositoryUrl" target="_blank" rel="noopener noreferrer" secondary>
-              <template #icon><AppIcon name="external-link" /></template>官方 GitHub 仓库
-            </n-button>
-            <n-button secondary :loading="loadingMarket" :disabled="!!installing" @click="loadMarket">
-              <template #icon><AppIcon name="refresh-cw" /></template>刷新
-            </n-button>
-          </n-space>
-        </div>
-      </n-card>
-      <n-alert v-if="tab === 'installed'" type="info">仅支持 API 4 声明式 ZIP。插件不能执行 Java 类或页面脚本，所有授权都在启用时逐项确认。</n-alert>
-      <template v-if="tab === 'market'">
-        <n-alert v-if="marketError" type="error">{{ marketError }}</n-alert>
-        <n-card v-if="loadingMarket" :bordered="false"><n-spin size="small" /> 正在读取市场清单…</n-card>
-        <div v-else-if="market?.plugins.length" class="market-grid">
-          <n-card v-for="plugin in market.plugins" :key="plugin.pluginId + '@' + plugin.version" :title="plugin.name">
-            <template #header-extra>
-              <n-space :size="6">
-                <n-tag size="small" type="success" :bordered="false">官方</n-tag>
-                <n-tag size="small">{{ plugin.version }}</n-tag>
-              </n-space>
+    <template v-if="canViewPage">
+      <n-tabs v-model:value="tab" type="segment" size="small" class="whim-page-tabs"
+        :theme-overrides="pageTabThemeOverrides" role="tablist" aria-label="插件管理栏目">
+        <n-tab name="installed" role="tab" tabindex="0" :aria-selected="tab === 'installed'"
+          @keydown.enter.space.prevent="tab = 'installed'">
+          <AppIcon name="package-check" />已安装
+        </n-tab>
+        <n-tab name="market" role="tab" tabindex="0" :aria-selected="tab === 'market'"
+          @keydown.enter.space.prevent="tab = 'market'">
+          <AppIcon name="store" />插件市场
+        </n-tab>
+        <template #suffix>
+          <n-flex align="center" justify="end" :size="8" class="tools">
+            <template v-if="tab === 'installed'">
+              <n-button-group aria-label="切换视图">
+                <n-button :type="view === 'cards' ? 'primary' : 'default'" secondary
+                  aria-label="卡片视图" title="卡片视图" :aria-pressed="view === 'cards'"
+                  :disabled="loading" @click="view = 'cards'">
+                  <template #icon><AppIcon name="layout-grid" /></template>
+                </n-button>
+                <n-button :type="view === 'table' ? 'primary' : 'default'" secondary
+                  aria-label="表格视图" title="表格视图" :aria-pressed="view === 'table'"
+                  :disabled="loading" @click="view = 'table'">
+                  <template #icon><AppIcon name="list" /></template>
+                </n-button>
+              </n-button-group>
+              <n-button class="whim-button--with-icon" secondary :loading="loading"
+                :render-icon="createIcon('refresh-cw')" @click="reload">刷新</n-button>
             </template>
-            {{ plugin.description }}
-            <template #footer>
-              <n-tag v-if="plugin.installed" type="success" size="small">已安装</n-tag>
-              <n-button v-else-if="user.hasPermission('system:plugin:install')" type="primary" size="small"
-                :disabled="!!installing" :loading="installing === plugin" @click="installFromMarket(plugin)">
-                <template #icon><AppIcon name="download" /></template>安装
-              </n-button>
+            <template v-else>
+              <n-input v-model:value="keyword" clearable class="search" placeholder="搜索插件" aria-label="搜索插件">
+                <template #prefix><AppIcon name="search" /></template>
+              </n-input>
+              <n-button v-if="market" tag="a" :href="market.repositoryUrl" target="_blank" rel="noopener noreferrer"
+                class="whim-button--with-icon" secondary :render-icon="createIcon('external-link')">官方仓库</n-button>
+              <n-button class="whim-button--with-icon" secondary :loading="loadingMarket"
+                :render-icon="createIcon('refresh-cw')" @click="loadMarket">刷新</n-button>
             </template>
-          </n-card>
-        </div>
-        <n-card v-else-if="market" :bordered="false">
-          <n-empty :description="market.catalogAvailable ? '暂无上架插件' : '未找到公开的 catalog.json 市场清单'" />
-        </n-card>
-      </template>
-      <n-alert v-if="tab === 'installed' && installError" type="error" closable @close="installError = ''">{{ installError }}</n-alert>
-      <DataTable v-if="tab === 'installed'" @register="register">
-        <template #toolbarBefore>
-          <template v-if="user.hasPermission('system:plugin:install')">
-            <input ref="picker" hidden type="file" accept=".zip,application/zip" @change="upload" />
-            <n-button type="primary" :loading="uploading" @click="picker?.click()">
-              <template #icon><AppIcon name="upload" /></template>安装本地 ZIP
-            </n-button>
-          </template>
+            <n-button v-if="canInstall" type="primary" class="whim-button--with-icon"
+              :render-icon="createIcon('upload')" @click="installSource = 'local'">本地安装</n-button>
+          </n-flex>
         </template>
-        <template #empty><n-empty description="暂无已安装插件" /></template>
-      </DataTable>
-    </template>
-    <n-card v-else><n-empty description="暂无插件列表查看权限" /></n-card>
+      </n-tabs>
 
-    <n-drawer v-model:show="showDetail" :width="'min(540px, 100vw)'">
-      <n-drawer-content title="插件详情" closable>
-        <n-spin v-if="loadingDetail" />
-        <n-alert v-else-if="detailError" type="error">{{ detailError }}</n-alert>
-        <n-space v-else-if="detail" vertical :size="20">
-          <n-descriptions :title="detail.installation.name" bordered :column="1" size="small">
-            <n-descriptions-item label="插件标识">{{ detail.installation.pluginId }}</n-descriptions-item>
-            <n-descriptions-item label="版本">{{ detail.installation.version }}</n-descriptions-item>
-            <n-descriptions-item label="来源">
-              <n-tag v-if="detail.installation.official" type="success" size="small">官方 · GitHub 仓库已核验</n-tag>
-              <n-tag v-else type="warning" size="small">第三方 · 未核验为官方包</n-tag>
-            </n-descriptions-item>
-            <n-descriptions-item label="状态">{{ detail.installation.enabled ? '已启用' : '已安装，未启用' }}</n-descriptions-item>
-            <n-descriptions-item label="已授权能力">{{ detail.installation.grantedCapabilityCount }} 项</n-descriptions-item>
-            <n-descriptions-item label="包大小">{{ formatFileSize(detail.installation.packageSize) }}</n-descriptions-item>
-            <n-descriptions-item label="SHA-256"><code>{{ detail.installation.sha256 }}</code></n-descriptions-item>
-            <n-descriptions-item label="支持的平台 API">{{ detail.manifest.supportedApiVersions.join('、') }}</n-descriptions-item>
-          </n-descriptions>
-          <n-alert v-if="restrictedPlugin && (activationIssues.length || detail.databaseIssue)"
-            :type="activationIssues.length ? 'warning' : 'info'"
-            :title="activationIssues.length ? '启用前需要处理' : '可不授予数据库权限'">
-            <n-space vertical size="small">
-              <span v-for="issue in activationIssues" :key="issue">{{ issue }}</span>
-              <span v-if="detail.databaseIssue && !detail.manifest.capabilities['plugin.storage']?.required">
-                <template v-if="!selectedGrants.includes('plugin.storage')">{{ detail.databaseIssue }}。</template>
-                不勾选数据库访问仍可使用其他功能。
-              </span>
-              <n-button size="small" :disabled="saving" @click="openDetail(detail.installation.id)">重新检查</n-button>
-            </n-space>
+      <DataTable v-if="tab === 'installed' && view === 'table'" @register="register">
+        <template #toolbarBefore>
+          <div class="section-title table-title">
+            <h2>我的插件</h2>
+            <n-tag v-if="pagination && !loading && !error" size="small" round :bordered="false">{{ pagination.itemCount }}</n-tag>
+          </div>
+        </template>
+        <template #empty>
+          <n-empty description="暂无已安装插件">
+            <template #extra><n-button secondary @click="tab = 'market'">浏览插件市场</n-button></template>
+          </n-empty>
+        </template>
+      </DataTable>
+
+      <n-card v-else :theme-overrides="pageCardThemeOverrides" content-style="padding: 10px"
+        :aria-busy="tab === 'installed' ? loading : loadingMarket">
+        <template v-if="tab === 'installed'">
+          <div class="section-title">
+            <h2>我的插件</h2>
+            <n-tag v-if="pagination && !loading && !error" size="small" round :bordered="false">{{ pagination.itemCount }}</n-tag>
+          </div>
+          <n-alert v-if="error" type="error">
+            {{ error }}
+            <template #action><n-button secondary @click="reload">重试</n-button></template>
           </n-alert>
-          <section>
-            <h3>插件提供的操作</h3>
-            <n-list v-if="Object.keys(detail.manifest.operations).length" bordered>
-              <n-list-item v-for="(op, code) in detail.manifest.operations" :key="code">
-                <n-thing :title="op.title" :description="code">
-                  <template v-if="op.action">
-                    <span v-if="op.action === 'page'">宿主工作区</span>
-                    <span v-else class="scope">{{ capabilityLabel(op.action) }}</span>
-                    <n-tag v-if="op.acceptFile" size="small">可上传附件</n-tag>
-                    <n-tag v-if="op.public" type="warning" size="small">允许匿名访问</n-tag>
-                  </template>
-                </n-thing>
-              </n-list-item>
-            </n-list>
-            <n-text v-else depth="3">未声明操作</n-text>
-          </section>
-          <section>
-            <h3>申请的宿主权限</h3>
-            <n-list v-if="Object.keys(detail.manifest.capabilities).length" bordered>
-              <n-list-item v-for="(cap, code) in detail.manifest.capabilities" :key="code">
-                <n-thing :title="capabilityLabel(code)" :description="code">
-                  <template #header-extra><n-tag size="small">{{ cap.required ? '必需' : '可选' }}</n-tag></template>
-                  {{ cap.reason }}
-                </n-thing>
-              </n-list-item>
-            </n-list>
-            <n-text v-else depth="3">未申请数据能力</n-text>
-          </section>
-          <section v-if="detail.manifest.database" class="database-policy">
-            <h3>MySQL 访问范围</h3>
-            <n-alert :type="databaseWrites ? 'warning' : 'info'" class="database-notice"
-              :title="databaseWrites ? '申请写入权限 · ' + databaseWrites : '仅申请查询权限'">
-              授权后，宿主逐条审核并执行数据库操作。访问系统表、删表、清空表、物理删除和批量修改都会被拦截。
-              <span v-if="databaseWrites">请展开下方表名，核对允许写入的字段和操作。</span>
-            </n-alert>
-            <n-collapse>
-              <n-collapse-item v-for="(table, name) in detail.manifest.database" :key="name" :title="name">
-                <n-text depth="2">
-                  {{ { role: '按操作对应的角色范围过滤', owner: '只允许本人数据', sequence: '共享版本计数，只增不减' }[table.scope] }}
-                </n-text>
-                <n-list>
-                  <n-list-item v-for="(rule, code) in table.operations" :key="code">
-                    <strong>{{ detail.manifest.operations[code]?.title || code }}</strong>
-                    <n-tag v-if="rule.public" size="small" type="warning">公开只读 · 仅限已发布</n-tag>
-                    <div v-if="rule.select">查询　{{ rule.select.join('、') }}</div>
-                    <div v-if="rule.insert">新增　{{ rule.insert.join('、') }}</div>
-                    <div v-if="rule.update">修改　{{ rule.update.join('、') }}</div>
-                    <div v-if="rule.delete">允许按主键逻辑删除</div>
-                  </n-list-item>
-                </n-list>
-              </n-collapse-item>
-            </n-collapse>
-          </section>
-          <section v-if="canConfigure && restrictedPlugin && Object.keys(detail.manifest.capabilities).length" class="scope">
-            <h3>启用授权</h3>
-            <p>仅批准勾选的权限。网络仅允许读取所列地址，不跟随跳转。个人附件限当前版本和上传账号。</p>
-            <n-checkbox-group v-model:value="selectedGrants" :disabled="saving">
-              <n-space vertical>
-                <n-checkbox v-for="(cap, code) in detail.manifest.capabilities" :key="code" :value="code">
-                  {{ capabilityLabel(code) }}（{{ cap.required ? '必需' : '可选' }}）
-                </n-checkbox>
-              </n-space>
-            </n-checkbox-group>
-            <n-text v-if="missingGrants.length" type="warning">
-              请确认必需授权 {{ missingGrants.join('、') }}
-            </n-text>
-          </section>
-          <n-alert v-if="needsRiskConsent" type="warning" title="第三方插件运行风险">
-            <n-space vertical>
-              <span>请核对来源、操作和申请范围。确认仅对本次安装包有效，无法授予原生调用或任意文件、网络访问。</span>
-              <n-checkbox v-if="canConfigure" v-model:checked="riskAccepted" :disabled="saving">
-                我已了解风险，同意运行此版本的插件
-              </n-checkbox>
-            </n-space>
-          </n-alert>
-          <section v-if="canConfigure">
-            <n-alert v-if="configError" type="error">{{ configError }}</n-alert>
-            <n-space style="margin-top: 12px">
-              <n-button v-if="restrictedPlugin" type="primary" :loading="saving" :disabled="enableDisabled" @click="saveConfiguration(true)">
-                {{ detail.installation.enabled ? '保存授权' : '启用插件' }}
+          <PageLoading v-else-if="loading && !installed.length" />
+          <n-spin v-else-if="installed.length" :show="loading" :size="28">
+            <div class="catalog">
+              <n-card v-for="plugin in installed" :key="plugin.id" class="plugin-card"
+                :theme-overrides="pageCardThemeOverrides" content-style="padding: 0">
+                <article class="plugin">
+                  <div class="overview">
+                    <PluginIdentity :plugin="plugin" />
+                    <PluginStatus :enabled="plugin.enabled" />
+                  </div>
+                  <div class="metadata">
+                    <span><AppIcon name="shield-check" />已授权 {{ plugin.grantedCapabilityCount }} 项</span>
+                    <span><AppIcon name="hard-drive" />{{ formatFileSize(plugin.packageSize) }}</span>
+                  </div>
+                  <div class="actions">
+                    <n-text depth="3" class="date"><AppIcon name="clock-3" />{{ plugin.createTime }}</n-text>
+                    <n-flex align="center" :size="8">
+                      <n-button v-if="plugin.enabled && workspaceRoutes.has('Plugin_' + plugin.pluginId)"
+                        type="info" secondary @click="openWorkspace(plugin)">
+                        <template #icon><AppIcon name="external-link" /></template>打开
+                      </n-button>
+                      <n-button v-if="canView" type="info" secondary @click="detailId = plugin.id">
+                        <template #icon><AppIcon name="settings-2" /></template>管理
+                      </n-button>
+                      <n-tooltip v-if="canUninstall">
+                        <template #trigger>
+                          <n-button secondary type="error" aria-label="卸载"
+                            :render-icon="createIcon('trash-2')" @click="confirmUninstall(plugin)" />
+                        </template>
+                        卸载
+                      </n-tooltip>
+                    </n-flex>
+                  </div>
+                </article>
+              </n-card>
+              <PluginDropzone v-if="canInstall" tile @select="installSource = $event" />
+            </div>
+          </n-spin>
+          <n-empty v-else class="empty" description="暂无已安装插件">
+            <template #icon><AppIcon name="package-open" /></template>
+            <template #extra>
+              <n-button type="primary" secondary @click="tab = 'market'">
+                <template #icon><AppIcon name="store" /></template>浏览插件市场
               </n-button>
-              <n-button v-if="detail.installation.enabled" :disabled="saving" @click="saveConfiguration(false)">停用</n-button>
-            </n-space>
-          </section>
-          <n-alert v-if="!restrictedPlugin" type="info">
-            此版本使用旧协议，已禁止执行。原安装记录和业务数据保留，仅支持 API 4 声明式安装包。
+            </template>
+          </n-empty>
+          <PluginDropzone v-if="canInstall && !installed.length && !loading && !error" @select="installSource = $event" />
+          <n-pagination v-if="pagination && (pagination.itemCount ?? 0) > 10" v-bind="pagination"
+            class="pagination" :disabled="loading" :page-slot="5"
+            @update:page="changePage" @update:page-size="changePageSize" />
+        </template>
+
+        <template v-else>
+          <div class="section-title">
+            <h2>官方插件</h2>
+            <n-tag v-if="market && !loadingMarket" size="small" round :bordered="false">{{ plugins.length }}</n-tag>
+          </div>
+          <n-alert v-if="marketError" type="error">
+            {{ marketError }}
+            <template #action><n-button secondary @click="loadMarket">重试</n-button></template>
           </n-alert>
-          <n-button v-if="hasPage && detail.installation.enabled && workspaceRoute"
-            @click="router.push({ name: workspaceRoute })">打开插件</n-button>
-          <n-button v-if="user.hasPermission('system:plugin:uninstall')" type="error" secondary
-            :disabled="saving" @click="confirmUninstall(detail.installation)">卸载此版本</n-button>
-        </n-space>
-      </n-drawer-content>
-    </n-drawer>
+          <PageLoading v-else-if="loadingMarket" />
+          <div v-else-if="plugins.length" class="catalog">
+            <n-card v-for="plugin in plugins" :key="plugin.pluginId + '@' + plugin.version"
+              class="plugin-card" :theme-overrides="pageCardThemeOverrides" content-style="padding: 0">
+              <article class="plugin market-plugin">
+                <PluginIdentity :plugin="plugin" />
+                <n-text depth="2" class="description">{{ plugin.description }}</n-text>
+                <div v-if="plugin.installed || canInstall" class="actions market-actions">
+                  <n-button v-if="plugin.installed" type="success" secondary @click="tab = 'installed'">
+                    <template #icon><AppIcon name="circle-check" /></template>已安装
+                  </n-button>
+                  <n-button v-else-if="canInstall" type="primary" @click="installSource = plugin">
+                    <template #icon><AppIcon name="download" /></template>安装
+                  </n-button>
+                </div>
+              </article>
+            </n-card>
+          </div>
+          <n-empty v-else-if="market?.plugins.length" class="empty" description="没有匹配的插件">
+            <template #extra><n-button secondary @click="keyword = ''">清空搜索</n-button></template>
+          </n-empty>
+          <n-empty v-else-if="market" class="empty"
+            :description="market.catalogAvailable ? '暂无上架插件' : '未找到公开的 catalog.json 市场清单'" />
+        </template>
+      </n-card>
+
+      <PluginInstallModal v-if="canInstall" v-model="installSource" :to="modalTarget" @installed="handleInstalled" />
+      <PluginDetailModal v-if="canView" v-model="detailId" :to="modalTarget" :workspace-routes="workspaceRoutes"
+        @configured="refreshPlugins" @open="openWorkspace" @uninstall="confirmUninstall" />
+    </template>
+    <n-card v-else :theme-overrides="pageCardThemeOverrides">
+      <n-empty class="empty" description="暂无插件列表查看权限" />
+    </n-card>
   </div>
 </template>
 
 <style scoped>
-.scope, .scope :deep(.n-checkbox__label), :deep(.n-thing-header__title) { overflow-wrap: anywhere; unicode-bidi: isolate; }
-.database-policy { overflow-wrap: anywhere; line-height: 1.8; }
-.database-notice { margin-bottom: 12px; }
-.plugin-page { display: grid; gap: 12px; min-width: 0; }
-.market-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
-.market-tabs { width: 224px; max-width: 100%; }
-.market-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; }
-h3 { margin: 0 0 8px; font-size: 15px; }
-code { overflow-wrap: anywhere; }
+.plugin-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  container-type: inline-size;
+}
+
+.overview, .actions, .section-title, .metadata, .date, .metadata span {
+  display: flex;
+  align-items: center;
+}
+
+.overview, .actions {
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.actions, .metadata {
+  flex-wrap: wrap;
+}
+
+.tools {
+  max-width: 100%;
+}
+
+.search {
+  width: 220px;
+  max-width: 100%;
+}
+
+.section-title {
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.table-title {
+  margin-bottom: 0;
+}
+
+h2 {
+  font-size: inherit;
+  font-weight: var(--font-weight-strong);
+}
+
+.catalog {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: 12px;
+}
+
+.plugin-card {
+  container-type: inline-size;
+}
+
+.plugin {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.overview {
+  min-width: 0;
+}
+
+.metadata {
+  color: var(--text-color-2);
+  gap: 8px 24px;
+}
+
+.metadata span, .date {
+  gap: 6px;
+}
+
+.description {
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  margin-top: auto;
+  border-top: 1px solid var(--divider-color);
+  padding-top: 12px;
+}
+
+.market-actions {
+  justify-content: flex-end;
+}
+
+.pagination {
+  margin-top: 16px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.empty {
+  padding: 42px 0;
+}
+
+@container (min-width: 900px) {
+  .market-plugin {
+    display: grid;
+    grid-template-columns: minmax(250px, 28%) 1fr auto;
+    align-items: center;
+    gap: 32px;
+  }
+
+  .market-actions {
+    margin-top: 0;
+    padding-top: 0;
+    border: 0;
+    gap: 24px;
+  }
+}
+
+@container (max-width: 660px) {
+  .search {
+    width: 100%;
+  }
+}
+
+@container (max-width: 380px) {
+  .plugin {
+    padding: 14px;
+  }
+}
 </style>

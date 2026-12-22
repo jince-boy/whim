@@ -19,9 +19,10 @@ import java.util.Map;
 final class HostChannel {
     private final DataInputStream input;
     private final DataOutputStream output;
+    private final Thread owner = Thread.currentThread();
     private String requestId;
     private final JsonMapper mapper = JsonMapper.builder()
-            .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
+            .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY, DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
 
     /**
      * 读取一条有界的消息。
@@ -47,7 +48,10 @@ final class HostChannel {
      */
     JsonNode receiveRequest() throws IOException {
         JsonNode request = receive();
-        requestId = request.get("requestId").asString();
+        requestId = request.path("requestId").asString("");
+        if (!requestId.matches("[a-fA-F0-9]{32}")) {
+            throw new IOException("宿主请求标识无效");
+        }
         return request;
     }
 
@@ -65,6 +69,34 @@ final class HostChannel {
         output.writeInt(bytes.length);
         output.write(bytes);
         output.flush();
+    }
+
+    /**
+     * 在当前操作的管道上请求一项宿主服务，禁止启动或停止阶段借用用户授权。
+     *
+     * @param service 服务标识
+     * @param input 参数
+     * @return 宿主返回的数据
+     * @throws IOException 管道已关闭或回调响应无效
+     * @throws IllegalArgumentException 宿主拒绝本次业务请求
+     */
+    JsonNode call(String service, Object input) throws IOException {
+        if (Thread.currentThread() != owner) {
+            throw new IOException("宿主能力仅允许在本次请求线程使用");
+        }
+        send(Map.of("type", "host", "service", service, "input", input));
+        JsonNode response = receive();
+        if (!requestId.equals(response.path("requestId").asString(""))) {
+            throw new IOException("插件服务响应与当前操作不匹配");
+        }
+        // 用普通业务异常结束当前调用。具体拒绝原因由宿主返回，不向插件暴露内部信息。
+        if (response.path("rejected").asBoolean(false)) {
+            throw new IllegalArgumentException("宿主拒绝本次服务请求");
+        }
+        if (!response.has("data")) {
+            throw new IOException("插件服务响应缺少数据");
+        }
+        return response.get("data");
     }
 
 }

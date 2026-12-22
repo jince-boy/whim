@@ -1,14 +1,16 @@
 import { computed, onActivated, onDeactivated, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { downloadAttachment, fetchWorkspace, invoke } from './api'
-import type { Workspace } from './types'
+import type { JavaWorkspace, Workspace } from './types'
 
 /** 页面只解释宿主声明的字段，绝不导入插件资源。 */
 export function useWorkspace() {
   const route = useRoute()
   const pluginId = computed(() => /^\/plugins\/([a-z][A-Za-z0-9]{0,63})$/.exec(route.path)?.[1] ?? '')
   const active = ref(true)
+  const reloadKey = ref(0)
   const workspace = shallowRef<Workspace>()
+  const application = shallowRef<JavaWorkspace>()
   const collection = computed(() => Object.entries(workspace.value?.operations ?? {}).find(([, item]) => item.view))
   const error = ref('')
   const selected = ref('')
@@ -21,10 +23,16 @@ export function useWorkspace() {
   const result = ref('')
   let invocation: AbortController | undefined
 
+  /** 重新从宿主加载当前授权和版本，不重放原页面的写请求。 */
+  function reloadWorkspace() {
+    reloadKey.value++
+  }
+
   onActivated(() => { active.value = true })
   onDeactivated(() => { active.value = false })
-  watch([pluginId, active], async ([id, visible], _previous, onCleanup) => {
+  watch([pluginId, active, reloadKey], async ([id, visible], _previous, onCleanup) => {
     workspace.value = undefined
+    application.value = undefined
     selected.value = ''
     error.value = ''
     if (!id || !visible) return
@@ -38,7 +46,11 @@ export function useWorkspace() {
       const response = await fetchWorkspace(id, controller.signal)
       if (controller.signal.aborted) return
       if (response.code !== 200) throw new Error(response.message)
-      if (response.data.pageFormat !== 'whim.actions.v1') throw new Error('已拒绝旧版插件页面')
+      if (response.data.pageFormat === 'whim.java') {
+        application.value = response.data
+        return
+      }
+      if (response.data.pageFormat !== 'whim.actions.v1') throw new Error('暂不支持此插件的页面格式')
       workspace.value = response.data
       selected.value = choices.value[0]?.value ?? ''
     } catch (cause) {
@@ -97,5 +109,5 @@ export function useWorkspace() {
     }
   }
 
-  return { workspace, pluginId, collection, error, selected, action, choices, fields, pending, result, selectFile, submit }
+  return { workspace, application, pluginId, collection, error, selected, action, choices, fields, pending, result, selectFile, submit, reloadWorkspace }
 }

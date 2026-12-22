@@ -1,0 +1,119 @@
+import { computed, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
+import { darkTheme } from 'naive-ui'
+import { useAuthStore } from '@/stores/modules/auth'
+import { useThemeStore } from '@/stores/modules/theme'
+import { message } from '@/plugins'
+import type { ApiResponse } from '@/api'
+import { mountPluginFrame, type PluginAccess } from '../../../../../packages/plugin-sdk/src/host'
+import { fetchWorkspace, invoke } from './api'
+import type { JavaWorkspace } from './types'
+
+/** 只在宿主侧调用带登录态的业务网关，子页面持有当前授权的操作名。 */
+export function useJavaWorkspace(props: { pluginId: string; workspace: JavaWorkspace }) {
+  const theme = useThemeStore()
+  const auth = useAuthStore()
+  const container = useTemplateRef<HTMLElement>('container')
+  const choices = computed(() => Object.entries(props.workspace.registration.pages)
+    .map(([key, page]) => ({ value: key, label: page.title || key })))
+  const page = ref(choices.value[0]?.value)
+  const error = ref('')
+  const controller = new AbortController()
+  let frame: ReturnType<typeof mountPluginFrame> | undefined
+  let timer: number | undefined
+  let checking = false
+
+  function close(reason: string) {
+    error.value = reason
+    frame?.dispose()
+    frame = undefined
+    controller.abort()
+    clearTimeout(timer)
+  }
+
+  const access = computed<PluginAccess>(() => ({
+    operations: Object.keys(props.workspace.registration.operations),
+    publicBase: new URL((import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '') + '/pluginPublic/', location.origin).href,
+    language: 'zh-CN',
+    theme: {
+      dark: theme.getTheme === darkTheme,
+      primaryColor: theme.config.primaryColor,
+      tableBordered: theme.config.tableBordered,
+    },
+    menus: choices.value.map(item => ({ page: item.value, title: item.label })),
+  }))
+
+  // 网关对每次操作即时验权；空闲页面也要主动撤下过期文档，不重试任何业务写入。
+  async function checkRelease() {
+    if (controller.signal.aborted || checking) return
+    checking = true
+    clearTimeout(timer)
+    try {
+      const { data, code } = await fetchWorkspace(props.pluginId, controller.signal)
+      if (controller.signal.aborted) return
+      if (code !== 200 || data.pageFormat !== 'whim.java' || data.activation !== props.workspace.activation ||
+        data.origin !== props.workspace.origin || data.revision !== props.workspace.revision ||
+        JSON.stringify(data.registration) !== JSON.stringify(props.workspace.registration)) {
+        close('插件版本或授权已变更，请重新打开页面')
+        return
+      }
+      timer = window.setTimeout(checkRelease, 15000)
+    } catch {
+      if (!controller.signal.aborted) close('当前插件已停用或连接不可用，请重新打开页面')
+    } finally {
+      checking = false
+    }
+  }
+
+  /** 同一登录用户只显示当前版本的插件纯文本，授权变化由服务端重新裁定。 */
+  function handleEvent(event: Event) {
+    if (!(event instanceof CustomEvent) || typeof event.detail !== 'string') return
+    try {
+      const data = JSON.parse(event.detail)
+      if (data?.digest !== props.workspace.revision) return
+      if (event.type === 'plugin.changed') void checkRelease()
+      else if (typeof data.message === 'string') message.info(`${props.workspace.name} · ${data.message}`)
+    } catch {
+      // 非法事件不参与权限判断。
+    }
+  }
+
+  window.addEventListener('plugin.changed', handleEvent, { signal: controller.signal })
+  window.addEventListener('plugin.message', handleEvent, { signal: controller.signal })
+
+  watch([container, page], ([element, selected]) => {
+    frame?.dispose()
+    frame = undefined
+    if (!element || !selected || controller.signal.aborted) return
+    const workspace = props.workspace
+    try {
+      frame = mountPluginFrame(element, {
+        pluginId: props.pluginId,
+        page: selected,
+        title: workspace.name,
+        digest: workspace.revision,
+        origin: workspace.origin,
+        registration: workspace.registration,
+        access: access.value,
+        onError: cause => close(cause.message),
+        async invoke({ pluginId, digest, page, operation, input, signal, file }) {
+          const command = { pluginId, revision: digest, activation: workspace.activation, page, operation, input }
+          const result = await invoke<unknown>(command, signal, file)
+          if (result.code !== 200) throw new Error(result.message)
+          const payload = result.data
+          // 插件控制器既可返回项目 Result，也可返回普通业务值。
+          if (payload && typeof payload === 'object' && 'code' in payload && typeof payload.code === 'number' &&
+            'message' in payload && typeof payload.message === 'string') return payload as ApiResponse
+          return result
+        },
+      })
+    } catch (cause) {
+      close(cause instanceof Error ? cause.message : '无法打开隔离页面')
+    }
+  }, { flush: 'post' })
+
+  watch(access, value => frame?.update(value))
+  watch(() => auth.getToken, () => close('登录会话已变更，请重新打开页面'), { flush: 'sync' })
+  if (page.value) timer = window.setTimeout(checkRelease, 15000)
+  onScopeDispose(() => close(''))
+  return { page, choices, error }
+}

@@ -1,22 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<project xmlns="http://maven.apache.org/POM/4.0.0"
-         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+<project xmlns="http://maven.apache.org/POM/4.0.0">
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>com.whim</groupId>
         <artifactId>whim-framework</artifactId>
         <version>${revision}</version>
     </parent>
-
     <artifactId>whim-plugin-sdk</artifactId>
-    <version>0.4.0</version>
-    <description>Whim 插件开发者公共契约</description>
-
+    <version>0.5.0-SNAPSHOT</version>
+    <description>Whim 独立 Java 插件的开发框架和启动配置</description>
+    <properties>
+        <!-- SDK 本身不能再次进入框架集合。 -->
+        <whim.framework.export>false</whim.framework.export>
+    </properties>
     <dependencies>
         <dependency>
-            <groupId>tools.jackson.core</groupId>
-            <artifactId>jackson-databind</artifactId>
+            <groupId>com.whim</groupId>
+            <artifactId>whim-framework-runtime</artifactId>
+            <type>pom</type>
+            <version>${revision}</version>
         </dependency>
         <dependency>
             <groupId>org.projectlombok</groupId>
@@ -24,26 +26,4 @@
             <scope>provided</scope>
         </dependency>
     </dependencies>
-
-    <build>
-        <plugins>
-            <!-- 对外发布的 POM 使用实际版本，插件项目可以单独解析 SDK。 -->
-            <plugin>
-                <groupId>org.codehaus.mojo</groupId>
-                <artifactId>flatten-maven-plugin</artifactId>
-                <version>1.10.1</version>
-                <configuration>
-                    <flattenMode>clean</flattenMode>
-                </configuration>
-                <executions>
-                    <execution>
-                        <phase>process-resources</phase>
-                        <goals>
-                            <goal>flatten</goal>
-                        </goals>
-                    </execution>
-                </executions>
-            </plugin>
-        </plugins>
-    </build>
 </project>

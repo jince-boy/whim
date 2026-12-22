@@ -22,7 +22,8 @@
 在仓库根目录使用 JDK 25、Maven 和 Node.js 22.12+。首次构建或更新 SDK 后执行以下命令。
 
 ```powershell
-mvn -pl whim-framework/whim-plugin-sdk -am clean install -DskipTests
+mvn -pl whim-framework/whim-plugin-contract -am clean install -DskipTests
+mvn -f whim-framework/whim-plugin-sdk/legacy/pom.xml clean install -DskipTests
 Set-Location plugins/app-package/frontend
 npm ci --ignore-scripts
 npm run package

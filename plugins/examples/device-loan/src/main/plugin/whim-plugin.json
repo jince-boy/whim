@@ -1,0 +1,9 @@
+{
+  "pluginId": "deviceLoan",
+  "version": "${project.version}",
+  "name": "设备领用",
+  "capabilities": {
+    "organization.read": { "required": true, "reason": "获取当前用户可见的部门，用于登记设备归属" }
+  },
+  "backendEntry": "example.whim.device.DevicePlugin"
+}

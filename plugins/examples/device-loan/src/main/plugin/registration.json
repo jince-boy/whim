@@ -1,0 +1,17 @@
+{
+  "pages": {
+    "devices": {
+      "title": "设备台账",
+      "permission": "page",
+      "entry": "frontend/index.html",
+      "operations": ["available", "page", "departments", "add", "borrow"]
+    }
+  },
+  "operations": {
+    "available": { "title": "统计可领用数量", "method": "GET", "path": "/device/available" },
+    "page": { "title": "查看设备台账", "method": "GET", "path": "/device/page" },
+    "add": { "title": "新增设备", "method": "POST", "path": "/device/add" },
+    "borrow": { "title": "领用设备", "method": "POST", "path": "/device/borrow" },
+    "departments": { "title": "查看可选部门", "method": "GET", "path": "/device/departments" }
+  }
+}

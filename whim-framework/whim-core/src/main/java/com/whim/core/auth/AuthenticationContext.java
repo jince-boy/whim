@@ -25,6 +25,16 @@ public interface AuthenticationContext {
     boolean isLogin();
 
     /**
+     * 校验当前登录会话是否已完成指定服务的二次认证，未接入该能力时拒绝。
+     *
+     * @param service 二次认证服务名
+     * @return 当前会话是否通过二次认证
+     */
+    default boolean isSafe(String service) {
+        return false;
+    }
+
+    /**
      * 获取当前会话的有效性检查器，供长连接在请求线程之外验证原登录身份。
      *
      * @return 只验证原会话且不延长其活跃期的检查器

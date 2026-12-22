@@ -21,6 +21,17 @@ import java.util.function.BooleanSupplier;
 public class AuthContext implements AuthenticationContext {
 
     /**
+     * 由当前账号体系检查二次认证，不向插件传递令牌和验证密钥。
+     *
+     * @param service 二次认证服务名
+     * @return 当前会话是否已通过验证
+     */
+    @Override
+    public boolean isSafe(String service) {
+        return getRequiredCurrentStpLogic().isSafe(service);
+    }
+
+    /**
      * 获取当前登录用户信息。
      *
      * @return 当前登录用户信息

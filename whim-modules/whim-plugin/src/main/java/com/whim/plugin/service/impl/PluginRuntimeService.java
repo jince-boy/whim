@@ -50,6 +50,7 @@ public class PluginRuntimeService {
     private final PluginPackagePartService packages;
     private final PluginMenuService menus;
     private final PluginWorkerClient worker;
+    private final PluginReleaseService releases;
     private final PluginDatabasePolicy policy;
     private final PluginDatabaseGateway gateway;
     private final PluginCatalogService catalog;
@@ -77,6 +78,7 @@ public class PluginRuntimeService {
             throw new IllegalArgumentException("安装记录不存在");
         }
         JsonNode manifest = mapper.readTree(plugin.getManifest());
+        boolean javaPackage = "java".equals(plugin.getPackageKind());
         if (!change.getEnabled()) {
             if (!plugin.getEnabled()) {
                 return;
@@ -86,6 +88,11 @@ public class PluginRuntimeService {
                     .set(InstalledPlugin::getRuntimePage, null)
                     .set(InstalledPlugin::getRuntimeGrants, "[]").set(InstalledPlugin::getGrantedCapabilityCount, 0)
                     .update(new InstalledPlugin());
+            if (javaPackage) {
+                releases.stopAfterCommit(plugin);
+                menus.updatePluginMenus(plugin.getPluginId(), manifest, false);
+                return;
+            }
             worker.stopAfterCommit(plugin.getId());
             if (manifest.has("frontendEntry") || manifest.path("manifestVersion").asInt(0) == 2) {
                 menus.updatePluginMenus(plugin.getPluginId(), manifest, false);
@@ -99,7 +106,9 @@ public class PluginRuntimeService {
         if (accepted == null && !plugin.matchesOfficialPackage(digests)) {
             throw new AccessDeniedException("未核验为官方插件，请刷新详情并确认第三方插件运行风险");
         }
-        policy.validateManifest(manifest);
+        if (!javaPackage) {
+            policy.validateManifest(manifest);
+        }
         Set<String> grants = change.getGrants();
         JsonNode requested = manifest.get("capabilities");
         if (grants.stream().anyMatch(code -> !requested.has(code))
@@ -110,6 +119,10 @@ public class PluginRuntimeService {
         if (!plugin.getPluginId().equals(manifest.get("pluginId").asString())
                 || !plugin.getVersion().equals(manifest.get("version").asString())) {
             throw new AccessDeniedException("插件标识或版本与安装包不一致");
+        }
+        if (javaPackage) {
+            releases.activate(plugin, change);
+            return;
         }
         if (grants.contains("plugin.storage")) {
             gateway.verifyTables(plugin.getSha256(), manifest);
@@ -139,7 +152,8 @@ public class PluginRuntimeService {
     public void uninstallPlugin(Long id) {
         // 与运行调用争用同一安装行，确保已开始的操作先完成，卸载提交后不能再发起调用。
         InstalledPlugin plugin = installations.lambdaQuery().select(InstalledPlugin::getId, InstalledPlugin::getPluginId,
-                        InstalledPlugin::getEnabled, InstalledPlugin::getManifest)
+                        InstalledPlugin::getEnabled, InstalledPlugin::getManifest, InstalledPlugin::getPackageKind,
+                        InstalledPlugin::getSha256)
                 .eq(InstalledPlugin::getId, id).last("FOR UPDATE").one();
         if (plugin == null) {
             throw new IllegalArgumentException("插件安装记录不存在");
@@ -152,7 +166,11 @@ public class PluginRuntimeService {
         } else if (plugin.getEnabled()) {
             menus.updatePluginMenus(plugin.getPluginId(), mapper.readTree(plugin.getManifest()), false);
         }
-        worker.stopAfterCommit(id);
+        if ("java".equals(plugin.getPackageKind())) {
+            releases.stopAfterCommit(plugin);
+        } else {
+            worker.stopAfterCommit(id);
+        }
         packages.deletePackageParts(id);
         // 逻辑删除保留安装审计，须显式释放活动版本唯一键并清除运行内容和授权。
         installations.lambdaUpdate().eq(InstalledPlugin::getId, id)
@@ -177,6 +195,9 @@ public class PluginRuntimeService {
                 .eq(InstalledPlugin::getEnabled, true).one();
         if (plugin == null) {
             throw new IllegalArgumentException("插件尚未启用");
+        }
+        if ("java".equals(plugin.getPackageKind())) {
+            return releases.getWorkspace(plugin, pluginId);
         }
         JsonNode manifest = getActiveManifest(plugin, pluginId);
         Set<String> grants = getGrants(plugin);
@@ -232,6 +253,9 @@ public class PluginRuntimeService {
     @Transactional(rollbackFor = Exception.class, timeout = 30)
     public JsonNode invokePlugin(PluginOperationDTO command, MultipartFile file) {
         InstalledPlugin plugin = getActivePlugin(command.getPluginId(), false);
+        if ("java".equals(plugin.getPackageKind())) {
+            return releases.invoke(plugin, command, file);
+        }
         return execute(plugin, command, file, null);
     }
 
@@ -263,7 +287,9 @@ public class PluginRuntimeService {
     @Transactional(rollbackFor = Exception.class, timeout = 30)
     public JsonNode getPublicResult(Map<String, String> query) {
         PluginOperationDTO command = getPublicCommand(query);
-        return execute(getActivePlugin(command.getPluginId(), true), command, null, "query");
+        InstalledPlugin plugin = getActivePlugin(command.getPluginId(), true);
+        return "java".equals(plugin.getPackageKind()) ? releases.invokePublic(plugin, command, "publicQuery")
+                : execute(plugin, command, null, "query");
     }
 
     /**
@@ -276,6 +302,12 @@ public class PluginRuntimeService {
     public PluginAttachment getPublicAttachment(Map<String, String> query) {
         PluginOperationDTO command = getPublicCommand(query);
         InstalledPlugin plugin = getActivePlugin(command.getPluginId(), true);
+        if ("java".equals(plugin.getPackageKind())) {
+            JsonNode result = releases.invokePublic(plugin, command, "publicDownload");
+            // 插件只选择己方业务附件，文件名、实际存储对象和响应头均由宿主提供。
+            return result.isNull() ? null : attachments.getAttachment(plugin.getAttachmentOwnerId(),
+                    result.path("fileKey").asString(""), true);
+        }
         JsonNode result = execute(plugin, command, null, "download");
         return result.isNull() ? null : attachments.getAttachment(plugin.getId(), result.get("fileKey").asString(), true);
     }

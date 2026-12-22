@@ -1,3 +1,15 @@
+import type { PluginRegistration } from '../../../../../packages/plugin-sdk/src/protocol'
+
+export interface JavaWorkspace {
+  pageFormat: 'whim.java'
+  name: string
+  version: string
+  revision: string
+  activation: string
+  origin: string
+  registration: PluginRegistration
+}
+
 export interface Workspace {
   pageFormat: 'whim.actions.v1'
   name: string
@@ -78,6 +90,8 @@ export interface CollectionFormProps {
 }
 
 export interface PluginCommand {
+  page?: string
+  activation?: string
   pluginId: string
   revision: string
   operation: string

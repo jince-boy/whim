@@ -1,8 +1,8 @@
 import { downloadFile, request, RequestMethod } from '@/api'
-import type { PluginCommand, Workspace } from './types'
+import type { JavaWorkspace, PluginCommand, Workspace } from './types'
 
 export function fetchWorkspace(pluginId: string, signal: AbortSignal) {
-  return request<Workspace>('/system/plugin/workspace', RequestMethod.GET, {
+  return request<Workspace | JavaWorkspace>('/system/plugin/workspace', RequestMethod.GET, {
     params: { pluginId },
     signal,
   })

@@ -14,6 +14,10 @@ import com.whim.plugin.model.entity.InstalledPlugin;
 import com.whim.plugin.model.vo.InstalledPluginDetailVO;
 import com.whim.plugin.model.vo.InstalledPluginVO;
 import com.whim.plugin.runtime.PluginWorkerLauncher;
+import com.whim.plugin.runtime.JavaPluginPackage;
+import com.whim.plugin.runtime.JavaPluginRunner;
+import com.whim.plugin.runtime.PluginReleasePolicy;
+import com.whim.plugin.runtime.PluginSite;
 import com.whim.plugin.service.IInstalledPluginService;
 import com.whim.plugin.support.PluginPackageReader;
 import lombok.RequiredArgsConstructor;
@@ -35,6 +39,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.ZipInputStream;
 
 /**
  * @author Jince
@@ -50,6 +55,9 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
     private final PluginDatabasePolicy policy;
     private final PluginDatabaseGateway gateway;
     private final PluginWorkerLauncher workerLauncher;
+    private final PluginReleasePolicy releases;
+    private final JavaPluginRunner javaRunner;
+    private final PluginSite site;
     private final PluginCatalogService catalog;
     private final PlatformTransactionManager transactionManager;
     private final JsonMapper jsonMapper;
@@ -88,11 +96,25 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
         List<String> issues = new ArrayList<>();
         String databaseIssue = null;
         // 只检查宿主环境和已批准的业务表。未经管理员确认，不导入插件类或启动其代码。
-        if (!plugin.getEnabled() && lambdaQuery().eq(InstalledPlugin::getActivePluginId, plugin.getPluginId())
-                .eq(InstalledPlugin::getEnabled, true).exists()) {
+        InstalledPlugin current = lambdaQuery().eq(InstalledPlugin::getActivePluginId, plugin.getPluginId())
+                .eq(InstalledPlugin::getEnabled, true).one();
+        boolean javaPackage = "java".equals(plugin.getPackageKind());
+        if (!plugin.getEnabled() && current != null && !(javaPackage && "java".equals(current.getPackageKind()))) {
             issues.add("该插件已有其他版本在运行，请先停用旧版本");
         }
-        if (manifest.path("manifestVersion").asInt(0) != 2) {
+        if (javaPackage) {
+            String issue = workerLauncher.getWorkerIssue();
+            if (issue != null) {
+                issues.add(issue);
+            }
+            try {
+                if (!manifest.path("pages").isEmpty()) {
+                    site.getOrigin(plugin.getSha256());
+                }
+            } catch (IllegalArgumentException exception) {
+                issues.add(exception.getMessage());
+            }
+        } else if (manifest.path("manifestVersion").asInt(0) != 2) {
             issues.add("旧版安装包包含可执行入口，已禁止运行。安装记录和业务数据仍保留。");
         } else {
             policy.validateManifest(manifest);
@@ -111,7 +133,10 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
         }
         return new InstalledPluginDetailVO(getInstallationInfo(plugin, catalog.getOfficialDigests()), manifest,
                 plugin.getRuntimeGrants() == null ? jsonMapper.createArrayNode() : jsonMapper.readTree(plugin.getRuntimeGrants()),
-                issues, databaseIssue);
+                issues, databaseIssue, javaPackage && current != null && !plugin.getEnabled() ? current.getSha256() : null,
+                javaPackage && current != null ? current.getVersion() : null,
+                javaPackage ? javaRunner.getProcessId(plugin.getPluginId(), plugin.getSha256()) : null,
+                plugin.getRuntimeError(), javaPackage && current != null ? jsonMapper.readTree(current.getRuntimeGrants()) : null);
     }
 
     /**
@@ -143,13 +168,26 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
             path = Files.createTempFile("whim-plugin-", ".zip");
             file.transferTo(path);
             Path archive = path;
-            JsonNode manifest = PluginPackageReader.readManifest(archive);
-            policy.validateManifest(manifest);
             String digest;
             try (InputStream input = Files.newInputStream(archive)) {
                 digest = DigestUtils.sha256Hex(input);
             }
             InstalledPlugin plugin = new InstalledPlugin();
+            JsonNode manifest;
+            // 旧协议只允许根清单一个条目。两种格式分别严格验包，不能在新包校验失败后降级解释。
+            boolean legacy;
+            try (ZipInputStream zip = new ZipInputStream(Files.newInputStream(archive))) {
+                java.util.zip.ZipEntry first = zip.getNextEntry();
+                legacy = first != null && "whim-plugin.json".equals(first.getName())
+                        && zip.readNBytes(262145).length <= 262144 && zip.getNextEntry() == null;
+            }
+            if (legacy) {
+                manifest = PluginPackageReader.readManifest(archive);
+                policy.validateManifest(manifest);
+            } else {
+                manifest = releases.getManifest(JavaPluginPackage.read(archive, digest));
+            }
+            plugin.setPackageKind(legacy ? "legacy" : "java");
             plugin.setPluginId(manifest.get("pluginId").asString());
             plugin.setVersion(manifest.get("version").asString());
             plugin.setName(manifest.get("name").asString());
@@ -182,6 +220,8 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
                 }
                 return existing.getId();
             }
+        } catch (java.util.zip.ZipException | tools.jackson.core.JacksonException exception) {
+            throw new IllegalArgumentException("插件 ZIP 或元数据格式无效", exception);
         } catch (IOException exception) {
             throw new ServiceException("读取或暂存插件包失败", exception);
         } finally {

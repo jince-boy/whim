@@ -1,0 +1,55 @@
+{
+  "pages": {
+    "releases": {
+      "entry": "frontend/index.html",
+      "title": "软件包管理",
+      "permission": "page",
+      "operations": [
+        "page",
+        "add",
+        "update",
+        "publish",
+        "withdraw",
+        "delete"
+      ]
+    }
+  },
+  "operations": {
+    "page": {
+      "title": "查询版本",
+      "handler": "ReleaseController.getReleasePage"
+    },
+    "add": {
+      "title": "新增草稿",
+      "handler": "ReleaseController.addRelease",
+      "transport": "upload"
+    },
+    "update": {
+      "title": "修改草稿",
+      "handler": "ReleaseController.updateRelease",
+      "transport": "optionalUpload"
+    },
+    "publish": {
+      "title": "上架版本",
+      "handler": "ReleaseController.publishRelease"
+    },
+    "withdraw": {
+      "title": "下架版本",
+      "handler": "ReleaseController.withdrawRelease"
+    },
+    "delete": {
+      "title": "删除版本",
+      "handler": "ReleaseController.deleteRelease"
+    },
+    "checkUpdate": {
+      "title": "检查更新",
+      "handler": "ReleaseController.checkUpdate",
+      "transport": "publicQuery"
+    },
+    "download": {
+      "title": "下载软件包",
+      "handler": "ReleaseController.getDownload",
+      "transport": "publicDownload"
+    }
+  }
+}

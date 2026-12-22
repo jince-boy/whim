@@ -1,0 +1,60 @@
+# Whim 独立插件开发工具
+
+开发包包含命令行工具、Maven 和 Vue 模板、Whim 的 Maven 工件、前端 SDK、管理端静态文件与配套后端。使用 JDK 25、Maven 3.9、Node.js 26 和 npm。首次需要从自己配置的源解析第三方依赖。宿主和插件各自需要的 MySQL、Redis 及存储服务由开发者提供。只在可信本机工程中运行开发命令。
+
+## 新建和构建
+
+在开发包的上级目录运行以下命令。Windows 可用相同的 Node 命令。独立工程不依赖 Whim 源码。开发包会将自有 Maven 工件复制到工程的 `.whim/repository`，不改全局配置。IDE 也应使用这个仓库。命令行工具单独从 npm 包安装时，需另行提供 Maven 仓库或先安装后端 SDK。首次构建要下载第三方依赖，离线模式仅适用于已填充的对应仓库。
+
+```sh
+node whim-kit/whim-plugin.mjs doctor
+node whim-kit/whim-plugin.mjs init invoice-tools invoiceTools
+cd invoice-tools
+node ../whim-kit/whim-plugin.mjs install
+node ../whim-kit/whim-plugin.mjs build
+node ../whim-kit/whim-plugin.mjs check
+node ../whim-kit/whim-plugin.mjs verify ../whim-kit/whim-start.jar
+```
+
+`init` 不覆盖已有目录。第三个参数可指定其他前端 SDK 的 tgz 路径。`install` 读取锁文件，`sync` 编译控制器并生成 `src/main/plugin/registration.json`，`check` 检查登记是否过期并执行 Vue 类型检查。`build` 自动同步路由、检查类型、构建页面和 JAR，输出 `target/*.zip` 与同名 `.sha256`。依赖已缓存时可追加 `--offline`。`verify` 启动内置隔离运行器并执行就绪检查，未传登录态，受保护业务须到真实工作区验证。
+
+`plugin.project.json` 声明页面入口、访问权限、操作标题及 `Controller.方法名`。工具用 JDK Class-File API 读取编译后的 `@RestController`、类级 `@RequestMapping`、方法的 `@GetMapping` 等单路径映射。普通操作要求 `@SystemCheckPermission("plugin:插件标识:操作码")`，每个操作最多接收一个请求对象。权限、页面、路由重复或缺失时停止打包。宿主会再次核对归档，启动时再用 Spring 实际映射检查。
+
+## 集成调试
+
+准备独立开发库与 Redis，指定 `MYSQL_DB`、`MYSQL_USER`、`MYSQL_PASSWORD`、`MYSQL_HOST`、`MYSQL_PORT`、`REDIS_HOST`、`REDIS_PORT` 和 `REDIS_DB`。后端会在指定的宿主库上执行 Flyway。使用本地文件目录保存上传的附件。需要数据库的插件另外通过 `WHIM_PLUGIN_GRANT_DIRECTORY` 指定仅部署方可写的授权目录，按 ZIP 完整摘要单独配置账号。首次启用依赖部署环境支持的 Windows AppContainer 或 Linux Landlock 与 seccomp。
+
+在插件根目录分别打开三个终端，保持以下三个进程运行。Ctrl+C 结束相应进程。若 8089 已占用，在启动宿主和管理端的两个终端中设置相同的 `WHIM_DEV_PORT`，例如在 PowerShell 中执行 `$env:WHIM_DEV_PORT = '23181'`。两者会一起改用该端口。
+
+```sh
+node ../whim-kit/whim-plugin.mjs host
+node ../whim-kit/whim-plugin.mjs admin
+node ../whim-kit/whim-plugin.mjs dev
+```
+
+访问 `http://localhost:5173` 登录真实管理端，在插件管理中上传刚构建的 ZIP、核对权限并启用，打开工作区。宿主和管理端分别使用 `127.0.0.1:8089` 和 `localhost:5173`。只有本次启动指定的归档摘要使用 `http://127.0.0.1:5174` 的 Vite 页面，支持 Vue 组件热更新。更改路由、权限或 Java 接口后重新构建并安装。开发模式为启动时固定的本地工程提供调试，切换被信任的构建须重新启动开发宿主。生产宿主的普通在线升级没有这个要求。
+
+需要调试自己编写的 Java 代码时，用 `host --debug-own-code` 启动开发宿主。仅对已审查的自有工程使用。该选项会让对应摘要的工作进程以本机用户权限运行，允许 IDE 控制该进程。后端只在 `dev` 与 `pluginLocal` 同时启用、`prod` 未启用且回环监听时接受本机调试配置。IDEA 打开生成的 Maven 工程，创建 Remote JVM Debug，连接 `127.0.0.1:5005`，在 `AmountService.convertAmount` 设断点并从工作区换算金额。单次调用含排队上限 20 秒，超时后须核对操作结果并重新启用。禁止在生产、共享机器或未审查的第三方项目上开此选项。
+
+## 独立库准备和升级
+
+本地命令的授权文件使用 `{"javaGrants":{"完整摘要":{...}}}`。每一项包含 `services`、`database`、`migrationUsername`、`migrationPassword`。`database` 提供 host、port、schema、username、password。运行账号只有本库的 SELECT、INSERT、UPDATE、DELETE。迁移账号另需 CREATE、ALTER、DROP、INDEX、REFERENCES。宿主与工作进程信任对应的 MySQL TLS CA，主机名须与证书一致。不要将授权、口令、生产配置或私钥放入插件项目或 ZIP。
+
+```sh
+node ../whim-kit/whim-plugin.mjs verify ../whim-kit/whim-start.jar --grants /private/grants.json --prepare
+node ../whim-kit/whim-plugin.mjs verify ../whim-kit/whim-start.jar --grants /private/grants.json --prepare --from /private/old.zip OLD_SHA256
+```
+
+以上分别是初装与升级两种独立用法。两者都要求空白候选库。升级时在同一文件内配置新旧两个摘要，暂停开发源库写入。命令重放历史、复制快照、应用新增迁移，保留原库。可在末尾追加成对的操作名与请求 JSON 文件。已准备的开发库复用时去掉 `--prepare` 和 `--from`。后台首次启用也要求空库，请为命令演练和后台启用分别分配数据库。
+
+## 维护者构建开发包
+
+从 Whim 根目录先构建框架、宿主、前端 SDK 与管理端，以下命令生成全新目录。打包前核实开发配置、站点设置及工件来源，仅在内部交付配套开发环境。开发包不包含用户的 Maven settings、第三方依赖缓存和数据库口令文件。
+
+```sh
+mvn -B -ntp -pl whim-framework/whim-plugin-parent,whim-start -am -Dmaven.test.skip=true package
+pnpm --dir whim-vue exec vite build --outDir target/production-build
+npm --prefix whim-vue/packages/plugin-sdk run build
+npm pack ./whim-vue/packages/plugin-sdk --pack-destination whim-vue/packages/plugin-sdk/target
+node tools/plugin-dev/create-kit.mjs tools/plugin-dev/target/whim-kit
+```

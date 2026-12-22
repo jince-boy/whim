@@ -41,14 +41,3 @@ const { tabs, searchFields, canViewConfigs, canRefreshCache, refreshingCache, ha
     <n-card v-else><n-empty description="暂无配置查询权限" /></n-card>
   </div>
 </template>
-
-<style scoped>
-:deep(.n-tabs-nav) {
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-:deep(.n-tabs-nav__suffix) {
-  margin-inline-start: auto;
-}
-</style>

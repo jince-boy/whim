@@ -1,0 +1,10 @@
+target/
+frontend/dist/
+frontend/node_modules/
+frontend/*.tgz
+.env*
+*.local.*
+.grants/
+.whim/
+data/
+logs/

@@ -1,27 +1,79 @@
-# Whim Vue 插件开发 SDK 0.4.0
+# Whim Vue 插件 SDK
 
-[软件包管理工程](../../../plugins/app-package/README.md)提供完整的 TypeScript、Vue 和 Java 示例。开发项目使用 Vue 3.5、Vite 和 `@whim/plugin-sdk`。Vue 入口从 `@whim/plugin-sdk/build` 导入 `buildPlugin` 并传入根组件。构建阶段执行 Vue 组件以提取声明，页面只允许使用下述 SDK 布局。宿主不加载插件脚本。
+`@whim/plugin-sdk` 提供独立 Vue 应用入口、Whim 公共组件与 Hooks、请求和授权上下文。`0.5.0-dev.0` 是当前 npm 开发包的版本号。它不代表插件系统已经发布稳定协议。使用旧版 JSON 声明的项目可查阅[原工具说明](../plugin-sdk-legacy/README.md)。
 
-| 组件 | 职责 |
+## 构建和安装
+
+在 Whim 根目录执行以下命令。Node 26、pnpm 和前端依赖版本与 [whim-vue](../../package.json) 保持一致。
+
+```sh
+pnpm --dir whim-vue install --frozen-lockfile
+cd whim-vue/packages/plugin-sdk
+npm pack --pack-destination ../../../plugins/examples/device-loan/frontend
+```
+
+`npm pack` 自动执行 SDK 构建。生成的 `whim-plugin-sdk-0.5.0-dev.0.tgz` 可复制到任意独立工程安装。独立工程使用 npm 包中的 ESM、CSS 和类型声明，构建时无需访问宿主源码。示例已经声明本地包依赖，后续命令见[设备领用](../../../plugins/examples/device-loan/README.md)。要单独生成 `dist/`，在 `whim-vue` 下运行 `pnpm build:plugin-sdk`。
+
+## 创建页面
+
+在 `vite.config.ts` 使用 `definePluginConfig()`。它接入 Vue，使用相对资源路径并输出到 `dist/`。在 `index.html` 放置 `<div id="app"></div>` 并引入 `src/main.ts`。
+
+```ts
+import { definePluginConfig } from '@whim/plugin-sdk/vite'
+
+export default definePluginConfig()
+```
+
+[入口](../../../plugins/examples/device-loan/frontend/src/main.ts)加载自己的样式，指定清单中的插件 ID 和注册表中的页面。SDK 等待宿主授权，随后在 iframe 内创建独立 Vue、Pinia、内存路由和 Naive UI 上下文。`routes` 可注册插件内部的更多路由，`setup(app, pinia, router)` 可安装私有依赖。请在入口捕获连接错误。单独打开 HTML 不会获得登录身份。
+
+```ts
+import { mountPluginApp } from '@whim/plugin-sdk'
+import '@whim/plugin-sdk/style.css'
+import Devices from './views/devices/index.vue'
+
+mountPluginApp({ pluginId: 'deviceLoan', page: 'devices', root: Devices })
+  .catch(error => { document.getElementById('app')!.textContent = error.message })
+```
+
+| 功能 | 开发方式 |
 | --- | --- |
-| `PluginCollection` | 关联后台列表操作，指定标题、分组字段、初始分组和当前记录标题 |
-| `PluginState` | 状态值及其显示名称 |
-| `PluginColumn`、`PluginDetail` | 按声明顺序显示的列和额外详情 |
-| `PluginMetric` | 引用列表查询的统计输出 |
-| `PluginAction` | 将新增、编辑、发布、撤回、删除按钮绑定到后台操作，可按状态显示 |
-| `PluginForm`、`PluginField` | 多个操作共享表单，字段可声明多行输入或编辑时锁定 |
+| 表格和表单 | 通过 `DataTable`、`TableAction`、`SearchForm`、`useDataTable`、`useSearchForm` 和 `useFormDialog` 沿用后台写法。表单暴露 `formRef`、`formModel` |
+| 公共组件 | 同包导出图标、图标选择、图片裁剪、密码输入、页面加载等公开入口。Naive UI 组件从 `naive-ui` 按需导入 |
+| 登录与权限 | `useUserStore().hasPermission('plugin:deviceLoan:add')` 读取当前页面获准操作。`displayName`、`roleCode` 只含宿主主动授权的内容。界面隐藏按钮不替代服务端鉴权 |
+| 状态和主题 | `usePluginContext().value` 读取页面、语言和菜单快照。`useThemeStore()` 提供主题与表格边框。使用插件自己的 Pinia 保存业务状态 |
+| 字典和消息 | `useDictStore()` 提供 `getDictOptions`、`getDictNumberOptions`、`getDictData`。`message`、`useModal` 等只在当前页面内显示 |
 
-开发工程的 Vue 代码可复用子组件、常量与 TypeScript 类型。按钮显示和输入框锁定只控制页面交互，操作前提、授权与写入条件由 Java 工程声明并由宿主执行。表单字段类型、限制和标题来自请求模型。SDK 会核对字段、操作码、状态、分组和统计引用。
+## 请求和系统服务
 
-## 构建与打包
+[业务请求](../../../plugins/examples/device-loan/frontend/src/views/devices/hooks/api.ts)用方法和路径匹配[操作注册表](../../../plugins/examples/device-loan/src/main/plugin/registration.json)。GET 传 `params`，其余方法传 `data`，可传 `signal` 取消。业务结果是 `ApiResponse<T>`，检查 `code`。连接失败、未授权、超时等错误会拒绝 Promise。
 
-在[示例前端](../../../plugins/app-package/frontend/)中执行 `npm ci --ignore-scripts` 后，`npm run build` 做类型检查、编译 Vue 并生成 `dist/whim-page.json`。`npm run package` 会先构建后端和前端，再调用 `whim-plugin .. --project`。请仅在开发机上构建可信源码。
+```ts
+import { request, RequestMethod, type TablePage } from '@whim/plugin-sdk'
+import type { Device } from './types'
 
-打包命令支持两种输入。
+const result = await request<TablePage<Device>>('/device/page', RequestMethod.GET, {
+  params: { pageNum: 1, pageSize: 20 },
+})
+```
 
-- `whim-plugin <工程目录> --project` 读取工程清单、`backend/target/whim-operations.json` 和 `frontend/dist/whim-page.json`，生成 `dist/whim-plugin.json` 供审核。
-- `whim-plugin <清单目录>` 使用已有的完整 API 4 清单，适用于单文件插件。
+比如 `/device/departments` 匹配 `departments`，宿主按已安装版本调用插件 Java 控制器。控制器通过注入的 `OrganizationService` 获取允许读取的部门，宿主执行系统权限和数据范围检查。前端不需要宿主 Cookie、令牌或系统服务 URL。避免在 JSON 中把长整型主键转换为 JS 数字。
 
-两种模式都只将根目录的 `whim-plugin.json` 放入安装包 `dist/<目录名>-<版本号>.zip`，打印 SHA-256。打包前将 UTF-8 清单的换行统一为 LF。宿主在安装时重新验证结构与能力依赖。
+## 文件和公开地址
 
-参见[清单结构与授权说明](../../../whim-framework/whim-plugin-sdk/README.md)。
+在[独立工程](../../../tools/plugin-dev/README.md)中为需要文件的写操作登记 `transport` 为 `upload` 或 `optionalUpload`，并申请 `files.upload`。前端调用 `request('/release/add', RequestMethod.POST, { data, file })`。`file` 是独立的浏览器 File，限定为非空且最多 20 MiB。保留旧文件时省略 `file` 并使用可选上传操作。不要在 `data` 中传递 `attachment` 或存储位置。
+
+需要展示客户端访问地址时，使用 `usePluginContext().value.publicBase` 作为带网关前缀的公开地址。公开操作不进入管理页注册表。具体写法见[更新地址](../../../plugins/app-package-java/frontend/src/views/releases/components/UpdateLinks.vue)。
+
+## 宿主接入
+
+`@whim/plugin-sdk/host` 只供可信页面容器调用。`mountPluginFrame(container, options)` 接收已经审核的站点来源、插件 ID、SHA-256 小写摘要、页面、标题、注册表、当前访问范围和真实 `invoke` 函数。类型见[宿主入口](src/host.ts)和[通信定义](src/protocol.ts)。
+
+- 每份安装摘要独占一个资源来源，站点根目录对应 ZIP 的 `frontend/`。使用与后台分站的 HTTPS 地址，本机调试允许回环 HTTP。来源由部署方分配，插件不能指定。宿主负责配置隔离域、Cookie 范围、CSP、嵌入限制、跨站请求防护与静态文件校验。SDK 只检查不同源和传输协议。
+- `access.operations` 必须是宿主按当前账号、插件授权和版本计算的操作名。SDK 再与 `pages[page].operations` 取交集。消息握手校验来源、窗口、插件、摘要、页面和随机会话。数据经专用 `MessagePort` 传输，限制每页 16 个并发、单个请求 64 KiB、响应或上下文 1 MiB、握手 15 秒、请求 30 秒。
+- `invoke({ pluginId, digest, page, operation, input, signal })` 由宿主接入已授权的运行器网关。仅转发固定操作和单个参数对象。网关必须重新检查启用状态、摘要、页面、当前用户、操作和请求参数。禁止把插件传来的字段展开成宿主 HTTP 配置。取消请求无法保证已提交的写入回滚。
+- 主题、语言、授权或字典变化时调用返回值的 `update(access)`。撤销操作会中止对应请求。退出登录、切换账号、关闭页面、切换版本、停用或卸载时立即 `dispose()`，并在服务端撤销授权。已发送的数据无法从第三方代码中收回。
+- 管理后台已接入上传、启用、工作区和操作网关。部署方式见[在线管理说明](../../../docs/插件在线管理.md)。页面可在注册表中用 `title` 指定名称，用 `permission` 选择本页访问操作，省略时取本页第一个操作。首个页面的访问操作同时作为插件菜单权限。
+
+## 扩展公共能力
+
+[构建脚本](scripts/build.mjs)按目录自动发现 `whim-vue/src/components/*/index.ts`、`hooks/*/index.ts`、`utils/*/index.ts`。新增或扩展公共模块时在其入口导出组件、函数和类型，然后重新打包。页面私有文件留在业务目录。框架作者需审查新增入口的依赖；涉及宿主状态或数据的功能要提供隔离适配或使用已授权服务。构建只拷贝公共目录及共享契约和主题，使用插件的请求、用户、字典、主题和消息适配，独立执行类型检查。

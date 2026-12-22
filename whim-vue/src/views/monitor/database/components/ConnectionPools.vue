@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { pageCardThemeOverrides } from '@/config/NaiveTheme'
+import PageLoading from '@/components/pageLoading/PageLoading.vue'
 import AppIcon from '@/components/appIcon/AppIcon.vue'
 import MonitorTrend from '@/components/monitorTrend/MonitorTrend.vue'
 import { useConnectionPoolMonitor } from '../hooks/useConnectionPoolMonitor'
@@ -17,7 +18,7 @@ const { loading, failed, refresh, monitor } = useConnectionPoolMonitor()
       </template>
       <n-alert v-if="failed" type="warning">采集失败，自动刷新已暂停。点击刷新可重试。</n-alert>
       <n-text v-if="monitor" depth="3">当前实例 · 最近采样 {{ monitor.time }} · 每 5 秒刷新</n-text>
-      <n-skeleton v-else-if="loading" text :repeat="2" />
+      <PageLoading v-else-if="loading" />
     </n-card>
     <template v-if="monitor">
       <template v-for="pool in monitor.pools" :key="pool.name">

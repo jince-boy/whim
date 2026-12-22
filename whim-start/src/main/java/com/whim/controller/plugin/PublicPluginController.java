@@ -51,6 +51,7 @@ public class PublicPluginController {
         response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
         PluginAttachment attachment = runtime.getPublicAttachment(parameters);
         if (attachment == null) {
+            response.setStatus(HttpStatus.NOT_FOUND.value());
             return Result.error(HttpStatus.NOT_FOUND, "暂无可下载的版本");
         }
         runtime.downloadAttachment(attachment, response);

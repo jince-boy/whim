@@ -19,4 +19,9 @@ public class InstalledPluginDetailVO {
     List<String> activationIssues;
     /** 仅在申请存储能力且未通过检查时返回原因，可选能力可以取消勾选。 */
     String databaseIssue;
+    String previousDigest;
+    String activeVersion;
+    Long processId;
+    String runtimeError;
+    JsonNode activeGrants;
 }

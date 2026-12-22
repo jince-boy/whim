@@ -167,6 +167,12 @@ sa-token:
 # 请求加密：首次启动自动生成私钥并持久保存，前端运行时自动获取公钥。
 whim:
   plugin:
+    # 独立站点和授权目录由部署环境提供。未配置时不开放第三方页面。
+    admin-origin: ${WHIM_PLUGIN_ADMIN_ORIGIN:}
+    site-origin: ${WHIM_PLUGIN_SITE_ORIGIN:}
+    site-bind: ${WHIM_PLUGIN_SITE_BIND:127.0.0.1}
+    site-port: ${WHIM_PLUGIN_SITE_PORT:8090}
+    grant-directory: ${WHIM_PLUGIN_GRANT_DIRECTORY:}
     # 仅登记后端已审核过静态数据库操作的 API 4 安装包 SHA-256；空列表禁止插件访问数据库。
     database-digests:
       - 945abb3b16ebdd5e86e85258210954597022fc4726d736629fb9331a2a19753b

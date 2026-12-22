@@ -211,10 +211,18 @@ defineExpose({ reload, getTableInstance })
           <n-alert v-if="binding?.error.value" type="error">{{ binding.error.value }}</n-alert>
           <n-data-table
             ref="tableRef"
+            :aria-busy="tableProps?.loading"
             v-bind="{ tableLayout: 'fixed', 'aria-label': title, ...$attrs, ...tableProps }"
           >
             <template v-if="$slots.default" #default><slot /></template>
-            <template v-if="$slots.empty" #empty><slot name="empty" /></template>
+            <!-- 加载时由表格原生动画占位，避免空状态中的按钮仍可被键盘选中。 -->
+            <template v-if="tableProps?.loading" #empty>
+              <div aria-hidden="true" style="height: 64px" />
+            </template>
+            <template v-else-if="binding?.error.value" #empty>
+              <n-button secondary @click="reload">重试</n-button>
+            </template>
+            <template v-else-if="$slots.empty" #empty><slot name="empty" /></template>
             <template v-if="$slots.loading" #loading><slot name="loading" /></template>
           </n-data-table>
         </n-space>

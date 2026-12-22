@@ -281,11 +281,16 @@
                 <artifactId>whim-system</artifactId>
                 <version>${revision}</version>
             </dependency>
-            <!-- 插件开发者 SDK 使用独立的发布版本 -->
+            <!-- 宿主只依赖轻量契约，独立运行器与开发工程使用同一套框架。 -->
+            <dependency>
+                <groupId>com.whim</groupId>
+                <artifactId>whim-plugin-contract</artifactId>
+                <version>${revision}</version>
+            </dependency>
             <dependency>
                 <groupId>com.whim</groupId>
                 <artifactId>whim-plugin-sdk</artifactId>
-                <version>0.4.0</version>
+                <version>0.5.0-SNAPSHOT</version>
             </dependency>
             <!-- 插件进程及宿主管理模块 -->
             <dependency>
@@ -321,7 +326,32 @@
     </profiles>
 
     <build>
+        <pluginManagement>
+            <plugins>
+                <!-- 保留依赖管理和编译设置，仅将发布 POM 中的 CI 版本替换成实际值。 -->
+                <plugin>
+                    <groupId>org.codehaus.mojo</groupId>
+                    <artifactId>flatten-maven-plugin</artifactId>
+                    <version>1.10.1</version>
+                    <configuration>
+                        <flattenMode>resolveCiFriendliesOnly</flattenMode>
+                        <updatePomFile>true</updatePomFile>
+                    </configuration>
+                    <executions>
+                        <execution>
+                            <phase>process-resources</phase>
+                            <goals><goal>flatten</goal></goals>
+                        </execution>
+                    </executions>
+                </plugin>
+            </plugins>
+        </pluginManagement>
         <plugins>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>flatten-maven-plugin</artifactId>
+                <inherited>false</inherited>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>

@@ -1,6 +1,6 @@
 package com.whim;
 
-import lombok.SneakyThrows;
+import com.whim.plugin.runtime.PluginRunnerCommand;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -9,6 +9,7 @@ import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
 import java.net.InetAddress;
+import java.net.UnknownHostException;
 
 /**
  * @author Jince
@@ -23,12 +24,28 @@ public class WhimApplication {
      *
      * @param args 启动参数
      */
-    @SneakyThrows
     static void main(String[] args) {
+        // 运行器命令复用生产包和系统沙箱，不能顺带启动 Web 服务或连接宿主业务库。
+        if (args.length > 0 && "--plugin-runner".equals(args[0])) {
+            int status = PluginRunnerCommand.run(args);
+            if (status != 0) {
+                System.exit(status);
+            }
+            return;
+        }
         // JDK 仅在首次初始化代理选择器时读取此开关，须在 Spring 和 HTTP 客户端启动前设置。
         System.getProperties().putIfAbsent("java.net.useSystemProxies", "true");
         ConfigurableApplicationContext run = SpringApplication.run(WhimApplication.class, args);
         ConfigurableEnvironment environment = run.getEnvironment();
+        String address;
+        try {
+            address = InetAddress.getLocalHost().getHostAddress();
+        } catch (UnknownHostException exception) {
+            // 隔离网络可能没有主机名解析服务，地址展示失败不应中断已启动的宿主。
+            LoggerFactory.getLogger(WhimApplication.class).info("应用已启动，本地地址 http://localhost:{}",
+                    environment.getProperty("server.port"));
+            return;
+        }
         LoggerFactory.getLogger(WhimApplication.class).info("""
                         
                         ------------------------------------------
@@ -37,7 +54,7 @@ public class WhimApplication {
                         ------------------------------------------
                         """,
                 environment.getProperty("server.port"),
-                InetAddress.getLocalHost().getHostAddress(),
+                address,
                 environment.getProperty("server.port"));
     }
 

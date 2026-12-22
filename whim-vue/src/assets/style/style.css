@@ -73,11 +73,20 @@ samp {
 
 /* 页面标签栏直接继承布局的主题色，首次渲染即可使用正确的边框颜色。 */
 .whim-page-tabs > .n-tabs-nav {
+  flex-wrap: wrap;
+  gap: 8px;
   padding: 8px;
   background-color: var(--card-color);
   border: 1px solid var(--divider-color);
   border-radius: 8px;
   transition: background-color 0.3s, border-color 0.3s;
+}
+
+.whim-page-tabs > .n-tabs-nav > .n-tabs-nav__suffix {
+  margin-inline-start: auto;
+  padding-inline-start: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .whim-page-tabs > .n-tabs-nav > .n-tabs-rail {

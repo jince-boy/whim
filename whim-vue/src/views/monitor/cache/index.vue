@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { pageCardThemeOverrides } from '@/config/NaiveTheme'
+import PageLoading from '@/components/pageLoading/PageLoading.vue'
 import MonitorTrend from '@/components/monitorTrend/MonitorTrend.vue'
 import AppIcon from '@/components/appIcon/AppIcon.vue'
 import { useCacheMonitor } from './hooks/useCacheMonitor'
@@ -41,7 +42,7 @@ const { canView, loading, failed, overview, trends, refresh } = useCacheMonitor(
             </n-statistic>
           </div>
         </template>
-        <n-skeleton v-else-if="loading" text :repeat="2" />
+        <PageLoading v-else-if="loading" />
       </n-card>
 
       <template v-if="overview">

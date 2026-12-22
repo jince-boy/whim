@@ -1,0 +1,2 @@
+com.whim.json.config.JacksonConfig
+org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration

@@ -26,4 +26,8 @@ public class PluginActivationDTO {
     /** 操作者明确接受风险后由页面绑定本次看到的第三方安装包，禁止跨版本复用确认。 */
     @Pattern(regexp = "[0-9a-f]{64}", message = "插件风险确认摘要格式错误")
     private String acceptedRiskSha256;
+
+    /** 在线替换必须显式确认原活动版本，避免把新安装误操作成升级。 */
+    @Pattern(regexp = "[0-9a-f]{64}", message = "待替换版本摘要无效")
+    private String previousDigest;
 }

@@ -1,4 +1,5 @@
 import { lightTheme, type GlobalThemeOverrides } from 'naive-ui'
+import tinycolor from 'tinycolor2'
 
 // 默认主色直接取自 Naive UI，深色模式使用组件库对应的原生配色。
 export const defaultPrimaryColor = lightTheme.common.primaryColor
@@ -50,4 +51,22 @@ export const lightThemeOverrides: GlobalThemeOverrides = {
 
 export const darkThemeOverrides: GlobalThemeOverrides = {
   ...commonThemeOverrides,
+}
+
+/** 宿主和插件使用相同的主题配色与按钮悬停、按下效果。 */
+export function getThemeOverrides(dark: boolean, primaryColor: string): GlobalThemeOverrides {
+  const defaults = dark ? darkThemeOverrides : lightThemeOverrides
+  if (primaryColor === defaultPrimaryColor) return defaults
+  const primary = tinycolor(primaryColor)
+  const hover = primary.clone().lighten(5).toHexString()
+  return {
+    ...defaults,
+    common: {
+      ...defaults.common,
+      primaryColor: primary.toHexString(),
+      primaryColorHover: hover,
+      primaryColorPressed: primary.clone().darken(10).toHexString(),
+      primaryColorSuppl: hover,
+    },
+  }
 }

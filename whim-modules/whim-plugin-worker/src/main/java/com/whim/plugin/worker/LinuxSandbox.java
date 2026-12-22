@@ -53,6 +53,11 @@ final class LinuxSandbox {
             if (arguments.length != 1 || !"isolated".equals(arguments[0])) {
                 throw new IOException("插件启动阶段无效");
             }
+            // JDK 在首次初始化网络类时探测内核能力。只在可信启动阶段完成探测，
+            // 不保留套接字，后续插件仍不能执行 socket、connect 或 bind。
+            try (java.net.Socket probe = new java.net.Socket()) {
+                probe.supportedOptions();
+            }
             restrictSystemCalls(arena);
         }
     }

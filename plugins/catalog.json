@@ -2,9 +2,9 @@
   {
     "pluginId": "appPackage",
     "name": "软件包管理",
-    "version": "3.0.0",
-    "description": "管理鸿蒙、iOS、安卓和 Windows 版本，支持发布、撤回、检查更新和受控附件下载。需要平台 API 4。",
-    "file": "app-package-3.0.0.zip",
-    "sha256": "945abb3b16ebdd5e86e85258210954597022fc4726d736629fb9331a2a19753b"
+    "version": "4.0.1",
+    "description": "管理鸿蒙、iOS、安卓和 Windows 版本，支持发布、撤回、检查更新和受控附件下载。",
+    "file": "app-package-4.0.1.zip",
+    "sha256": "283c5b3debbdbc4686f16562452d8bf7108abcf9bcfd88ca516a3f5702d1651f"
   }
 ]

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { pageCardThemeOverrides } from '@/config/NaiveTheme'
+import PageLoading from '@/components/pageLoading/PageLoading.vue'
 import AppIcon from '@/components/appIcon/AppIcon.vue'
 import MonitorTrend from '@/components/monitorTrend/MonitorTrend.vue'
 import { useApiMonitor } from './hooks/useApiMonitor'
@@ -28,7 +29,7 @@ const { canView, loading, failed, monitor, columns, rowKey, refresh } = useApiMo
             </n-statistic>
           </div>
         </template>
-        <n-skeleton v-else-if="loading" text :repeat="2" />
+        <PageLoading v-else-if="loading" />
       </n-card>
       <template v-if="monitor">
         <div v-if="monitor.hasTrend" class="trends">

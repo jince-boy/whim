@@ -1,0 +1,6 @@
+{
+  "pluginId": "amountConverter",
+  "version": "0.1.0",
+  "name": "金额转换",
+  "backendEntry": "example.whim.amount.AmountPlugin"
+}

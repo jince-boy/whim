@@ -15,8 +15,11 @@
     <packaging>pom</packaging>
 
     <modules>
+        <module>whim-framework-runtime</module>
         <module>whim-core</module>
+        <module>whim-plugin-contract</module>
         <module>whim-plugin-sdk</module>
+        <module>whim-plugin-parent</module>
         <module>whim-excel</module>
         <module>whim-file</module>
         <module>whim-web</module>
@@ -28,5 +31,50 @@
         <module>whim-sse</module>
         <module>whim-mybatisplus</module>
     </modules>
+
+    <build>
+        <plugins>
+            <!-- Maven 在生命周期前已读取依赖图，新增或删除模块时先同步一次聚合 POM。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <version>3.1.0</version>
+                <inherited>false</inherited>
+                <executions>
+                    <execution>
+                        <id>sync-framework-runtime</id>
+                        <phase>initialize</phase>
+                        <goals><goal>run</goal></goals>
+                        <configuration>
+                            <target xmlns:if="ant:if">
+                                <xslt in="pom.xml" style="runtime.xsl" out="target/framework-runtime.xml" force="true"/>
+                                <condition property="framework.catalog.changed">
+                                    <not>
+                                        <filesmatch file1="target/framework-runtime.xml"
+                                                    file2="whim-framework-runtime/pom.xml" textfile="true"/>
+                                    </not>
+                                </condition>
+                                <condition property="framework.graph.changed">
+                                    <and>
+                                        <istrue value="${session.request.recursive}"/>
+                                        <isset property="framework.catalog.changed"/>
+                                    </and>
+                                </condition>
+                                <copy if:set="framework.catalog.changed" file="target/framework-runtime.xml"
+                                      tofile="whim-framework-runtime/pom.xml"
+                                      overwrite="true" preservelastmodified="true"/>
+                                <fail if="framework.graph.changed"
+                                      message="框架模块已自动同步，请重新执行 Maven 命令以使用更新后的依赖图。"/>
+                            </target>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>flatten-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
 
 </project>

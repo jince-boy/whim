@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
 import { useAuthStore } from './auth'
 import { fetchDictionaryList } from './dict/api'
+import { createDictionaryReader } from '@/utils/dictionary'
 import type { DictDataResult } from '@/views/system/dictData/hooks/types'
 
 /** 登录或刷新浏览器后统一加载一次字典，页面共用内存缓存。 */
@@ -11,25 +12,9 @@ export const useDictStore = defineStore('dict', () => {
   let revision = 0
   let pending: Promise<void> | undefined
 
-  /** 根据类型读取字典选项，缺少该类型时返回空列表。 */
-  function getDictOptions(type: string) {
-    return dictionaries.value.get(type) ?? []
-  }
-
-  /** 将指定类型的字典转换为数字选项，保留后端排序。 */
-  function getDictNumberOptions(type: string) {
-    return getDictOptions(type)
-      .map((item) => ({ label: item.label, value: Number(item.value) }))
-      .filter((item) => Number.isFinite(item.value))
-  }
-
-  /** 根据类型和值查询展示信息，缺失时显示原始值。 */
-  function getDictData(type: string, value: string | number) {
-    return getDictOptions(type).find((item) => item.value === String(value)) ?? {
-      label: String(value),
-      listClass: 'default' as const,
-    }
-  }
+  const { getDictOptions, getDictNumberOptions, getDictData } = createDictionaryReader(
+    (type) => dictionaries.value.get(type) ?? [],
+  )
 
   /** 初始化后直接复用缓存；并发加载合并为一次请求，旧会话响应不会回写。 */
   async function loadDictionaries(): Promise<void> {

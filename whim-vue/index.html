@@ -11,9 +11,33 @@
   <meta name="description" content="%VITE_APP_DESCRIPTION%" />
   <meta name="naive-ui-style" />
   <meta name="vueuc-style" />
+  <style>
+    /* 入口脚本下载期间占位，Vue 挂载后切换为主题内的加载组件。 */
+    .app-starting {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      color-scheme: light dark;
+      background: Canvas;
+    }
+    .app-starting::before {
+      content: "";
+      width: 22px;
+      height: 22px;
+      border: 3px solid #18a058;
+      border-right-color: transparent;
+      border-radius: 50%;
+      animation: app-starting 0.8s linear infinite;
+    }
+    @keyframes app-starting { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) {
+      .app-starting::before { animation: none; }
+    }
+  </style>
 </head>
 <body>
-<div id="app"></div>
+<div id="app"><div class="app-starting" role="status" aria-label="加载中"></div></div>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

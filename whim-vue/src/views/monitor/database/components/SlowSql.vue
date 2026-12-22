@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { pageCardThemeOverrides } from '@/config/NaiveTheme'
+import PageLoading from '@/components/pageLoading/PageLoading.vue'
 import AppIcon from '@/components/appIcon/AppIcon.vue'
 import MonitorTrend from '@/components/monitorTrend/MonitorTrend.vue'
 import { useSlowSqlMonitor } from '../hooks/useSlowSqlMonitor'
@@ -26,7 +27,7 @@ const { minutes, periods, loading, failed, refresh, monitor, columns, rowKey } =
         <n-statistic label="SQL 执行总次数" :value="monitor.executionCount" tabular-nums />
         <n-statistic label="其中慢 SQL 次数" :value="monitor.slowCount" tabular-nums />
       </n-flex>
-      <n-skeleton v-else-if="loading" class="status" text :repeat="2" />
+      <PageLoading v-else-if="loading" />
     </n-card>
     <template v-if="monitor">
       <MonitorTrend title="每分钟慢 SQL 次数" unit="次" :points="monitor.points" :sample-interval="60000" :min-interval="1" />
