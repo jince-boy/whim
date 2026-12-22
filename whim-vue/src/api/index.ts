@@ -18,6 +18,7 @@ const axiosInstance = axios.create({
   timeout: 10000,
 })
 
+const SESSION_INVALID_MESSAGE = '登录信息已失效，请重新登录'
 let redirectingToLogin = false
 
 /** 读取普通响应或 JSON Blob 中的错误信息，保留原始响应数据。 */
@@ -86,7 +87,7 @@ axiosInstance.interceptors.response.use(
   async (response: AxiosResponse<unknown>) => {
     const body = await readResponseBody(response)
     if (body?.code === 401) {
-      const errorMessage = body.message || '登录状态已失效，请重新登录'
+      const errorMessage = body.message || SESSION_INVALID_MESSAGE
       await handleUnauthorized(errorMessage, response.config.headers.get('Authorization'))
       throw new AxiosError(
         errorMessage,
@@ -119,7 +120,7 @@ axiosInstance.interceptors.response.use(
     const unauthorized = error.response?.status === 401 || body?.code === 401
     let errorMessage = '网络连接失败，请检查网络'
     if (unauthorized) {
-      errorMessage = '登录状态已失效，请重新登录'
+      errorMessage = SESSION_INVALID_MESSAGE
     } else if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
       errorMessage = '请求超时，请稍后重试'
     } else if (error.response) {
@@ -173,15 +174,18 @@ export async function subscribeSystemEvents(
           }
           // 模块可由部署关闭；登录失效仍走公共请求层的账号切换保护。
           stop = [401, 403, 404].includes(response.status) || response.ok
-          if (response.status === 401)
-            await handleUnauthorized('登录状态已失效，请重新登录', authorization)
+          if (response.status === 401) {
+            // 重连时的认证失败与普通请求共用后端提示，避免先收到的通用提示掩盖超时原因。
+            const body: Partial<ApiResponse> | null = await response.json().catch(() => null)
+            await handleUnauthorized(body?.message || SESSION_INVALID_MESSAGE, authorization)
+          }
           throw new Error('实时连接未建立')
         },
         onmessage(event) {
           if (signal.aborted) return
           if (event.event === 'sessionInvalidated') {
             stop = true
-            void handleUnauthorized('登录会话已失效，请重新登录', authorization)
+            void handleUnauthorized(SESSION_INVALID_MESSAGE, authorization)
             return
           }
           if (event.event) onEvent(event.event)

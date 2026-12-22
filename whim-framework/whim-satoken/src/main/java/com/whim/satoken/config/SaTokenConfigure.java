@@ -172,7 +172,12 @@ public class SaTokenConfigure implements WebMvcConfigurer {
         return new OnlineSessionIndex(redisson);
     }
 
-    /** 仅转换明确的认证和授权失败，兼容包装异常，其余异常保持原样。 */
+    /**
+     * 将异常链中的认证和授权失败转换为面向用户的提示。
+     *
+     * @param exception MVC 捕获的异常
+     * @return 转换后的项目异常，未匹配时返回原异常
+     */
     private Exception translateAuthenticationException(Exception exception) {
         Throwable cause = exception;
         for (int depth = 0; cause != null && depth < 20; depth++) {
@@ -181,14 +186,14 @@ public class SaTokenConfigure implements WebMvcConfigurer {
             }
             if (cause instanceof NotLoginException notLogin) {
                 String message = switch (notLogin.getType()) {
-                    case NotLoginException.NOT_TOKEN -> "未能读取到有效 token";
-                    case NotLoginException.INVALID_TOKEN -> "token 无效";
-                    case NotLoginException.TOKEN_TIMEOUT -> "token 已过期";
-                    case NotLoginException.BE_REPLACED -> "token 已被顶下线";
-                    case NotLoginException.KICK_OUT -> "token 已被踢下线";
-                    case NotLoginException.TOKEN_FREEZE -> "token 已被冻结";
-                    case NotLoginException.NO_PREFIX -> "未按照指定前缀提交 token";
-                    default -> "当前会话未登录";
+                    case NotLoginException.NOT_TOKEN -> "请先登录";
+                    // 空闲超时和有效期届满都需要重新登录，过期记录被清理后也会查不到登录信息。
+                    case NotLoginException.TOKEN_FREEZE, NotLoginException.TOKEN_TIMEOUT,
+                         NotLoginException.INVALID_TOKEN -> "登录信息已过期，请重新登录";
+                    case NotLoginException.BE_REPLACED -> "账号已在其他地方登录，请重新登录";
+                    // 修改密码、调整权限和主动下线设备都会撤销会话，不能推断是管理员操作。
+                    case NotLoginException.KICK_OUT -> "当前登录已结束，请重新登录";
+                    default -> "登录信息已失效，请重新登录";
                 };
                 return new UnauthenticatedException(message, exception);
             }
