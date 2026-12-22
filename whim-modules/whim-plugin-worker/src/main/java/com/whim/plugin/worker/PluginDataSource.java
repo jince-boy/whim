@@ -2,7 +2,11 @@ package com.whim.plugin.worker;
 
 import com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration;
 import com.baomidou.mybatisplus.autoconfigure.MybatisPlusPropertiesCustomizer;
+import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.whim.mybatisplus.config.MybatisPlusConfiguration;
+import com.whim.mybatisplus.permission.DataPermissionInterceptor;
+import com.whim.mybatisplus.permission.DataPermissionSqlHandler;
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.AnnotatedBeanDefinitionReader;
@@ -27,18 +31,28 @@ import java.util.Properties;
 @Configuration(proxyBeanMethods = false)
 @EnableTransactionManagement
 @Import({MybatisPlusConfiguration.class, MybatisPlusAutoConfiguration.class})
+@RequiredArgsConstructor
 class PluginDataSource {
+    private final String prefix;
 
     /**
      * 插件库使用与宿主一致的逻辑删除和字段映射策略。
      *
+     * @param interceptor 插件自身的持久化拦截器
      * @return MyBatis-Plus 属性定制器
      */
     @Bean
-    MybatisPlusPropertiesCustomizer pluginPersistence() {
+    MybatisPlusPropertiesCustomizer pluginPersistence(MybatisPlusInterceptor interceptor) {
         return properties -> {
             properties.getGlobalConfig().setBanner(false);
             properties.getGlobalConfig().getDbConfig().setLogicDeleteValue("id").setLogicNotDeleteValue("0");
+            if (!prefix.isEmpty()) {
+                // ORM 和权限处理器必须使用同一前缀，注解仍按插件原始业务表名声明。
+                properties.getGlobalConfig().getDbConfig().setTablePrefix(prefix);
+                interceptor.getInterceptors().stream().filter(DataPermissionInterceptor.class::isInstance)
+                        .map(DataPermissionInterceptor.class::cast).findFirst().orElseThrow()
+                        .setDataPermissionHandler(new DataPermissionSqlHandler(prefix));
+            }
             properties.setMapperLocations(new String[]{"classpath*:mapper/**/*.xml"});
         };
     }
@@ -54,15 +68,18 @@ class PluginDataSource {
         String host = database.path("host").asString("");
         int port = database.path("port").asInt();
         String schema = database.path("schema").asString("");
+        String prefix = database.path("tablePrefix").asString("");
         if (!host.matches("[a-zA-Z0-9.-]{1,253}") || port < 1 || port > 65535
+                || !prefix.isEmpty() && !prefix.matches("wp[a-f0-9]{20}_")
                 || !schema.matches("[a-zA-Z0-9_]{1,64}") || database.path("username").asString("").isBlank()
                 || database.path("password").asString("").isBlank()) {
-            throw new IllegalArgumentException("插件独立库连接配置不完整");
+            throw new IllegalArgumentException("插件数据库连接配置不完整");
         }
         PluginDatabaseSocketFactory.bind(channel);
         Properties options = new Properties();
         options.setProperty("socketFactory", PluginDatabaseSocketFactory.class.getName());
-        options.setProperty("sslMode", "VERIFY_IDENTITY");
+        options.setProperty("sslMode", !prefix.isEmpty() && "REQUIRED".equals(database.path("sslMode").asString(""))
+                ? "REQUIRED" : "VERIFY_IDENTITY");
         options.setProperty("connectTimeout", "5000");
         options.setProperty("socketTimeout", "5000");
         options.setProperty("allowLoadLocalInfile", "false");
@@ -74,14 +91,15 @@ class PluginDataSource {
         source.setPassword(database.get("password").asString());
         context.getBeanFactory().registerSingleton("dataSource", source);
         context.getBeanFactory().registerSingleton("transactionManager", new JdbcTransactionManager(source));
-        new AnnotatedBeanDefinitionReader((GenericApplicationContext) context).register(PluginDataSource.class);
+        new AnnotatedBeanDefinitionReader((GenericApplicationContext) context)
+                .registerBean(PluginDataSource.class, () -> new PluginDataSource(prefix));
     }
 
     /**
      * 在发布候选实例前通过实际事务管理器校验数据库，避免把未就绪版本切为活动版本。
      *
      * @param context 插件应用上下文
-     * @param schema 应连接的独立库名称
+     * @param schema 应连接的业务库名称
      */
     static void verify(ConfigurableApplicationContext context, String schema) {
         JdbcTransactionManager manager = context.getBean(JdbcTransactionManager.class);
@@ -93,7 +111,7 @@ class PluginDataSource {
             Boolean valid = jdbc.execute((ConnectionCallback<Boolean>) connection ->
                     schema.equals(connection.getCatalog()) && connection.isValid(3));
             if (!Boolean.TRUE.equals(valid)) {
-                throw new IllegalStateException("插件独立库未就绪");
+                throw new IllegalStateException("插件数据库未就绪");
             }
         });
     }

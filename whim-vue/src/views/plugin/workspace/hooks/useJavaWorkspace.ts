@@ -4,11 +4,11 @@ import { useAuthStore } from '@/stores/modules/auth'
 import { useThemeStore } from '@/stores/modules/theme'
 import { message } from '@/plugins'
 import type { ApiResponse } from '@/api'
-import { mountPluginFrame, type PluginAccess } from '../../../../../packages/plugin-sdk/src/host'
+import { mountPluginPage, type PluginAccess } from '../../../../../packages/plugin-sdk/src/host'
 import { fetchWorkspace, invoke } from './api'
 import type { JavaWorkspace } from './types'
 
-/** 只在宿主侧调用带登录态的业务网关，子页面持有当前授权的操作名。 */
+/** 只在宿主侧调用带登录态的业务网关，插件页面接收当前授权的操作名。 */
 export function useJavaWorkspace(props: { pluginId: string; workspace: JavaWorkspace }) {
   const theme = useThemeStore()
   const auth = useAuthStore()
@@ -17,15 +17,17 @@ export function useJavaWorkspace(props: { pluginId: string; workspace: JavaWorks
     .map(([key, page]) => ({ value: key, label: page.title || key })))
   const page = ref(choices.value[0]?.value)
   const error = ref('')
+  const loading = ref(true)
   const controller = new AbortController()
-  let frame: ReturnType<typeof mountPluginFrame> | undefined
+  let mountedPage: ReturnType<typeof mountPluginPage> | undefined
   let timer: number | undefined
   let checking = false
 
   function close(reason: string) {
+    loading.value = false
     error.value = reason
-    frame?.dispose()
-    frame = undefined
+    mountedPage?.dispose()
+    mountedPage = undefined
     controller.abort()
     clearTimeout(timer)
   }
@@ -81,15 +83,16 @@ export function useJavaWorkspace(props: { pluginId: string; workspace: JavaWorks
   window.addEventListener('plugin.message', handleEvent, { signal: controller.signal })
 
   watch([container, page], ([element, selected]) => {
-    frame?.dispose()
-    frame = undefined
+    mountedPage?.dispose()
+    mountedPage = undefined
     if (!element || !selected || controller.signal.aborted) return
+    loading.value = true
     const workspace = props.workspace
     try {
-      frame = mountPluginFrame(element, {
+      mountedPage = mountPluginPage(element, {
         pluginId: props.pluginId,
         page: selected,
-        title: workspace.name,
+        onReady: () => { loading.value = false },
         digest: workspace.revision,
         origin: workspace.origin,
         registration: workspace.registration,
@@ -107,13 +110,13 @@ export function useJavaWorkspace(props: { pluginId: string; workspace: JavaWorks
         },
       })
     } catch (cause) {
-      close(cause instanceof Error ? cause.message : '无法打开隔离页面')
+      close(cause instanceof Error ? cause.message : '无法加载插件页面')
     }
   }, { flush: 'post' })
 
-  watch(access, value => frame?.update(value))
+  watch(access, value => mountedPage?.update(value))
   watch(() => auth.getToken, () => close('登录会话已变更，请重新打开页面'), { flush: 'sync' })
   if (page.value) timer = window.setTimeout(checkRelease, 15000)
   onScopeDispose(() => close(''))
-  return { page, choices, error }
+  return { page, choices, error, loading }
 }

@@ -2,7 +2,10 @@ import type { ApiResponse } from '@/api/contract'
 import {
   decode,
   encode,
-  handshakeTimeout,
+  loadTimeout,
+  type PluginBridge,
+  type PluginMount,
+  type PluginInstance,
   isOperation,
   isOrigin,
   maxPending,
@@ -26,22 +29,22 @@ export interface PluginInvocation extends PluginIdentity {
   signal: AbortSignal
 }
 
-export interface PluginFrameOptions extends PluginIdentity {
-  title: string
-  /** 由宿主为当前已安装摘要分配的独立站点，根目录对应包内 frontend/。 */
+export interface PluginPageOptions extends PluginIdentity {
+  /** 由宿主为当前已安装摘要分配的资源地址，根目录对应包内 frontend/。 */
   origin: string
   registration: PluginRegistration
   access: PluginAccess
   invoke: (request: PluginInvocation) => Promise<ApiResponse>
+  onReady?: () => void
   onError?: (error: Error) => void
 }
 
-/** 根据已校验的安装信息创建受限页面。插件只提供参数，宿主决定操作与目标实例。 */
-export function mountPluginFrame(container: HTMLElement, options: PluginFrameOptions) {
+/** 根据已确认的归档加载原生页面。宿主按注册表路由 SDK 请求，服务端独立验权。 */
+export function mountPluginPage(container: HTMLElement, options: PluginPageOptions) {
   const { pluginId, digest, page, origin, registration, invoke } = options
   const identity = { pluginId, digest, page }
   if (
-    !isOrigin(origin) ||
+    !isOrigin(origin, digest) ||
     !namePattern.test(pluginId) ||
     !namePattern.test(page) ||
     !/^[a-f0-9]{64}$/.test(digest) ||
@@ -51,11 +54,11 @@ export function mountPluginFrame(container: HTMLElement, options: PluginFrameOpt
   }
   const entry = registration.pages[page]!
   if (
-    !/^frontend\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.html$/.test(entry.entry) ||
+    !/^frontend\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.js$/.test(entry.entry) ||
     !Array.isArray(entry.operations) ||
     entry.operations.length > 128
   )
-    throw new Error('插件页面登记无效')
+    throw new Error('该页面缺少原生模块入口，请安装适配原生 SDK 的新版本')
 
   const routes = new Map<string, string>()
   for (const name of entry.operations) {
@@ -96,175 +99,123 @@ export function mountPluginFrame(container: HTMLElement, options: PluginFrameOpt
     }
   }
 
-  const session = crypto.randomUUID()
-  const url = new URL(entry.entry.slice('frontend/'.length), origin)
-  url.hash = new URLSearchParams({ ...identity, host: location.origin, session }).toString()
-  const frame = document.createElement('iframe')
-  frame.title = options.title
-  frame.referrerPolicy = 'no-referrer'
-  frame.sandbox.add('allow-scripts', 'allow-same-origin')
-  frame.setAttribute(
-    'allow',
-    "camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'",
-  )
-  frame.style.cssText = 'display:block;width:100%;height:100%;border:0'
-  frame.src = url.href
-
+  const root = document.createElement('div')
+  root.className = 'whim-plugin-root'
+  root.dataset.pluginId = pluginId
+  container.append(root)
+  const pending = new Map<AbortController, string>()
   let context = project(options.access)
-  let snapshot = encode({ type: 'context', context })
-  const pending = new Map<number, { operation: string; controller: AbortController }>()
-  let port: MessagePort | undefined
+  let instance: PluginInstance | undefined
+  let stylesheet: HTMLLinkElement | undefined
   let disposed = false
-  let loaded = false
-  let ready = false
-  let lastId = 0
-  const timer = window.setTimeout(() => fail('插件页面连接超时'), handshakeTimeout)
+  const timer = window.setTimeout(() => fail('插件资源加载超时'), loadTimeout)
 
   function dispose() {
     if (disposed) return
     disposed = true
     clearTimeout(timer)
-    window.removeEventListener('message', accept)
-    window.removeEventListener('pagehide', dispose)
-    frame.onload = null
-    for (const request of pending.values()) request.controller.abort()
+    for (const controller of pending.keys()) controller.abort()
     pending.clear()
-    port?.close()
-    frame.remove()
+    try {
+      instance?.dispose?.()
+    } finally {
+      instance = undefined
+      if (stylesheet) {
+        stylesheet.onload = null
+        stylesheet.onerror = null
+        stylesheet.remove()
+      }
+      root.remove()
+    }
   }
 
   function fail(message: string) {
+    if (disposed) return
     dispose()
     options.onError?.(new Error(message))
   }
 
-  function reject(id: number, message: string) {
-    port?.postMessage(encode({ type: 'error', id, message }))
-  }
+  // 本地 Vite 在导入入口时注入样式。发布包只使用当前摘要来源下的固定样式表。
+  const development = origin === 'http://127.0.0.1:5174'
+  const moduleUrl = new URL(development ? '/src/main.ts' : entry.entry.slice('frontend/'.length), origin)
+  const styles = new Promise<void>((resolve, reject) => {
+    if (development) return resolve()
+    stylesheet = document.createElement('link')
+    stylesheet.rel = 'stylesheet'
+    stylesheet.crossOrigin = 'anonymous'
+    stylesheet.referrerPolicy = 'no-referrer'
+    stylesheet.href = new URL('/style.css', origin).href
+    stylesheet.onload = () => resolve()
+    stylesheet.onerror = () => reject(new Error('插件样式加载失败'))
+    document.head.append(stylesheet)
+  })
 
-  async function dispatch(event: MessageEvent) {
-    if (disposed) return
+  const request: PluginBridge['request'] = async (method, path, input, file, signal) => {
+    if (disposed || signal?.aborted) throw new DOMException('请求已取消', 'AbortError')
+    const operation = routes.get(method + ' ' + path)
+    if (!operation || !context.operations.includes(operation))
+      throw new Error('当前页面无权执行此操作')
+    const transport = registration.operations[operation]?.transport
+    if (file && (!(file instanceof File) || !file.size || file.size > uploadLimit ||
+      (transport !== 'upload' && transport !== 'optionalUpload')))
+      throw new Error('该操作不允许上传此文件')
+    if (!file && transport === 'upload') throw new Error('该操作必须上传文件')
+    if (pending.size >= maxPending) throw new Error('插件并发请求过多')
+    // 只把符合原有 JSON 大小及字段约束的普通业务参数交给后台。
+    const data = decode(encode(input, requestLimit), requestLimit)
+    const controller = new AbortController()
+    pending.set(controller, operation)
+    const timeout = AbortSignal.timeout(file ? uploadTimeout : requestTimeout)
+    const combined = AbortSignal.any(signal ? [controller.signal, timeout, signal] : [controller.signal, timeout])
     try {
-      const file = event.data?.file
-      const message = decode(file instanceof File ? event.data.payload : event.data, requestLimit)
-      const { type, id, method, path, input } = message
-      if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) throw new Error()
-      if (type === 'cancel') {
-        pending.get(id)?.controller.abort()
-        pending.delete(id)
-        return
-      }
-      if (
-        type !== 'request' ||
-        id <= lastId ||
-        typeof method !== 'string' ||
-        typeof path !== 'string' ||
-        !input ||
-        typeof input !== 'object' ||
-        Array.isArray(input)
-      )
-        throw new Error()
-      lastId = id
-      const operation = routes.get(method + ' ' + path)
-      if (!operation || !context.operations.includes(operation))
-        return reject(id, '当前页面无权执行此操作')
-      const transport = registration.operations[operation]?.transport
-      if (file && (!(file instanceof File) || !file.size || file.size > uploadLimit ||
-        (transport !== 'upload' && transport !== 'optionalUpload')))
-        return reject(id, '该操作不允许上传此文件')
-      if (!file && transport === 'upload') return reject(id, '请上传文件')
-      if (pending.size >= maxPending) return reject(id, '插件并发请求过多')
-
-      const controller = new AbortController()
-      pending.set(id, { operation, controller })
-      const timeout = window.setTimeout(() => {
-        controller.abort()
-        pending.delete(id)
-        reject(id, '插件请求超时')
-      }, file ? uploadTimeout : requestTimeout)
-      controller.signal.addEventListener('abort', () => clearTimeout(timeout), { once: true })
-      try {
-        const response = await invoke({
-          ...identity,
-          operation,
-          input: input as Record<string, unknown>,
-          file,
-          signal: controller.signal,
-        })
-        if (!controller.signal.aborted && !disposed) {
-          const { code, message, data } = response
-          port?.postMessage(encode({ type: 'response', id, result: { code, message, data } }))
-        }
-      } catch {
-        // 宿主内部错误可能包含地址和认证信息，不向第三方转发。
-        if (!controller.signal.aborted && !disposed) reject(id, '插件操作执行失败')
-      } finally {
-        clearTimeout(timeout)
-        pending.delete(id)
-      }
+      const result = await invoke({ ...identity, operation, input: data, file, signal: combined })
+      combined.throwIfAborted()
+      return decode(encode({ code: result.code, message: result.message, data: result.data })) as unknown as ApiResponse
     } catch {
-      fail('插件请求格式无效，连接已关闭')
+      if (timeout.aborted) throw new Error('插件请求超时')
+      combined.throwIfAborted()
+      throw new Error('插件操作执行失败')
+    } finally {
+      pending.delete(controller)
     }
   }
 
-  // 同时等待首个文档加载完成和正确窗口的握手，后续导航不得继承通道。
-  function connect() {
-    if (disposed || port || !loaded || !ready || !frame.contentWindow) return
-    clearTimeout(timer)
-    window.removeEventListener('message', accept)
-    const channel = new MessageChannel()
-    port = channel.port1
-    port.onmessage = dispatch
-    port.onmessageerror = () => fail('插件通信失败')
-    frame.contentWindow.postMessage({ type: 'whim:connect', session, ...identity }, origin, [
-      channel.port2,
-    ])
-    port.postMessage(snapshot)
+  async function mount() {
+    try {
+      const [module] = await Promise.all([
+        import(/* @vite-ignore */ moduleUrl.href) as Promise<{ default: PluginMount }>,
+        styles,
+      ])
+      // 动态导入完成前可能已切换页面或撤权，过期模块不可再创建应用。
+      if (disposed) return
+      if (typeof module.default !== 'function') return fail('插件未导出原生页面入口')
+      instance = module.default(root, {
+        context: structuredClone(context),
+        request,
+      })
+      if (!instance || typeof instance.dispose !== 'function' || typeof instance.update !== 'function')
+        return fail('插件未提供有效的页面生命周期')
+      clearTimeout(timer)
+      options.onReady?.()
+    } catch {
+      fail('插件页面加载失败，请检查模块版本和静态资源配置')
+    }
   }
 
-  function accept(event: MessageEvent) {
-    if (event.source !== frame.contentWindow || event.origin !== origin) return
-    const data = event.data
-    if (
-      data?.type !== 'whim:ready' ||
-      data.session !== session ||
-      data.pluginId !== pluginId ||
-      data.digest !== digest ||
-      data.page !== page
-    )
-      return
-    ready = true
-    connect()
-  }
-
-  frame.onload = () => {
-    if (loaded) return fail('插件页面已导航，请重新打开')
-    loaded = true
-    connect()
-  }
-  window.addEventListener('message', accept)
-  window.addEventListener('pagehide', dispose, { once: true })
-  container.append(frame)
+  void mount()
   return {
     dispose,
     update(access: PluginAccess) {
-      if (disposed) throw new Error('插件页面已关闭')
+      if (disposed) return
       try {
-        const next = project(access)
-        snapshot = encode({ type: 'context', context: next })
-        context = next
-      } catch (error) {
-        // 新授权无法下发时关闭旧页面，避免沿用过期授权。
-        dispose()
-        throw error
+        context = project(access)
+        for (const [controller, operation] of pending) {
+          if (!context.operations.includes(operation)) controller.abort()
+        }
+        instance?.update(structuredClone(context))
+      } catch {
+        fail('插件授权更新失败，请重新加载')
       }
-      for (const [id, request] of pending) {
-        if (context.operations.includes(request.operation)) continue
-        request.controller.abort()
-        pending.delete(id)
-        reject(id, '插件操作权限已收回')
-      }
-      port?.postMessage(snapshot)
     },
   }
 }

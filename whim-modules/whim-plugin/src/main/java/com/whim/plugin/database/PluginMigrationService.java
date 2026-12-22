@@ -57,7 +57,8 @@ public class PluginMigrationService {
                 || database.getUsername() == null || database.getPassword() == null) {
             throw new IllegalArgumentException("请检查独立数据库配置");
         }
-        return DigestUtils.sha256Hex((database.getHost() + ":" + database.getPort() + "/" + database.getSchema())
+        String namespace = database.getTablePrefix() == null ? "" : "/" + database.getTablePrefix();
+        return DigestUtils.sha256Hex((database.getHost() + ":" + database.getPort() + "/" + database.getSchema() + namespace)
                 .toLowerCase(Locale.ROOT));
     }
 
@@ -107,6 +108,50 @@ public class PluginMigrationService {
     }
 
     /**
+     * 对归档中的迁移按数字版本排序，禁止同版本脚本覆盖。
+     *
+     * @param archive 已验证的安装包
+     * @return 按版本排序的脚本路径
+     */
+    Map<Integer, String> getScripts(JavaPluginPackage archive) {
+        Map<Integer, String> scripts = new TreeMap<>();
+        archive.getResources().keySet().stream().filter(name -> name.startsWith("database/")).forEach(name -> {
+            int version = Integer.parseInt(name.substring(name.lastIndexOf('/') + 2, name.indexOf("__")));
+            if (scripts.put(version, name) != null) {
+                throw new IllegalArgumentException("插件数据库迁移版本重复");
+            }
+        });
+        return scripts;
+    }
+
+    /**
+     * 校验历史脚本与已接管的数据版本一致，只允许追加新的迁移。
+     *
+     * @param archive 已验证的安装包
+     * @param owner 现有数据归属
+     * @param scripts 按版本排序的脚本路径
+     * @return 已执行的最高版本
+     */
+    int validateHistory(JavaPluginPackage archive, InstalledPlugin owner, Map<Integer, String> scripts) {
+        JsonNode history = owner == null ? mapper.createObjectNode() : mapper.readTree(owner.getManifest()).path("migrations");
+        int lastVersion = 0;
+        for (Map.Entry<String, JsonNode> item : history.properties()) {
+            String file = item.getKey();
+            byte[] sql = archive.getResources().get("database/migration/" + file);
+            if (sql == null || !DigestUtils.sha256Hex(sql).equals(item.getValue().asString())) {
+                throw new IllegalArgumentException("历史迁移缺失或被修改，请仅追加更高版本");
+            }
+            lastVersion = Math.max(lastVersion, Integer.parseInt(file.substring(1, file.indexOf("__"))));
+        }
+        for (Map.Entry<Integer, String> script : scripts.entrySet()) {
+            if (script.getKey() <= lastVersion && !history.has(script.getValue().substring(script.getValue().lastIndexOf('/') + 1))) {
+                throw new IllegalArgumentException("不允许在已执行的迁移版本之间插入脚本");
+            }
+        }
+        return lastVersion;
+    }
+
+    /**
      * 仅在首次接管独立库或更换版本时准备候选库。
      *
      * @param archive 已核验归档
@@ -118,7 +163,7 @@ public class PluginMigrationService {
         Database target = grant.getDatabase();
         if (target == null) {
             if (owner != null) {
-                throw new IllegalArgumentException("已有独立业务数据，不能在升级时取消数据库授权");
+                throw new IllegalArgumentException("已有插件业务数据，不能在升级时取消数据库授权");
             }
             return null;
         }
@@ -140,13 +185,7 @@ public class PluginMigrationService {
         if (owner != null && identity.equals(owner.getDatabaseIdentity())) {
             throw new IllegalArgumentException("升级必须提供独立空白候选库，原库保留用于失败恢复");
         }
-        Map<Integer, String> scripts = new TreeMap<>();
-        archive.getResources().keySet().stream().filter(name -> name.startsWith("database/")).forEach(name -> {
-            int version = Integer.parseInt(name.substring(name.lastIndexOf('/') + 2, name.indexOf("__")));
-            if (scripts.put(version, name) != null) {
-                throw new IllegalArgumentException("插件数据库迁移版本重复");
-            }
-        });
+        Map<Integer, String> scripts = getScripts(archive);
         if (scripts.isEmpty() && owner == null) {
             return identity;
         }
@@ -154,16 +193,7 @@ public class PluginMigrationService {
                 || grant.getMigrationUsername().equals(target.getUsername())) {
             throw new IllegalArgumentException("请配置只对候选库有权限的独立迁移账号");
         }
-        JsonNode history = owner == null ? mapper.createObjectNode() : mapper.readTree(owner.getManifest()).path("migrations");
-        int lastVersion = 0;
-        for (Map.Entry<String, JsonNode> item : history.properties()) {
-            String file = item.getKey();
-            byte[] sql = archive.getResources().get("database/migration/" + file);
-            if (sql == null || !DigestUtils.sha256Hex(sql).equals(item.getValue().asString())) {
-                throw new IllegalArgumentException("历史迁移缺失或被修改，请仅追加更高版本");
-            }
-            lastVersion = Math.max(lastVersion, Integer.parseInt(file.substring(1, file.indexOf("__"))));
-        }
+        int lastVersion = validateHistory(archive, owner, scripts);
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
         try (Connection destination = connect(target, grant.getMigrationUsername(), grant.getMigrationPassword())) {
             if (!getTables(destination).isEmpty()) {
@@ -172,9 +202,6 @@ public class PluginMigrationService {
             // 历史脚本有独立摘要校验，只在候选库重放。业务数据复制后才执行增量迁移。
             for (Map.Entry<Integer, String> script : scripts.entrySet()) {
                 if (script.getKey() <= lastVersion) {
-                    if (!history.has(script.getValue().substring(script.getValue().lastIndexOf('/') + 1))) {
-                        throw new IllegalArgumentException("不允许在已执行的迁移版本之间插入脚本");
-                    }
                     migrate(destination, archive.getResources().get(script.getValue()), deadline);
                 }
             }
@@ -187,7 +214,7 @@ public class PluginMigrationService {
                     original.setReadOnly(true);
                     original.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
                     original.setAutoCommit(false);
-                    copyTables(original, destination, deadline);
+                    copyTables(original, destination, deadline, "", "");
                 }
             }
             for (Map.Entry<Integer, String> script : scripts.entrySet()) {
@@ -219,13 +246,13 @@ public class PluginMigrationService {
     }
 
     /**
-     * 仅处理能由插件历史迁移重建的普通表，动态标识符必须来自独立库元数据并通过校验。
+     * 仅处理能由插件历史迁移重建的普通表，限定账号看到的表必须全部属于当前插件。
      *
      * @param connection 插件库连接
      * @return 业务表名
      * @throws SQLException 元数据不可读
      */
-    private List<String> getTables(Connection connection) throws SQLException {
+    List<String> getTables(Connection connection) throws SQLException {
         List<String> names = new ArrayList<>();
         try (Statement query = connection.createStatement();
              ResultSet tables = query.executeQuery("SHOW FULL TABLES")) {
@@ -241,16 +268,21 @@ public class PluginMigrationService {
     }
 
     /**
-     * 按批复制一致性快照，候选库先清除重放脚本产生的初始数据，失败时保留原库。
+     * 按批复制一致性快照，候选表先清除重放脚本产生的初始数据，失败时保留原表。
      *
      * @param source 原库只读事务
      * @param destination 尚未开放的候选库
      * @param deadline 迁移截止时间
+     * @param sourcePrefix 原表前缀，独立库为空字符串
+     * @param targetPrefix 候选表前缀，独立库为空字符串
      * @throws SQLException 批量复制失败
      */
-    private void copyTables(Connection source, Connection destination, long deadline) throws SQLException {
+    void copyTables(Connection source, Connection destination, long deadline, String sourcePrefix, String targetPrefix)
+            throws SQLException {
         List<String> tables = getTables(source);
-        if (!tables.equals(getTables(destination))) {
+        if (tables.stream().anyMatch(table -> !table.startsWith(sourcePrefix))
+                || !tables.stream().map(table -> targetPrefix + table.substring(sourcePrefix.length())).toList()
+                .equals(getTables(destination))) {
             throw new IllegalArgumentException("历史迁移无法重建原库表结构，已取消升级");
         }
         destination.setAutoCommit(false);
@@ -258,7 +290,9 @@ public class PluginMigrationService {
             // 引用表可能存在环，整库复制期间仅关闭候选连接的外键顺序校验。
             control.execute("SET FOREIGN_KEY_CHECKS=0");
             for (String table : tables) {
-                control.executeUpdate("DELETE FROM `" + table + "`");
+                // 物理表名仅来自已核验的元数据和宿主生成的前缀，复制时不向新版本授予原表权限。
+                String target = targetPrefix + table.substring(sourcePrefix.length());
+                control.executeUpdate("DELETE FROM `" + target + "`");
                 try (PreparedStatement query = source.prepareStatement("SELECT * FROM `" + table + "`")) {
                     query.setFetchSize(128);
                     try (ResultSet rows = query.executeQuery()) {
@@ -271,13 +305,13 @@ public class PluginMigrationService {
                             }
                             fields.add("`" + field + "`");
                         }
-                        String insert = "INSERT INTO `" + table + "` (" + String.join(",", fields)
+                        String insert = "INSERT INTO `" + target + "` (" + String.join(",", fields)
                                 + ") VALUES (" + String.join(",", java.util.Collections.nCopies(columns, "?")) + ")";
                         try (PreparedStatement write = destination.prepareStatement(insert)) {
                             int count = 0;
                             while (rows.next()) {
                                 if (System.nanoTime() >= deadline) {
-                                    throw new ServiceException("复制独立库超时，已取消升级");
+                                    throw new ServiceException("复制插件业务数据超时，已取消升级");
                                 }
                                 for (int index = 1; index <= columns; index++) {
                                     write.setObject(index, rows.getObject(index));

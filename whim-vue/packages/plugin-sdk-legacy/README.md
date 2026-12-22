@@ -1,6 +1,6 @@
 # Whim Vue 插件开发 SDK 0.4.0
 
-[软件包管理工程](../../../plugins/app-package/README.md)提供完整的 TypeScript、Vue 和 Java 示例。开发项目使用 Vue 3.5、Vite 和 `@whim/plugin-sdk`。Vue 入口从 `@whim/plugin-sdk/build` 导入 `buildPlugin` 并传入根组件。构建阶段执行 Vue 组件以提取声明，页面只允许使用下述 SDK 布局。宿主不加载插件脚本。
+旧版声明式插件的前端工程使用 Vue 3.5、Vite 和 `@whim/plugin-sdk`。Vue 入口从 `@whim/plugin-sdk/build` 导入 `buildPlugin` 并传入根组件。构建阶段执行 Vue 组件以提取声明，页面只允许使用下述 SDK 布局。宿主不加载插件脚本。
 
 | 组件 | 职责 |
 | --- | --- |
@@ -15,7 +15,7 @@
 
 ## 构建与打包
 
-在[示例前端](../../../plugins/app-package/frontend/)中执行 `npm ci --ignore-scripts` 后，`npm run build` 做类型检查、编译 Vue 并生成 `dist/whim-page.json`。`npm run package` 会先构建后端和前端，再调用 `whim-plugin .. --project`。请仅在开发机上构建可信源码。
+在配置了旧版 SDK 构建脚本的前端工程中执行 `npm ci --ignore-scripts` 后，`npm run build` 做类型检查、编译 Vue 并生成 `dist/whim-page.json`。`npm run package` 会先构建后端和前端，再调用 `whim-plugin .. --project`。请仅在开发机上构建可信源码。
 
 打包命令支持两种输入。
 

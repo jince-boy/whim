@@ -3,7 +3,7 @@ import { useRoute } from 'vue-router'
 import { downloadAttachment, fetchWorkspace, invoke } from './api'
 import type { JavaWorkspace, Workspace } from './types'
 
-/** 页面只解释宿主声明的字段，绝不导入插件资源。 */
+/** 声明式操作由宿主展示，已授权的原生页面交给 JavaWorkspace 挂载。 */
 export function useWorkspace() {
   const route = useRoute()
   const pluginId = computed(() => /^\/plugins\/([a-z][A-Za-z0-9]{0,63})$/.exec(route.path)?.[1] ?? '')

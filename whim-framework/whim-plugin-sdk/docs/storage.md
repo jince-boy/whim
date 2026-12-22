@@ -9,7 +9,7 @@
 
 ## 固定操作与列表
 
-[软件包管理工程](../../../plugins/app-package/README.md)提供完整示例。可对照 [Java 业务方法](../../../plugins/app-package/backend/src/main/java/com/whim/plugins/apppackage/service/ReleaseService.java) 与构建生成的 `dist/whim-plugin.json` 阅读。以下规则均为宿主预定义的有限操作，只能引用本次输入和当前事务内的结果。
+可对照旧版声明式插件的 Java 业务方法与构建生成的 `dist/whim-plugin.json` 阅读。以下规则均为宿主预定义的有限操作，只能引用本次输入和当前事务内的结果。
 
 - 参数可为字段名、整数、空值或受限引用。`as` 命名查询结果，`$名称` 取完整结果，`$名称.列名` 取首行字段，空查询返回空值。`~字段` 用于模糊匹配，会转义通配符。`_offset` 由页码和分页大小计算，`_nextRevision` 为本次修订号加一，`_now` 使用 UTC 时间。
 - `when` 在执行前判断，条件不成立时跳过本条。`assert` 在执行后校验，失败时返回 `failure` 并回滚事务。条件为三个元素的数组，依次是左操作数、比较符和右操作数。支持 `eq`、`ne` 以及整数比较 `gt`、`ge`、`lt`、`le`。空值只参加相等或不等比较。

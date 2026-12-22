@@ -3,6 +3,7 @@ package com.whim.plugin.runtime;
 import com.whim.core.exception.ServiceException;
 import com.whim.plugin.config.PluginRuntimeProperties;
 import com.whim.plugin.config.PluginRuntimeProperties.JavaGrant;
+import com.whim.plugin.database.PluginTableDatabase;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -107,11 +108,14 @@ public class JavaPluginRunner implements AutoCloseable {
             startup.put("operations", plugin.getOperations());
             startup.put("digest", digest);
             if (grant != null && grant.getDatabase() != null) {
-                // 独立库必须逐包批准，不能从应用主数据源或客户端请求兜底。
+                // 表级运行账号与子进程同寿命，异常退出或事务回滚也必须撤销。
+                if (grant.getDatabase() instanceof PluginTableDatabase.Account account) {
+                    candidate.setReleaseDatabase(account::close);
+                }
                 startup.put("database", grant.getDatabase());
             }
             JsonNode response;
-            // 启动阶段只允许预检当前版本的独立库，不能借用管理员的业务身份。
+            // 启动阶段只允许预检当前版本的业务表，不能借用管理员的业务身份。
             try (PluginInvocation resources = new PluginInvocation(grant, null, null)) {
                 response = candidate.invoke(startup, deadline, resources);
             }
@@ -195,7 +199,7 @@ public class JavaPluginRunner implements AutoCloseable {
     }
 
     /**
-     * 只执行归档登记且获得部署授权的匿名请求，不转交登录快照及系统服务。
+     * 只执行归档登记且获得管理员授权的匿名请求，不转交登录快照及系统服务。
      *
      * @param pluginId 插件标识
      * @param digest 版本摘要

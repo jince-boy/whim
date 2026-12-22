@@ -18,9 +18,9 @@ import java.util.Set;
 public class PluginRuntimeProperties {
     private String marketRepository;
     private Set<String> databaseDigests = Set.of();
-    /** 按已核对的包摘要逐版授权，未配置的 Java 插件没有数据库或宿主服务权限。 */
+    /** 保留已有独立库和命令行配置。在线服务权限由管理员按安装版本确认。 */
     private Map<String, JavaGrant> javaGrants = Map.of();
-    /** 可信部署目录中每个归档摘要对应一个授权文件，保存配置时重新读取。 */
+    /** 可选的原有独立库配置目录。 */
     private String grantDirectory;
     private String adminOrigin;
     private String siteOrigin;
@@ -45,7 +45,7 @@ public class PluginRuntimeProperties {
     /**
      * @author Jince
      * @date 2026/12/22
-     * @description 独立插件库的有限权限账号，不继承宿主数据源配置。
+     * @description 插件专用的有限权限账号，不包含宿主管理凭据。
      */
     @Getter
     @Setter
@@ -53,6 +53,8 @@ public class PluginRuntimeProperties {
         private String host;
         private int port = 3306;
         private String schema;
+        private String tablePrefix;
+        private String sslMode = "VERIFY_IDENTITY";
         private String username;
         private String password;
     }

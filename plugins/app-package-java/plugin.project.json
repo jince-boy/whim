@@ -1,7 +1,7 @@
 {
   "pages": {
     "releases": {
-      "entry": "frontend/index.html",
+      "entry": "frontend/index.js",
       "title": "软件包管理",
       "permission": "page",
       "operations": [

@@ -1,6 +1,6 @@
 # Whim Vue 插件 SDK
 
-`@whim/plugin-sdk` 提供独立 Vue 应用入口、Whim 公共组件与 Hooks、请求和授权上下文。`0.5.0-dev.0` 是当前 npm 开发包的版本号。它不代表插件系统已经发布稳定协议。使用旧版 JSON 声明的项目可查阅[原工具说明](../plugin-sdk-legacy/README.md)。
+`@whim/plugin-sdk` 提供原生 Vue 页面入口、Whim 公共组件与 Hooks、请求和授权上下文。`0.6.0-dev.0` 是当前 npm 开发包的版本号。它不代表插件系统已经发布稳定协议。使用旧版 JSON 声明的项目可查阅[原工具说明](../plugin-sdk-legacy/README.md)。
 
 ## 构建和安装
 
@@ -12,11 +12,11 @@ cd whim-vue/packages/plugin-sdk
 npm pack --pack-destination ../../../plugins/examples/device-loan/frontend
 ```
 
-`npm pack` 自动执行 SDK 构建。生成的 `whim-plugin-sdk-0.5.0-dev.0.tgz` 可复制到任意独立工程安装。独立工程使用 npm 包中的 ESM、CSS 和类型声明，构建时无需访问宿主源码。示例已经声明本地包依赖，后续命令见[设备领用](../../../plugins/examples/device-loan/README.md)。要单独生成 `dist/`，在 `whim-vue` 下运行 `pnpm build:plugin-sdk`。
+`npm pack` 自动执行 SDK 构建。生成的 `whim-plugin-sdk-0.6.0-dev.0.tgz` 可复制到任意独立工程安装。独立工程使用 npm 包中的 ESM、CSS 和类型声明，构建时无需访问宿主源码。示例已经声明本地包依赖，后续命令见[设备领用](../../../plugins/examples/device-loan/README.md)。要单独生成 `dist/`，在 `whim-vue` 下运行 `pnpm build:plugin-sdk`。
 
 ## 创建页面
 
-在 `vite.config.ts` 使用 `definePluginConfig()`。它接入 Vue，使用相对资源路径并输出到 `dist/`。在 `index.html` 放置 `<div id="app"></div>` 并引入 `src/main.ts`。
+在 `vite.config.ts` 使用 `definePluginConfig()`。Vite 以 `src/main.ts` 为库入口，输出 `dist/index.js`、`dist/style.css` 和页面依赖。在 `plugin.project.json` 的页面注册项填写 `"entry": "frontend/index.js"`。
 
 ```ts
 import { definePluginConfig } from '@whim/plugin-sdk/vite'
@@ -24,15 +24,14 @@ import { definePluginConfig } from '@whim/plugin-sdk/vite'
 export default definePluginConfig()
 ```
 
-[入口](../../../plugins/examples/device-loan/frontend/src/main.ts)加载自己的样式，指定清单中的插件 ID 和注册表中的页面。SDK 等待宿主授权，随后在 iframe 内创建独立 Vue、Pinia、内存路由和 Naive UI 上下文。`routes` 可注册插件内部的更多路由，`setup(app, pinia, router)` 可安装私有依赖。请在入口捕获连接错误。单独打开 HTML 不会获得登录身份。
+[入口](../../../plugins/examples/device-loan/frontend/src/main.ts)默认导出 `definePluginApp` 的返回值。插件 ID 和页面名必须与清单、注册表一致。宿主导入模块，将 Vue 应用挂载到管理页面，弹窗可直接挂载到后台 `body`。SDK 提供独立 Pinia、内存路由和 Naive UI 上下文。用 `routes` 注册插件内部路由，用 `setup(app, pinia, router)` 安装私有依赖。
 
 ```ts
-import { mountPluginApp } from '@whim/plugin-sdk'
+import { definePluginApp } from '@whim/plugin-sdk'
 import '@whim/plugin-sdk/style.css'
 import Devices from './views/devices/index.vue'
 
-mountPluginApp({ pluginId: 'deviceLoan', page: 'devices', root: Devices })
-  .catch(error => { document.getElementById('app')!.textContent = error.message })
+export default definePluginApp({ pluginId: 'deviceLoan', page: 'devices', root: Devices })
 ```
 
 | 功能 | 开发方式 |
@@ -41,7 +40,7 @@ mountPluginApp({ pluginId: 'deviceLoan', page: 'devices', root: Devices })
 | 公共组件 | 同包导出图标、图标选择、图片裁剪、密码输入、页面加载等公开入口。Naive UI 组件从 `naive-ui` 按需导入 |
 | 登录与权限 | `useUserStore().hasPermission('plugin:deviceLoan:add')` 读取当前页面获准操作。`displayName`、`roleCode` 只含宿主主动授权的内容。界面隐藏按钮不替代服务端鉴权 |
 | 状态和主题 | `usePluginContext().value` 读取页面、语言和菜单快照。`useThemeStore()` 提供主题与表格边框。使用插件自己的 Pinia 保存业务状态 |
-| 字典和消息 | `useDictStore()` 提供 `getDictOptions`、`getDictNumberOptions`、`getDictData`。`message`、`useModal` 等只在当前页面内显示 |
+| 字典和消息 | `useDictStore()` 提供 `getDictOptions`、`getDictNumberOptions`、`getDictData`。`message`、`useModal` 等使用后台文档的弹层 |
 
 ## 请求和系统服务
 
@@ -64,12 +63,14 @@ const result = await request<TablePage<Device>>('/device/page', RequestMethod.GE
 
 需要展示客户端访问地址时，使用 `usePluginContext().value.publicBase` 作为带网关前缀的公开地址。公开操作不进入管理页注册表。具体写法见[更新地址](../../../plugins/app-package-java/frontend/src/views/releases/components/UpdateLinks.vue)。
 
+页面脚本在管理后台的文档中执行，可读取页面与浏览器存储、使用当前登录身份。只给可信来源授予 `plugin.frontend`。组件样式使用 `scoped` 或插件专有类名，避免覆盖 `body`、`#app` 和全局组件。通过卸载钩子移除自行注册的事件、计时器和外部资源。模块可能被浏览器缓存，禁止在模块顶层保留用户数据或启动业务请求。
+
 ## 宿主接入
 
-`@whim/plugin-sdk/host` 只供可信页面容器调用。`mountPluginFrame(container, options)` 接收已经审核的站点来源、插件 ID、SHA-256 小写摘要、页面、标题、注册表、当前访问范围和真实 `invoke` 函数。类型见[宿主入口](src/host.ts)和[通信定义](src/protocol.ts)。
+`@whim/plugin-sdk/host` 供管理后台调用。`mountPluginPage(container, options)` 接收版本资源来源、插件 ID、SHA-256 小写摘要、页面、注册表、当前访问范围和 `invoke` 函数。类型见[宿主入口](src/host.ts)和[页面接口](src/protocol.ts)。
 
-- 每份安装摘要独占一个资源来源，站点根目录对应 ZIP 的 `frontend/`。使用与后台分站的 HTTPS 地址，本机调试允许回环 HTTP。来源由部署方分配，插件不能指定。宿主负责配置隔离域、Cookie 范围、CSP、嵌入限制、跨站请求防护与静态文件校验。SDK 只检查不同源和传输协议。
-- `access.operations` 必须是宿主按当前账号、插件授权和版本计算的操作名。SDK 再与 `pages[page].operations` 取交集。消息握手校验来源、窗口、插件、摘要、页面和随机会话。数据经专用 `MessagePort` 传输，限制每页 16 个并发、单个请求 64 KiB、响应或上下文 1 MiB、握手 15 秒、请求 30 秒。
+- 资源地址的首个域名标签取归档摘要的前 40 位，根目录对应 ZIP 的 `frontend/`。生产环境使用 HTTPS。本机开发工具只为本次指定的工程使用 `http://127.0.0.1:5174/src/main.ts`。
+- `access.operations` 必须是宿主按当前账号、插件授权和版本计算的操作名。SDK 再与 `pages[page].operations` 取交集。每页最多 16 个并发，单次 JSON 请求 64 KiB、响应 1 MiB。模块加载限时 15 秒，普通请求 30 秒，上传 120 秒。
 - `invoke({ pluginId, digest, page, operation, input, signal })` 由宿主接入已授权的运行器网关。仅转发固定操作和单个参数对象。网关必须重新检查启用状态、摘要、页面、当前用户、操作和请求参数。禁止把插件传来的字段展开成宿主 HTTP 配置。取消请求无法保证已提交的写入回滚。
 - 主题、语言、授权或字典变化时调用返回值的 `update(access)`。撤销操作会中止对应请求。退出登录、切换账号、关闭页面、切换版本、停用或卸载时立即 `dispose()`，并在服务端撤销授权。已发送的数据无法从第三方代码中收回。
 - 管理后台已接入上传、启用、工作区和操作网关。部署方式见[在线管理说明](../../../docs/插件在线管理.md)。页面可在注册表中用 `title` 指定名称，用 `permission` 选择本页访问操作，省略时取本页第一个操作。首个页面的访问操作同时作为插件菜单权限。

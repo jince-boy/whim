@@ -2,8 +2,6 @@ package com.whim.plugin.worker;
 
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
-import org.springframework.dao.DataAccessException;
-import org.springframework.transaction.TransactionException;
 import tools.jackson.databind.JsonNode;
 
 import java.io.BufferedInputStream;
@@ -88,14 +86,8 @@ public final class PluginWorker {
                     channel.send(Map.of("type", "ready", "digest", startup.get("digest")));
                     continue;
                 }
-                try {
-                    channel.send(Map.of("type", "result", "data", plugin.invoke(request)));
-                } catch (DataAccessException | TransactionException exception) {
-                    // Spring 已结束本次调用。只返回错误类别，不重试可能已写入的业务操作。
-                    channel.send(Map.of("type", "databaseError"));
-                } catch (IllegalArgumentException exception) {
-                    channel.send(Map.of("type", "invalid", "message", Objects.toString(exception.getMessage(), "插件参数错误")));
-                }
+                // 自检和声明式插件只加载 worker.jar，入口类不能在 JVM 校验时依赖 Spring 异常类型。
+                plugin.handleRequest(request);
             }
         } catch (EOFException exception) {
             // 宿主已关闭管道，不能继续处理请求。

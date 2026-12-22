@@ -30,6 +30,8 @@
         <fileSet>
             <directory>src/main/plugin/database/migration</directory>
             <outputDirectory>database/migration</outputDirectory>
+            <!-- 保持发布包迁移脚本的 LF 格式，避免 Windows 检出时改变历史迁移摘要。 -->
+            <lineEnding>unix</lineEnding>
             <includes><include>**/*.sql</include></includes>
         </fileSet>
     </fileSets>

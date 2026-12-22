@@ -51,7 +51,8 @@ export function usePluginDetail(
     (needsRiskConsent.value && !riskAccepted.value) || (!!detail.value?.previousDigest && !replaceAccepted.value))
 
   const capabilityNames: Record<string, string> = {
-    'plugin.database': '独立数据库读写与结构迁移',
+    'plugin.frontend': '在管理后台原生运行前端代码',
+    'plugin.database': '插件业务表读写与结构迁移',
     'dictionary.read': '读取已授权的系统字典',
     'session.safe': '查询本次会话的二次认证状态',
     'notification.send': '向当前账号发送通知',
@@ -61,7 +62,7 @@ export function usePluginDetail(
     'cache.delete': '清理插件缓存',
     'plugin.storage': '按已审核的表和字段访问 MySQL',
     'plugin.files': '上传和分发插件附件',
-    'files.upload': '上传附件（每个最多 20 MiB，Java 业务附件随独立库升级）',
+    'files.upload': '上传附件（每个最多 20 MiB，升级后保留业务附件）',
     'files.download': '下载本人私有附件或经批准的公开附件',
     'organization.read': '在当前用户数据权限内读取组织部门',
     'plugin.public': '向未登录的客户端提供公开查询和下载',

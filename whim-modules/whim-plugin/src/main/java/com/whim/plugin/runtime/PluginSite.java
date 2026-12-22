@@ -22,14 +22,14 @@ import java.util.concurrent.Semaphore;
 /**
  * @author Jince
  * @date 2026/12/22
- * @description 独立静态资源监听器，仅按部署方指定的版本域名提供已验证的前端字节。
+ * @description 仅从版本域名向管理后台提供已启用插件的原生模块及样式资源。
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class PluginSite {
     private static final Map<String, String> MEDIA = Map.ofEntries(
-            Map.entry("html", "text/html; charset=utf-8"), Map.entry("js", "text/javascript; charset=utf-8"),
+            Map.entry("js", "text/javascript; charset=utf-8"),
             Map.entry("mjs", "text/javascript; charset=utf-8"), Map.entry("css", "text/css; charset=utf-8"),
             Map.entry("json", "application/json"), Map.entry("woff", "font/woff"), Map.entry("woff2", "font/woff2"),
             Map.entry("ttf", "font/ttf"), Map.entry("jpg", "image/jpeg"), Map.entry("svg", "image/svg+xml"),
@@ -55,7 +55,7 @@ public class PluginSite {
         String admin = properties.getAdminOrigin();
         if (pattern == null || admin == null || !pattern.matches("https?://\\{digest}\\.[a-z0-9.-]+(:[0-9]{1,5})?")
                 || !admin.matches("https?://[a-zA-Z0-9.-]+(:[0-9]{1,5})?")) {
-            throw new IllegalArgumentException("请配置插件独立站点模板和管理后台来源");
+            throw new IllegalArgumentException("请配置插件资源地址模板和管理后台来源");
         }
         String origin = pattern.replace("{digest}", digest.substring(0, 40));
         URI site = URI.create(origin);
@@ -63,7 +63,7 @@ public class PluginSite {
         if (site.getHost() == null || host.getHost() == null || site.getHost().equalsIgnoreCase(host.getHost())
                 || !"https".equals(site.getScheme()) && !site.getHost().endsWith(".localhost")
                 || !"https".equals(host.getScheme()) && !java.util.Set.of("localhost", "127.0.0.1").contains(host.getHost())) {
-            throw new IllegalArgumentException("插件和管理端必须分站，非本机环境须使用 HTTPS");
+            throw new IllegalArgumentException("插件资源须使用独立域名，非本机环境须使用 HTTPS");
         }
         return origin;
     }
@@ -85,7 +85,7 @@ public class PluginSite {
             listener.start();
             server = listener;
         } catch (IOException exception) {
-            throw new ServiceException("插件独立站点监听失败，请检查绑定地址和端口", exception);
+            throw new ServiceException("插件资源监听失败，请检查绑定地址和端口", exception);
         }
     }
 
@@ -121,7 +121,7 @@ public class PluginSite {
             String path = exchange.getRequestURI().getRawPath();
             Map<String, byte[]> files = host == null ? null : published.get(host.toLowerCase(Locale.ROOT));
             byte[] content = files == null ? null : files.get("frontend" + path);
-            if (content == null || !"GET".equals(exchange.getRequestMethod()) || !slots.tryAcquire()) {
+            if (content == null || path.endsWith(".html") || !"GET".equals(exchange.getRequestMethod()) || !slots.tryAcquire()) {
                 exchange.sendResponseHeaders(404, -1);
                 return;
             }
@@ -131,15 +131,13 @@ public class PluginSite {
                 exchange.getResponseHeaders().set("Cache-Control", "no-store");
                 exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
                 exchange.getResponseHeaders().set("Referrer-Policy", "no-referrer");
-                if (!"html".equals(suffix)) {
-                    exchange.getResponseHeaders().set("Cross-Origin-Resource-Policy", "same-origin");
-                }
+                // 浏览器直接从当前版本导入模块，不转发后台凭据，也不反射任意 Origin。
+                exchange.getResponseHeaders().set("Access-Control-Allow-Origin", properties.getAdminOrigin());
+                exchange.getResponseHeaders().set("Cross-Origin-Resource-Policy", "cross-origin");
                 exchange.getResponseHeaders().set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()");
-                // 即使直接打开 HTML，页面也无法注册工作线程、访问网络接口或嵌入其他页面。
+                // 此策略限制直接打开的静态文档。导入后的模块遵循管理后台自身的策略。
                 exchange.getResponseHeaders().set("Content-Security-Policy",
-                        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-                        + "img-src 'self' data: blob:; font-src 'self' data:; base-uri 'none'; form-action 'none'; "
-                        + "worker-src 'none'; sandbox allow-scripts allow-same-origin; frame-ancestors " + properties.getAdminOrigin());
+                        "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; sandbox");
                 exchange.sendResponseHeaders(200, content.length);
                 exchange.getResponseBody().write(content);
             } finally {

@@ -41,6 +41,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -137,18 +138,28 @@ final class SpringPlugin implements AutoCloseable {
     }
 
     /**
-     * 将单次请求绑定到控制器参数，校验通过后调用由 Spring 管理的实际业务对象。
+     * 使用本次请求的身份调用插件控制器，并向宿主返回结果或业务错误。
      *
      * @param request 操作码及本次业务参数
-     * @return 可由宿主按数据接收的结果
      * @throws ReflectiveOperationException 控制器不能被调用
+     * @throws IOException 结果回传失败
      */
-    JsonNode invoke(JsonNode request) throws ReflectiveOperationException {
-        if (request.has("identity")) {
-            UserInfo user = protocolMapper.treeToValue(request.get("identity"), UserInfo.class);
-            return PluginAuthentication.invoke(user, () -> invokeController(request));
+    void handleRequest(JsonNode request) throws ReflectiveOperationException, IOException {
+        try {
+            JsonNode result;
+            if (request.has("identity")) {
+                UserInfo user = protocolMapper.treeToValue(request.get("identity"), UserInfo.class);
+                result = PluginAuthentication.invoke(user, () -> invokeController(request));
+            } else {
+                result = invokeController(request);
+            }
+            channel.send(Map.of("type", "result", "data", result));
+        } catch (DataAccessException | TransactionException exception) {
+            // 只返回错误类别，不暴露数据库细节，也不重试可能已写入的业务操作。
+            channel.send(Map.of("type", "databaseError"));
+        } catch (IllegalArgumentException exception) {
+            channel.send(Map.of("type", "invalid", "message", Objects.toString(exception.getMessage(), "插件参数错误")));
         }
-        return invokeController(request);
     }
 
     /**
@@ -194,7 +205,7 @@ final class SpringPlugin implements AutoCloseable {
             return mapper.valueToTree(method.invoke(handler.getBean(), arguments));
         } catch (InvocationTargetException exception) {
             Throwable cause = exception.getCause();
-            // 数据库和事务错误交给进程入口统一脱敏，不将 SQL、库名或驱动错误当成参数提示。
+            // 保留数据库和事务异常类型，避免将 SQL、库名或驱动错误当成参数提示。
             if (cause instanceof DataAccessException failure) {
                 throw failure;
             }

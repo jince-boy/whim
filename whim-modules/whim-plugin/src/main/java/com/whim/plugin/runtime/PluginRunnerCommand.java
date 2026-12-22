@@ -81,6 +81,9 @@ public final class PluginRunnerCommand {
             throw new IllegalArgumentException("当前插件没有数据库迁移");
         }
         JavaGrant grant = policy.getGrant(candidate.getDigest(), Set.of("plugin.database"));
+        if (grant.getDatabase() == null) {
+            throw new IllegalArgumentException("命令行迁移需要明确指定候选数据库");
+        }
         InstalledPlugin owner = null;
         int next = offset + 1;
         if (next < args.length && "--from".equals(args[next])) {

@@ -46,8 +46,10 @@ const {
       </n-el>
       <span v-else>插件详情</span>
     </template>
-    <div v-if="loading" class="placeholder"><n-spin /></div>
-    <n-result v-else-if="detailError" status="error" title="加载失败" :description="detailError" class="placeholder">
+    <div v-if="loading" class="loading-state">
+      <n-spin aria-label="正在加载插件详情" />
+    </div>
+    <n-result v-else-if="detailError" status="error" title="加载失败" :description="detailError" class="load-error">
       <template #footer><n-button secondary @click="loadDetail">重试</n-button></template>
     </n-result>
     <n-el v-else-if="detail" class="detail-body">
@@ -112,7 +114,10 @@ const {
           <n-empty v-else description="未申请权限" />
           <PluginDatabase v-if="detail.manifest.database" :manifest="detail.manifest" :writes="databaseWrites" />
           <n-alert v-if="needsRiskConsent" type="warning" title="第三方插件未通过官方核验">
-            请先核对来源和权限范围，确认仅对当前安装包生效。
+            <template v-if="detail.manifest.capabilities['plugin.frontend']">
+              插件脚本会直接在后台运行，可读取页面内容和浏览器存储，并以当前登录用户的身份发起请求。请只启用可信来源的插件。
+            </template>
+            <template v-else>请先核对来源和权限范围，确认仅对当前安装包生效。</template>
             <div v-if="canGrant" class="consent">
               <n-checkbox v-model:checked="riskAccepted" :disabled="saving">
                 我已了解风险，同意运行此版本的插件
@@ -194,10 +199,18 @@ const {
   margin-right: 12px;
 }
 
-.placeholder {
-  margin: auto;
-  text-align: center;
-  overflow: auto;
+.loading-state {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  place-items: center;
+}
+
+.load-error {
+  margin-block: auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
 }
 
 .detail-body {

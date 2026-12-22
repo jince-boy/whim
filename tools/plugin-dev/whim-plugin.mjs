@@ -100,7 +100,7 @@ function generate() {
   const operations = Object.create(null)
   const menu = new Set()
   for (const [name, item] of Object.entries(pages)) {
-    requireValue(idPattern.test(name) && /^frontend\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.html$/.test(item.entry) &&
+    requireValue(idPattern.test(name) && /^frontend\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.js$/.test(item.entry) &&
       item.title?.trim() && Array.isArray(item.operations) && item.operations.includes(item.permission) &&
       new Set(item.operations).size === item.operations.length, '页面入口或权限无效 ' + name)
     item.operations.forEach(code => menu.add(code))
@@ -212,6 +212,10 @@ try {
       generate()
       if (command !== 'sync') run('npm', ['run', command === 'build' ? 'build' : 'type-check'], 'frontend')
       if (command === 'build') {
+        requireValue(existsSync('frontend/dist/style.css') &&
+          Object.values(json(registration).pages).every(page =>
+            existsSync('frontend/dist/' + page.entry.slice('frontend/'.length))),
+        '未生成原生页面入口或样式，请检查插件前端 SDK 和 Vite 配置')
         maven('package')
         const path = archive()
         const hash = digest(path)

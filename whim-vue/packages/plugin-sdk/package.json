@@ -1,7 +1,7 @@
 {
   "name": "@whim/plugin-sdk",
-  "version": "0.5.0-dev.0",
-  "description": "Whim 独立 Vue 插件、隔离页面通信与 Vite 构建工具",
+  "version": "0.6.0-dev.0",
+  "description": "Whim 原生 Vue 插件页面、宿主接口与 Vite 构建工具",
   "type": "module",
   "files": ["dist/*.js", "dist/**/*.d.ts", "dist/style.css"],
   "sideEffects": ["**/*.css"],

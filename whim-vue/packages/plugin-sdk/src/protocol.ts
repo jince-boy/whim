@@ -1,4 +1,4 @@
-import { RequestMethod } from '@/api/contract'
+import { RequestMethod, type ApiResponse } from '@/api/contract'
 
 export interface PluginIdentity {
   pluginId: string
@@ -37,10 +37,29 @@ export interface PluginAccess {
 
 export type PluginContext = PluginIdentity & PluginAccess
 
+/** 宿主仅提供当前页面的业务请求入口，组件和路由由插件自己管理。 */
+export interface PluginBridge {
+  context: PluginContext
+  request: (
+    method: RequestMethod,
+    path: string,
+    input: object,
+    file?: File,
+    signal?: AbortSignal,
+  ) => Promise<ApiResponse>
+}
+
+export interface PluginInstance {
+  update(context: PluginContext): void
+  dispose(): void
+}
+
+export type PluginMount = (container: HTMLElement, bridge: PluginBridge) => PluginInstance
+
 export const namePattern = /^[a-z][a-zA-Z0-9]{0,63}$/
 export const requestLimit = 64 * 1024
 export const responseLimit = 1024 * 1024
-export const handshakeTimeout = 15000
+export const loadTimeout = 15000
 export const requestTimeout = 30000
 export const uploadTimeout = 120000
 export const uploadLimit = 20 * 1024 * 1024
@@ -53,15 +72,16 @@ export function isOperation(value: PluginOperation): boolean {
   )
 }
 
-export function isOrigin(origin: string): boolean {
+export function isOrigin(origin: string, digest: string): boolean {
   const url = new URL(origin)
+  if (origin === 'http://127.0.0.1:5174')
+    return ['localhost', '127.0.0.1'].includes(location.hostname)
   return (
     url.origin === origin &&
     url.origin !== location.origin &&
+    url.hostname.startsWith(digest.slice(0, 40) + '.') &&
     (url.protocol === 'https:' ||
-      (url.protocol === 'http:' &&
-        (['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ||
-          /^[a-f0-9]{40}\.localhost$/.test(url.hostname))))
+      (url.protocol === 'http:' && url.hostname.endsWith('.localhost')))
   )
 }
 

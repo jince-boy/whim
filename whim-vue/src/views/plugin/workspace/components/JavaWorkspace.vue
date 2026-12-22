@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import PageLoading from '@/components/pageLoading/PageLoading.vue'
 import { useJavaWorkspace } from '../hooks/useJavaWorkspace'
 import type { JavaWorkspace } from '../hooks/types'
 
 const props = defineProps<{ pluginId: string; workspace: JavaWorkspace }>()
 const emit = defineEmits<{ reload: [] }>()
-const { page, choices, error } = useJavaWorkspace(props)
+const { page, choices, error, loading } = useJavaWorkspace(props)
 </script>
 
 <template>
@@ -18,12 +19,13 @@ const { page, choices, error } = useJavaWorkspace(props)
       <n-tabs v-if="choices.length > 1" v-model:value="page" type="line">
         <n-tab v-for="choice in choices" :key="choice.value" :name="choice.value">{{ choice.label }}</n-tab>
       </n-tabs>
-      <div ref="container" class="frame" />
+      <PageLoading v-if="loading" />
+      <div ref="container" class="plugin-page" :aria-busy="loading" />
     </template>
   </div>
 </template>
 
 <style scoped>
 .application { display: flex; flex-direction: column; min-width: 0; gap: 12px; }
-.frame { height: calc(100dvh - 160px); min-height: 360px; }
+.plugin-page { min-width: 0; }
 </style>

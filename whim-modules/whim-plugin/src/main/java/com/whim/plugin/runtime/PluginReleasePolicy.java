@@ -3,6 +3,7 @@ package com.whim.plugin.runtime;
 import com.whim.core.exception.AccessDeniedException;
 import com.whim.plugin.config.PluginRuntimeProperties;
 import com.whim.plugin.config.PluginRuntimeProperties.JavaGrant;
+import com.whim.plugin.model.entity.InstalledPlugin;
 import com.whim.plugin.sdk.HostServiceCatalog;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.codec.digest.DigestUtils;
@@ -16,6 +17,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Map;
@@ -24,11 +26,12 @@ import java.util.Set;
 /**
  * @author Jince
  * @date 2026/12/22
- * @description 校验插件声明与部署方按摘要配置的资源上限。
+ * @description 校验 Java 插件的能力声明，按管理员确认的权限构建运行授权。
  */
 @Service
 @RequiredArgsConstructor
 public class PluginReleasePolicy {
+    private static final String DATABASE_REASON = "启用时执行本版本的表结构迁移，运行期间可读写该插件的专属业务表";
     private final PluginRuntimeProperties properties;
     private final JsonMapper mapper = JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
             DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY, DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
@@ -77,7 +80,12 @@ public class PluginReleasePolicy {
             }
         });
         if (!migrations.isEmpty()) {
-            capabilities.putObject("plugin.database").put("required", true).put("reason", "读写本插件的独立数据库并执行已审查的结构迁移");
+            capabilities.putObject("plugin.database").put("required", true).put("reason", DATABASE_REASON);
+        }
+        // 由宿主生成必需授权，安装包不能删除或改写原生代码的风险提示。
+        if (!archive.getPages().isEmpty()) {
+            capabilities.putObject("plugin.frontend").put("required", true)
+                    .put("reason", "页面脚本与后台共享文档和登录环境，可读取页面和浏览器存储，并以登录用户身份发起请求");
         }
         if (capabilities.size() > 32) {
             throw new IllegalArgumentException("插件申请的能力超过上限");
@@ -143,7 +151,23 @@ public class PluginReleasePolicy {
     }
 
     /**
-     * 根据宿主配置核准本次勾选的权限。迁移账号仅留在管理流程。
+     * 兼容旧版宿主自动写入的数据库能力说明，其他清单字段仍须完整匹配原包。
+     *
+     * @param plugin 已安装的 Java 插件
+     * @return 可用于展示和验包的安装清单
+     */
+    public JsonNode getInstalledManifest(InstalledPlugin plugin) {
+        JsonNode manifest = mapper.readTree(plugin.getManifest());
+        JsonNode database = manifest.path("capabilities").path("plugin.database");
+        if (!manifest.path("migrations").isEmpty() && database instanceof ObjectNode capability
+                && "读写本插件的独立数据库并执行已审查的结构迁移".equals(capability.path("reason").asString(""))) {
+            capability.put("reason", DATABASE_REASON);
+        }
+        return manifest;
+    }
+
+    /**
+     * 只授予已确认的服务能力，按需读取已有独立库连接。同库表由启用流程分配。
      *
      * @param digest 归档摘要
      * @param selected 管理员本次批准的能力
@@ -151,34 +175,37 @@ public class PluginReleasePolicy {
      */
     public JavaGrant getGrant(String digest, Set<String> selected) {
         JavaGrant result = new JavaGrant();
-        if (selected.isEmpty()) {
+        Set<String> services = new HashSet<>(selected);
+        // 原生页面许可不属于 Java 子进程可调用的宿主服务。
+        services.remove("plugin.frontend");
+        boolean database = services.remove("plugin.database");
+        result.setServices(Set.copyOf(services));
+        if (!database) {
             return result;
         }
-        JavaGrant maximum = properties.getJavaGrants().get(digest);
+        JavaGrant configured = properties.getJavaGrants().get(digest);
         if (properties.getGrantDirectory() != null && !properties.getGrantDirectory().isBlank()) {
-            // 指定热加载目录后，删除授权文件不能回退到旧配置。
+            // 目录只用于兼容已有的独立库。缺少文件时不回退到另一份连接配置。
             Path file = Path.of(properties.getGrantDirectory()).resolve(digest + ".json");
             try (InputStream input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
                 byte[] bytes = input.readNBytes(65537);
                 if (bytes.length > 65536) {
                     throw new IllegalArgumentException("插件授权文件过大");
                 }
-                maximum = mapper.readValue(bytes, JavaGrant.class);
+                configured = mapper.readValue(bytes, JavaGrant.class);
+            } catch (NoSuchFileException exception) {
+                return result;
             } catch (IOException | RuntimeException exception) {
-                throw new AccessDeniedException("未找到当前摘要的有效授权文件，请检查部署目录");
+                throw new AccessDeniedException("插件独立库配置无法读取，请检查配置文件");
             }
         }
-        Set<String> services = new HashSet<>(selected);
-        boolean database = services.remove("plugin.database");
-        if (maximum == null || !maximum.getServices().containsAll(services)
-                || database && maximum.getDatabase() == null) {
-            throw new AccessDeniedException("当前安装包未获得所选服务或独立库的部署授权");
-        }
-        result.setServices(Set.copyOf(services));
-        if (database) {
-            result.setDatabase(maximum.getDatabase());
-            result.setMigrationUsername(maximum.getMigrationUsername());
-            result.setMigrationPassword(maximum.getMigrationPassword());
+        if (configured != null && configured.getDatabase() != null) {
+            if (configured.getDatabase().getTablePrefix() != null) {
+                throw new AccessDeniedException("插件表前缀只允许由宿主分配");
+            }
+            result.setDatabase(configured.getDatabase());
+            result.setMigrationUsername(configured.getMigrationUsername());
+            result.setMigrationPassword(configured.getMigrationPassword());
         }
         return result;
     }

@@ -2,7 +2,7 @@
 
 ## Java 工程
 
-独立 Maven 工程依赖 `com.whim:whim-plugin-sdk:0.4.0`。按[示例 POM](../../../plugins/app-package/backend/pom.xml)绑定 `PluginCompiler` 到 `process-classes`，传入实现 `WhimPlugin` 的公开无参入口类、输出路径和项目版本。编译器在开发机实例化入口，调用 `start` 注册操作。
+独立 Maven 工程依赖 `com.whim:whim-plugin-sdk:0.4.0`。在后端 `pom.xml` 中绑定 `PluginCompiler` 到 `process-classes`，传入实现 `WhimPlugin` 的公开无参入口类、输出路径和项目版本。编译器在开发机实例化入口，调用 `start` 注册操作。
 
 | 注册方法 | 生成的入口 |
 | --- | --- |

@@ -187,12 +187,17 @@ public final class JavaPluginPackage {
                 || pages.isEmpty() && resources.keySet().stream().anyMatch(name -> name.startsWith("frontend/"))) {
             throw new IllegalArgumentException("请登记插件页面入口，每个插件最多 32 个页面");
         }
+        // 原生页面只接受显式登记的模块，禁止把旧 HTML 中的脚本自动提升到管理后台执行。
+        if (!pages.isEmpty() && (!resources.containsKey("frontend/style.css")
+                || pages.valueStream().anyMatch(page -> page.path("entry").asString("").endsWith(".html")))) {
+            throw new IllegalArgumentException("插件缺少原生页面模块或样式，请使用新版前端 SDK 重新打包");
+        }
         for (Map.Entry<String, JsonNode> item : pages.properties()) {
             JsonNode page = item.getValue();
             String entry = page.path("entry").asString("");
             JsonNode allowed = page.path("operations");
             if (!item.getKey().matches("[a-z][a-zA-Z0-9]{0,63}")
-                    || !entry.matches("frontend/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+[.]html")
+                    || !entry.matches("frontend/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+[.]js")
                     || !resources.containsKey(entry) || resources.get(entry).length == 0 || !allowed.isArray()
                     || allowed.isEmpty() || allowed.size() > operations.size()) {
                 throw new IllegalArgumentException("插件页面入口缺失或操作清单无效");

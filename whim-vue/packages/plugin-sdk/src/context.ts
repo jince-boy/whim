@@ -4,7 +4,7 @@ import { getThemeOverrides } from '@/config/NaiveTheme'
 import { createDictionaryReader } from '@/utils/dictionary'
 import type { PluginContext } from './protocol'
 
-// 每个版本的 iframe 独占模块实例，刷新授权时整份替换，不持久化身份信息。
+// 每个版本从独立的模块地址加载。页面卸载时清空上下文，避免下次挂载沿用旧授权。
 export const currentContext = shallowRef<PluginContext>()
 
 function readContext(): PluginContext {

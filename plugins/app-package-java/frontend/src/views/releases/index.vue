@@ -31,7 +31,6 @@ const { registerTable, form, openDraft } = useRelease()
 <style scoped>
 .releases {
   min-width: 0;
-  padding: 12px;
 }
 .releases :deep(.release-actions) {
   display: flex;

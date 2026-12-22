@@ -2,6 +2,7 @@ package com.whim.plugin.runtime;
 
 import com.whim.core.utils.IdUtils;
 import lombok.Getter;
+import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.util.FileSystemUtils;
 import tools.jackson.databind.DeserializationFeature;
@@ -43,6 +44,8 @@ final class PluginProcess implements AutoCloseable {
     private final DataInputStream input;
     private final DataOutputStream output;
     private final Runnable release;
+    @Setter
+    private Runnable releaseDatabase;
     // Windows 的原生阻塞管道会占住虚拟线程载体，每个受限进程只需一个专用通信线程。
     private final ExecutorService transfers = Executors.newSingleThreadExecutor(
             Thread.ofPlatform().daemon().name("whim-plugin-pipe").factory());
@@ -219,6 +222,9 @@ final class PluginProcess implements AutoCloseable {
             log.warn("等待插件子进程退出失败，进程号={}", handle.pid());
         } finally {
             transfers.shutdownNow();
+            if (releaseDatabase != null) {
+                releaseDatabase.run();
+            }
             release.run();
             try {
                 FileSystemUtils.deleteRecursively(directory);

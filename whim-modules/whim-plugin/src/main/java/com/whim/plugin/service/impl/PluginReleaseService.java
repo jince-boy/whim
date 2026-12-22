@@ -6,6 +6,7 @@ import com.whim.core.exception.ServiceException;
 import com.whim.core.utils.IdUtils;
 import com.whim.plugin.config.PluginRuntimeProperties.JavaGrant;
 import com.whim.plugin.database.PluginMigrationService;
+import com.whim.plugin.database.PluginTableDatabase;
 import com.whim.plugin.model.dto.PluginActivationDTO;
 import com.whim.plugin.model.dto.PluginOperationDTO;
 import com.whim.plugin.model.entity.InstalledPlugin;
@@ -57,6 +58,7 @@ public class PluginReleaseService {
     private final PluginAttachmentStore attachments;
     private final PluginReleasePolicy policy;
     private final PluginMigrationService migrations;
+    private final PluginTableDatabase tables;
     private final JavaPluginRunner runner;
     private final PluginSite site;
     private final JsonMapper mapper;
@@ -80,21 +82,18 @@ public class PluginReleaseService {
             throw new AccessDeniedException("活动版本已变化，请刷新详情并确认待替换的版本");
         }
         try {
-            JavaPluginPackage archive = getArchive(plugin);
-            JavaGrant grant = policy.getGrant(plugin.getSha256(), change.getGrants());
+            JavaPluginPackage archive = getArchive(plugin, change.getGrants());
             if (!archive.getPages().isEmpty()) {
                 site.prepare(plugin.getSha256());
             }
             // 请求与升级持有同一行锁。此时原进程的管道已经空闲，后台线程无权独立连接数据库。
             InstalledPlugin owner = installations.lambdaQuery().eq(InstalledPlugin::getDataOwner, pluginId)
                     .last("FOR UPDATE").one();
-            String identity = migrations.prepare(archive, grant, owner);
-            // 只有成功接管原独立库的版本才能继续分发其中引用的附件。卸载后同名重装另开命名空间。
+            JavaGrant grant = startPlugin(archive, change.getGrants(), owner);
+            String identity = grant.getDatabase() == null ? null : migrations.getIdentity(grant.getDatabase());
+            // 只有成功接管原数据的版本才能继续分发其中引用的附件。卸载后同名重装另开命名空间。
             Long attachmentOwner = owner == null || owner.getAttachmentOwnerId() == null
                     ? plugin.getId() : owner.getAttachmentOwnerId();
-            grant.setMigrationUsername(null);
-            grant.setMigrationPassword(null);
-            runner.activate(archive, grant);
             if (switching) {
                 installations.lambdaUpdate().eq(InstalledPlugin::getId, current.getId())
                         .set(InstalledPlugin::getActivePluginId, null).set(InstalledPlugin::getEnabled, false)
@@ -114,6 +113,7 @@ public class PluginReleaseService {
                     .set(InstalledPlugin::getRuntimeError, null)
                     .set(InstalledPlugin::getDataOwner, identity == null ? null : pluginId)
                     .set(InstalledPlugin::getAttachmentOwnerId, attachmentOwner)
+                    .set(InstalledPlugin::getTablePrefix, identity == null ? null : grant.getDatabase().getTablePrefix())
                     .set(InstalledPlugin::getDatabaseIdentity, identity).update(new InstalledPlugin());
             if (!updated) {
                 throw new ServiceException("提交插件启用记录失败");
@@ -132,21 +132,61 @@ public class PluginReleaseService {
     }
 
     /**
+     * 启用和重启恢复共用同一授权边界，旧独立库显式配置继续生效。
+     *
+     * @param archive 已核验的安装包
+     * @param selected 本次授权
+     * @param owner 已有业务数据的版本
+     * @return 实际运行授权
+     * @throws IOException 运行器启动失败
+     */
+    private JavaGrant startPlugin(JavaPluginPackage archive, Set<String> selected, InstalledPlugin owner) throws IOException {
+        JavaGrant grant = policy.getGrant(archive.getDigest(), selected);
+        if (selected.contains("plugin.database") && grant.getDatabase() == null) {
+            PluginTableDatabase.Account account = tables.prepare(archive, owner);
+            grant.setDatabase(account);
+            try {
+                runner.activate(archive, grant);
+            } catch (IOException | RuntimeException exception) {
+                // 运行器创建进程前也可能失败，确保未接管的账号及时回收。
+                account.close();
+                throw exception;
+            }
+        } else {
+            if (owner != null && owner.getTablePrefix() != null) {
+                throw new ServiceException("已存在插件业务表，不能取消授权或切换到其他数据库");
+            }
+            migrations.prepare(archive, grant, owner);
+            grant.setMigrationUsername(null);
+            grant.setMigrationPassword(null);
+            runner.activate(archive, grant);
+        }
+        return grant;
+    }
+
+    /**
      * 从原始分块重新验包，数据库展示字段不能独立改变运行权限或代码。
      *
      * @param plugin 安装记录
+     * @param selected 当前启用或恢复的授权
      * @return 校验后的安装包
      * @throws IOException 临时文件处理失败
      */
-    private JavaPluginPackage getArchive(InstalledPlugin plugin) throws IOException {
+    private JavaPluginPackage getArchive(InstalledPlugin plugin, Set<String> selected) throws IOException {
         Path path = packages.getVerifiedArchive(plugin.getId(), plugin.getSha256());
         try {
             JavaPluginPackage archive = JavaPluginPackage.read(path, plugin.getSha256());
             JsonNode manifest = policy.getManifest(archive);
-            if (!manifest.equals(mapper.readTree(plugin.getManifest()))
+            if (!manifest.equals(policy.getInstalledManifest(plugin))
                     || !plugin.getPluginId().equals(manifest.get("pluginId").asString())
                     || !plugin.getVersion().equals(manifest.get("version").asString())) {
                 throw new AccessDeniedException("插件安装记录与归档不一致");
+            }
+            // 重启恢复也必须按归档核对授权，不能将登记值直接当作受信的服务列表。
+            JsonNode declared = manifest.get("capabilities");
+            if (selected.stream().anyMatch(code -> !declared.has(code)) || declared.properties().stream()
+                    .anyMatch(item -> item.getValue().get("required").asBoolean() && !selected.contains(item.getKey()))) {
+                throw new AccessDeniedException("当前授权与插件声明不符，请重新确认");
             }
             return archive;
         } finally {
@@ -254,20 +294,18 @@ public class PluginReleaseService {
                         return;
                     }
                     try {
-                        JavaPluginPackage archive = getArchive(plugin);
                         Set<String> grants = mapper.readTree(plugin.getRuntimeGrants()).valueStream()
                                 .map(JsonNode::asString).collect(Collectors.toSet());
-                        JavaGrant grant = policy.getGrant(plugin.getSha256(), grants);
-                        grant.setMigrationUsername(null);
-                        grant.setMigrationPassword(null);
-                        if (!Objects.equals(plugin.getDatabaseIdentity(), grant.getDatabase() == null
-                                ? null : migrations.prepare(archive, grant, plugin))) {
-                            throw new ServiceException("插件独立库地址已变更");
+                        JavaPluginPackage archive = getArchive(plugin, grants);
+                        boolean hasDatabase = grants.contains("plugin.database");
+                        if (hasDatabase != (plugin.getDatabaseIdentity() != null)
+                                || hasDatabase && !plugin.getPluginId().equals(plugin.getDataOwner())) {
+                            throw new ServiceException("插件业务表授权或归属已变更");
                         }
                         if (!archive.getPages().isEmpty()) {
                             site.prepare(plugin.getSha256());
                         }
-                        runner.activate(archive, grant);
+                        startPlugin(archive, grants, hasDatabase ? plugin : null);
                         installations.lambdaUpdate().eq(InstalledPlugin::getId, item.getId())
                                 .set(InstalledPlugin::getRuntimePage, IdUtils.uuid32())
                                 .set(InstalledPlugin::getRuntimeError, null).update(new InstalledPlugin());

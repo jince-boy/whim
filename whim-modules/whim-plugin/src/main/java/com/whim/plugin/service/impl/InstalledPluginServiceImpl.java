@@ -92,17 +92,21 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
         if (plugin == null) {
             throw new IllegalArgumentException("插件安装记录不存在");
         }
-        JsonNode manifest = jsonMapper.readTree(plugin.getManifest());
+        boolean javaPackage = "java".equals(plugin.getPackageKind());
+        JsonNode manifest = javaPackage ? releases.getInstalledManifest(plugin) : jsonMapper.readTree(plugin.getManifest());
         List<String> issues = new ArrayList<>();
         String databaseIssue = null;
         // 只检查宿主环境和已批准的业务表。未经管理员确认，不导入插件类或启动其代码。
         InstalledPlugin current = lambdaQuery().eq(InstalledPlugin::getActivePluginId, plugin.getPluginId())
                 .eq(InstalledPlugin::getEnabled, true).one();
-        boolean javaPackage = "java".equals(plugin.getPackageKind());
         if (!plugin.getEnabled() && current != null && !(javaPackage && "java".equals(current.getPackageKind()))) {
             issues.add("该插件已有其他版本在运行，请先停用旧版本");
         }
         if (javaPackage) {
+            // 保留旧安装记录与业务数据，用户可直接切换到新版本。
+            if (!manifest.path("pages").isEmpty() && !manifest.path("capabilities").has("plugin.frontend")) {
+                issues.add("此版本使用旧页面入口，请安装原生页面版本后切换，原业务数据会在升级时迁移");
+            }
             String issue = workerLauncher.getWorkerIssue();
             if (issue != null) {
                 issues.add(issue);

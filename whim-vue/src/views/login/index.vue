@@ -85,7 +85,19 @@ const {
                     </template>
                   </n-input>
                   <button type="button" class="captcha" aria-label="刷新验证码" :aria-busy="captchaLoading" :disabled="captchaLoading || spinShow" @click="getCaptcha">
-                    <n-image v-if="captcha" :src="captcha" width="100" height="34" alt="验证码" preview-disabled class="captcha-image" :class="{ 'captcha-image-loading': captchaLoading }">
+                    <n-image
+                      v-if="captcha"
+                      :src="captcha"
+                      width="100"
+                      height="34"
+                      alt="验证码"
+                      preview-disabled
+                      class="captcha-image"
+                      :class="{
+                        'captcha-image-loading': captchaLoading,
+                        'captcha-image-dark': themeStore.getTheme.name === 'dark',
+                      }"
+                    >
                       <template #placeholder>
                         <n-skeleton width="100px" height="34px" />
                       </template>
@@ -367,6 +379,12 @@ const {
     display: block;
     width: 100px;
     height: 34px;
+
+    // GIF 自带白底，反相后用滤色混合透出按钮底色，并提亮动画中较淡的笔画。
+    &.captcha-image-dark :deep(img) {
+      filter: invert(1) hue-rotate(180deg) brightness(1.8);
+      mix-blend-mode: screen;
+    }
 
     &.captcha-image-loading {
       opacity: 0.4;

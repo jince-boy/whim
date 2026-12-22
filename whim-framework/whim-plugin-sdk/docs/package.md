@@ -2,7 +2,7 @@
 
 ## 开发方式
 
-[独立工程](../../../plugins/app-package/README.md)使用 Java 和 Vue 开发。根目录清单只写插件身份、权限申请和数据库范围。`npm run package` 先执行本地 Maven、Vue 构建，再将两端的声明合并到 `dist/whim-plugin.json`。仅构建自己信任的工程。SDK 的编译器只在开发机加载源码，安装、启用和调用插件的过程中都不执行 Maven、Node 或插件类。
+旧版声明式插件工程使用 Java 和 Vue 开发。根目录清单只写插件身份、权限申请和数据库范围。`npm run package` 先执行本地 Maven、Vue 构建，再将两端的声明合并到 `dist/whim-plugin.json`。仅构建自己信任的工程。SDK 的编译器只在开发机加载源码，安装、启用和调用插件的过程中都不执行 Maven、Node 或插件类。
 
 简单的宿主表单也可以直接编写[单文件清单](legacy.md)。两种方式生成的安装包遵循相同的检查和授权流程。
 

@@ -1,28 +1,15 @@
 # 软件包管理
 
-[安装包](../app-package-4.0.1.zip) 里的 `backend/` 是独立 Spring 业务 JAR，`frontend/` 是 Vue 产物，`database/migration/` 包含两个按顺序执行的迁移。插件标识为 `appPackage`。4.0.1 是本插件的发行版本。构建工具版本和平台协议各自独立。
+[安装包](../app-package-4.0.2.zip) 内含独立 Spring 业务 JAR、Vue 原生页面 `frontend/index.js`、样式 `frontend/style.css` 和两个历史迁移脚本。插件标识为 `appPackage`，发行版本为 4.0.2。
 
 ## 安装与授权
 
-1. 按[在线管理说明](../../docs/插件在线管理.md)更新 Whim，应用宿主迁移至 V17，配置独立站点、可用的文件存储和授权目录。旧的声明版与新版使用相同的菜单路径，替换前先备份数据并停用旧版。本项目使用新独立库，不自动导入旧发行记录、旧授权或附件。
-2. 用本地计算的完整 SHA-256 核对 [catalog.json](../catalog.json)，按此摘要命名授权文件。下面的配置使用占位值，需要由部署者替换并保存于仓库外。两个账号均限定在该版本的同一个独立库内。启用和升级都要用空候选库，现有活动版本原库保留。
-3. 在「插件管理 → 已安装」上传 ZIP，检查文件摘要、服务权限及迁移脚本，按需确认第三方风险并启用。菜单权限为 `plugin:appPackage:page`，按钮权限后缀为 `add`、`update`、`publish`、`withdraw`、`delete`。通过角色管理按实际职责分配各项权限。部门数据范围和本人范围分别使用记录的部门和创建人。版本码上限按整个平台统一核对。
-4. 通过管理后台上传安装文件，检查签名后上架。公开操作只能走匿名网关，不能作为后台按钮授权。授予公开下载意味着信任插件选择本安装所拥有的业务附件。不能向未经审核的插件上传私密文件后再允许其公开分发。
+**从 4.0.1 升级时保留原安装记录。** 先更新 Whim 后端和管理前端，再上传 4.0.2，在新版详情确认替换旧版、勾选必需能力并启用。两份历史迁移的内容保持一致。不要先卸载原版本，否则无法沿用原业务数据和附件归属。原生页面可读取后台文档和浏览器存储，并能以当前登录用户身份请求接口，确认来源可信后再授予 `plugin.frontend`。
 
-```json
-{
-  "services": ["plugin.public", "files.upload", "files.download"],
-  "database": {
-    "host": "packages-db.example.net",
-    "port": 3306,
-    "schema": "packages401",
-    "username": "packages401app",
-    "password": "替换为独立业务账号密码"
-  },
-  "migrationUsername": "packages401ddl",
-  "migrationPassword": "替换为独立迁移账号密码"
-}
-```
+1. 按[在线管理说明](../../docs/插件在线管理.md)更新 Whim，宿主迁移至 V19，配置插件站点、文件存储及宿主 MySQL 的表级授权能力。旧声明版与新版使用相同菜单路径，替换前先备份数据并停用旧版。不会自动导入旧声明版的发行记录或附件。
+2. 核对 [catalog.json](../catalog.json) 和 ZIP 的完整 SHA-256。默认在 Whim 库创建带同一专属前缀的 `app_release`、`release_platform` 两张表，无需另建库、改 ZIP 或编写授权文件。
+3. 在「插件市场 → 已安装 → 本地安装」上传 ZIP，检查文件摘要、服务权限及迁移脚本，按需确认第三方风险并启用。菜单权限为 `plugin:appPackage:page`，按钮权限后缀为 `add`、`update`、`publish`、`withdraw`、`delete`。通过角色管理按实际职责分配各项权限。部门数据范围和本人范围分别使用记录的部门和创建人。版本码上限按整个平台统一核对。
+4. 通过管理后台上传安装文件，检查签名后上架。公开操作只能走匿名网关，不能作为后台按钮授权。授予公开下载意味着信任插件选择本安装所拥有的业务附件。不能向未经审核的插件上传私密文件后再允许其公开分发。
 
 ## 业务规则
 
@@ -51,18 +38,25 @@ GET /pluginPublic/download?pluginId=appPackage&operation=download&platform=ANDRO
 
 ## 从源码构建
 
-按[开发工具说明](../../tools/plugin-dev/README.md)安装后端依赖，将 `whim-plugin-sdk-0.5.0-dev.0.tgz` 放入 `frontend/`，在本目录执行以下命令。
+按[开发工具说明](../../tools/plugin-dev/README.md)安装后端依赖，将 `whim-plugin-sdk-0.6.0-dev.0.tgz` 放入 `frontend/`，在本目录执行以下命令。
 
 ```sh
 node ../../tools/plugin-dev/whim-plugin.mjs install
 node ../../tools/plugin-dev/whim-plugin.mjs build
 node ../../tools/plugin-dev/whim-plugin.mjs check
+```
+
+打包产物为 `target/app-package-4.0.2.zip`。下面的命令仅用于额外的离线验证。
+
+```sh
 node ../../tools/plugin-dev/whim-plugin.mjs verify ../../whim-start/target/whim-start-0.0.1.jar --grants /private/grants.json --prepare checkUpdate requests/checkUpdate.json download requests/download.json
 ```
 
 `verify` 在一次性空库上初始化并执行匿名查询。命令行授权须使用 `javaGrants` 外层及本次归档摘要，详见开发工具说明。业务权限验证使用真实后台账号。`requests/page.json` 可用于核对无登录上下文时后台分页被拒绝。
 
 ## 验收记录
+
+- 4.0.2 在临时后台用真实登录会话加载，浏览器验证了新增版本、客户端更新地址、Esc 关闭和切换页面后重开。遮罩覆盖侧栏、顶栏和页脚。
 
 - 在 Linux 容器的 MySQL 8.4 独立库初始化 4.0.0 后，通过正式迁移器将快照复制到 4.0.1 空候选库。核对了四个平台行及创建时间，并检查到两个新增数据范围索引。非空候选库再次准备被拒绝，原库仍可读取。
 - 同一份 4.0.1 ZIP 在 Windows AppContainer 与 Linux 容器分别连接独立 MySQL。两边均完成启动、空库检查更新、下载查询和停机。无登录身份时，后台分页被拒绝。

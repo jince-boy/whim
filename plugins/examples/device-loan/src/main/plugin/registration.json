@@ -3,7 +3,7 @@
     "devices": {
       "title": "设备台账",
       "permission": "page",
-      "entry": "frontend/index.html",
+      "entry": "frontend/index.js",
       "operations": ["available", "page", "departments", "add", "borrow"]
     }
   },

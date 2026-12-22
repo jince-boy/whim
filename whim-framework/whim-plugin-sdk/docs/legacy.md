@@ -6,7 +6,7 @@
 
 ## 独立插件工程
 
-参考[软件包管理的 Java 与 Vue 源码](../../../plugins/app-package/README.md)。开发机上，Java 入口实现 [WhimPlugin](../legacy/src/main/java/com/whim/plugin/sdk/WhimPlugin.java)，通过 [PluginOperationRegistry](../legacy/src/main/java/com/whim/plugin/sdk/PluginOperationRegistry.java) 将 DTO、Service 和 Mapper 组合为固定操作。Vue 单文件组件定义列表和表单。构建时检查两端的操作绑定并生成完整声明。安装时不加载开发工程及其依赖。
+在开发机上，Java 入口实现 [WhimPlugin](../legacy/src/main/java/com/whim/plugin/sdk/WhimPlugin.java)，通过 [PluginOperationRegistry](../legacy/src/main/java/com/whim/plugin/sdk/PluginOperationRegistry.java) 将 DTO、Service 和 Mapper 组合为固定操作。Vue 单文件组件定义列表和表单。构建时检查两端的操作绑定并生成完整声明。安装时不加载开发工程及其依赖。
 
 - [打包、授权和部署](package.md)
 - [宿主能力和操作参数](java.md)

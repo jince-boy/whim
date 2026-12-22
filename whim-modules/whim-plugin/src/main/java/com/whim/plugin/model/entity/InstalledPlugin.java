@@ -31,6 +31,7 @@ public class InstalledPlugin extends BaseEntity {
     private String runtimeError;
     private String dataOwner;
     private String databaseIdentity;
+    private String tablePrefix;
     private Long attachmentOwnerId;
     @TableLogic
     private Long deleted;

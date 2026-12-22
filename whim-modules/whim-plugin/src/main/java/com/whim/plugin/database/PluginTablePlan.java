@@ -1,0 +1,104 @@
+package com.whim.plugin.database;
+
+import com.whim.plugin.runtime.JavaPluginPackage;
+import lombok.Getter;
+import net.sf.jsqlparser.JSQLParserException;
+import net.sf.jsqlparser.parser.CCJSqlParserUtil;
+import net.sf.jsqlparser.schema.Table;
+import net.sf.jsqlparser.statement.Statement;
+import net.sf.jsqlparser.statement.alter.Alter;
+import net.sf.jsqlparser.statement.alter.AlterOperation;
+import net.sf.jsqlparser.statement.create.index.CreateIndex;
+import net.sf.jsqlparser.statement.create.table.CreateTable;
+import net.sf.jsqlparser.statement.create.table.ForeignKeyIndex;
+import net.sf.jsqlparser.statement.create.table.Index;
+import net.sf.jsqlparser.statement.insert.Insert;
+import net.sf.jsqlparser.statement.select.Values;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * @author Jince
+ * @date 2026/12/22
+ * @description 将插件声明的逻辑表映射到本次安装的物理表，只允许为明确建表的对象申请权限。
+ */
+@Getter
+final class PluginTablePlan {
+    private final Set<String> tables = new LinkedHashSet<>();
+    private final Set<String> previousTables = new LinkedHashSet<>();
+    private final List<String> history = new ArrayList<>();
+    private final List<String> additions = new ArrayList<>();
+
+    /**
+     * 按版本编译迁移，先重建历史结构，复制数据后再执行追加的脚本。
+     *
+     * @param archive 已复核的插件包
+     * @param scripts 按版本排序的迁移路径
+     * @param previousVersion 当前数据版本
+     * @param prefix 宿主生成的表前缀
+     */
+    PluginTablePlan(JavaPluginPackage archive, Map<Integer, String> scripts, int previousVersion, String prefix) {
+        for (Map.Entry<Integer, String> script : scripts.entrySet()) {
+            boolean existing = script.getKey() <= previousVersion;
+            String sql = new String(archive.getResources().get(script.getValue()), StandardCharsets.UTF_8);
+            try {
+                for (Statement statement : CCJSqlParserUtil.parseStatements(sql)) {
+                    // 只改语法树中的表标识符，避免误改字段、字符串、索引和注释中的同名文本。
+                    if (statement instanceof CreateTable create && create.getSelect() == null && create.getLikeTable() == null
+                            && (create.getCreateOptionsStrings() == null || create.getCreateOptionsStrings().isEmpty())
+                            && (create.getTableOptionsStrings() == null || create.getTableOptionsStrings().isEmpty())) {
+                        String name = bind(create.getTable(), prefix, true);
+                        if (existing) {
+                            previousTables.add(name);
+                        }
+                        if (create.getIndexes() != null) {
+                            for (Index index : create.getIndexes()) {
+                                if (index instanceof ForeignKeyIndex foreignKey) {
+                                    bind(foreignKey.getTable(), prefix, false);
+                                }
+                            }
+                        }
+                    } else if (statement instanceof CreateIndex index) {
+                        bind(index.getTable(), prefix, false);
+                    } else if (statement instanceof Insert insert && insert.getSelect() instanceof Values) {
+                        bind(insert.getTable(), prefix, false);
+                    } else if (statement instanceof Alter alter && alter.getAlterExpressions().stream()
+                            .allMatch(expression -> expression.getOperation() == AlterOperation.ADD)) {
+                        bind(alter.getTable(), prefix, false);
+                    } else {
+                        throw new IllegalArgumentException("同库插件仅支持普通建表、建索引、追加字段和插入初始值");
+                    }
+                    (existing ? history : additions).add(statement.toString());
+                }
+            } catch (JSQLParserException exception) {
+                throw new IllegalArgumentException("无法解析插件迁移脚本，请检查同库迁移语法和表名");
+            }
+        }
+        if (tables.isEmpty()) {
+            throw new IllegalArgumentException("插件申请了数据库权限，请在迁移脚本中声明业务表");
+        }
+    }
+
+    /**
+     * 校验本插件内的表引用，返回授权所需的逻辑名称。
+     *
+     * @param table 待绑定表
+     * @param prefix 宿主生成的表前缀
+     * @param creating 是否正在声明新表
+     * @return 不含前缀的逻辑表名
+     */
+    private String bind(Table table, String prefix, boolean creating) {
+        String name = table.getUnquotedName();
+        if (!table.getName().equals(table.getFullyQualifiedName()) || !name.matches("[a-z][a-z0-9_]{0,40}")
+                || (creating ? !tables.add(name) : !tables.contains(name)) || tables.size() > 64) {
+            throw new IllegalArgumentException("同库插件最多声明 64 张表，表名应为小写字母开头的 1 至 41 位小写字母、数字或下划线，且仅能引用已声明的表");
+        }
+        table.setName(prefix + name);
+        return name;
+    }
+}

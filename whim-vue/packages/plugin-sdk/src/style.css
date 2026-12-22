@@ -1,14 +1,4 @@
-@import './assets/style/style.css';
-
-:root {
-  --app-font-family: 'Inter Variable', 'Noto Sans SC Variable', system-ui, sans-serif;
-  --app-font-family-mono: 'JetBrains Mono Variable', monospace;
-}
-
-html,
-body,
-#app,
-#app > .n-config-provider {
-  min-height: 100%;
+.whim-plugin-root,
+.whim-plugin-root > .n-config-provider {
   min-width: 0;
 }

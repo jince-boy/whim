@@ -43,7 +43,6 @@ try {
     'api/contract.ts',
     'config/NaiveTheme.ts',
     'types/navigation.ts',
-    'assets/style/style.css',
   ]) {
     cpSync(join(root, 'src', path), join(stage, path))
   }

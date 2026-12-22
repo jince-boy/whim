@@ -1,4 +1,4 @@
-/** 宿主与隔离页面使用相同的接口响应格式。 */
+/** 宿主与插件页面使用相同的接口响应格式。 */
 export interface ApiResponse<T = unknown> {
   code: number
   message: string
