@@ -73,7 +73,9 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
         LambdaQueryWrapper<InstalledPlugin> conditions = new LambdaQueryWrapper<InstalledPlugin>()
                 .select(InstalledPlugin::getId, InstalledPlugin::getPluginId, InstalledPlugin::getVersion,
                         InstalledPlugin::getName, InstalledPlugin::getSha256, InstalledPlugin::getPackageSize,
-                        InstalledPlugin::getEnabled, InstalledPlugin::getGrantedCapabilityCount, InstalledPlugin::getCreateTime)
+                        InstalledPlugin::getEnabled, InstalledPlugin::getGrantedCapabilityCount, InstalledPlugin::getCreateTime,
+                        InstalledPlugin::getPackageKind, InstalledPlugin::getDataOwner, InstalledPlugin::getTablePrefix,
+                        InstalledPlugin::getDatabaseIdentity)
                 .orderByDesc(InstalledPlugin::getCreateTime, InstalledPlugin::getId);
         Map<String, String> digests = catalog.getOfficialDigests();
         return new PageDataVO<>(page(query.<InstalledPlugin>getPage(), conditions)
@@ -99,10 +101,24 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
         // 只检查宿主环境和已批准的业务表。未经管理员确认，不导入插件类或启动其代码。
         InstalledPlugin current = lambdaQuery().eq(InstalledPlugin::getActivePluginId, plugin.getPluginId())
                 .eq(InstalledPlugin::getEnabled, true).one();
+        String previousDigest = javaPackage && current != null && !plugin.getEnabled() ? current.getSha256() : null;
+        String retainedVersion = null;
         if (!plugin.getEnabled() && current != null && !(javaPackage && "java".equals(current.getPackageKind()))) {
             issues.add("该插件已有其他版本在运行，请先停用旧版本");
         }
         if (javaPackage) {
+            if (current == null) {
+                InstalledPlugin owner = baseMapper.getUninstalledDataOwner(plugin.getPluginId(), false);
+                if (owner != null && "purging".equals(owner.getDataState())) {
+                    issues.add("上次卸载的数据尚未清理完成，请检查后台日志并重启后重试");
+                } else if (owner != null) {
+                    retainedVersion = owner.getVersion();
+                    // 相同标识不能证明新包可信。跨包接管需像在线升级一样确认数据来源。
+                    if (!owner.getSha256().equals(plugin.getSha256())) {
+                        previousDigest = owner.getSha256();
+                    }
+                }
+            }
             // 保留旧安装记录与业务数据，用户可直接切换到新版本。
             if (!manifest.path("pages").isEmpty() && !manifest.path("capabilities").has("plugin.frontend")) {
                 issues.add("此版本使用旧页面入口，请安装原生页面版本后切换，原业务数据会在升级时迁移");
@@ -137,8 +153,8 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
         }
         return new InstalledPluginDetailVO(getInstallationInfo(plugin, catalog.getOfficialDigests()), manifest,
                 plugin.getRuntimeGrants() == null ? jsonMapper.createArrayNode() : jsonMapper.readTree(plugin.getRuntimeGrants()),
-                issues, databaseIssue, javaPackage && current != null && !plugin.getEnabled() ? current.getSha256() : null,
-                javaPackage && current != null ? current.getVersion() : null,
+                issues, databaseIssue, previousDigest, javaPackage && current != null ? current.getVersion() : null,
+                retainedVersion,
                 javaPackage ? javaRunner.getProcessId(plugin.getPluginId(), plugin.getSha256()) : null,
                 plugin.getRuntimeError(), javaPackage && current != null ? jsonMapper.readTree(current.getRuntimeGrants()) : null);
     }
@@ -153,6 +169,7 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
     private InstalledPluginVO getInstallationInfo(InstalledPlugin plugin, Map<String, String> digests) {
         InstalledPluginVO info = BeanConvertUtils.convert(plugin, InstalledPluginVO.class);
         info.setOfficial(plugin.matchesOfficialPackage(digests));
+        info.setCanDeleteData(plugin.ownsBusinessTables());
         return info;
     }
 

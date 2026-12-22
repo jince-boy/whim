@@ -141,7 +141,7 @@ public class ReleaseService extends ServiceImpl<AppReleaseMapper, AppRelease> {
      */
     @DataPermission(permission = "plugin:appPackage:publish", tables = @DataPermissionTable(name = "app_release"))
     public AppRelease publishRelease(ReleaseChangeDTO request) {
-        AppRelease release = getLockedRelease(request);
+        AppRelease release = getReleaseByRevision(request);
         if (!Set.of("DRAFT", "WITHDRAWN").contains(release.getStatus()) || !StringUtils.hasText(release.getFileKey())) {
             throw new IllegalArgumentException("该版本不能上架");
         }
@@ -164,7 +164,7 @@ public class ReleaseService extends ServiceImpl<AppReleaseMapper, AppRelease> {
     @Transactional
     @DataPermission(permission = "plugin:appPackage:withdraw", tables = @DataPermissionTable(name = "app_release"))
     public void withdrawRelease(ReleaseChangeDTO request) {
-        AppRelease release = getLockedRelease(request);
+        AppRelease release = getReleaseByRevision(request);
         if (!"PUBLISHED".equals(release.getStatus())) {
             throw new IllegalArgumentException("该版本未上架");
         }
@@ -182,23 +182,25 @@ public class ReleaseService extends ServiceImpl<AppReleaseMapper, AppRelease> {
     @Transactional
     @DataPermission(permission = "plugin:appPackage:delete", tables = @DataPermissionTable(name = "app_release"))
     public void deleteRelease(ReleaseChangeDTO request) {
-        AppRelease release = getLockedRelease(request);
+        AppRelease release = getReleaseByRevision(request);
         if ("PUBLISHED".equals(release.getStatus())) {
             throw new IllegalArgumentException("请先下架该版本");
         }
-        if (!removeById(release.getId())) {
+        // 逻辑删除不自动套用实体乐观锁，必须把已核对的修订号放入删除条件。
+        if (!lambdaUpdate().eq(AppRelease::getId, release.getId())
+                .eq(AppRelease::getRevision, request.getRevision()).ne(AppRelease::getStatus, "PUBLISHED").remove()) {
             throw new ServiceException("删除失败，请刷新列表");
         }
     }
 
     /**
-     * 在事务内锁定可见记录并核对前端读取时的版本。
+     * 核对可见版本，写入时再通过实体乐观锁或删除条件校验修订号。
      *
      * @param request 版本标识及修订号
      * @return 当前记录
      */
-    private AppRelease getLockedRelease(ReleaseChangeDTO request) {
-        AppRelease release = lambdaQuery().eq(AppRelease::getId, request.getId()).last("FOR UPDATE").one();
+    private AppRelease getReleaseByRevision(ReleaseChangeDTO request) {
+        AppRelease release = getById(request.getId());
         if (release == null || !request.getRevision().equals(release.getRevision())) {
             throw new IllegalArgumentException("版本不可见或已变更，请刷新列表");
         }

@@ -1,5 +1,5 @@
 import { computed, h, onDeactivated, ref, shallowRef, watch } from 'vue'
-import { NSpace, NTag, type DataTableColumns } from 'naive-ui'
+import { NRadio, NRadioGroup, NSpace, NTag, NText, type DataTableColumns } from 'naive-ui'
 import { useRouter } from 'vue-router'
 import { TableAction, useDataTable } from '@/components/dataTable'
 import { useFormDialog } from '@/components/formDialog'
@@ -25,7 +25,10 @@ export function useInstalledPlugins() {
   const canInstall = computed(() => user.hasPermission('system:plugin:install'))
   const canView = computed(() => user.hasPermission('system:plugin:detail'))
   const canUninstall = computed(() => user.hasPermission('system:plugin:uninstall'))
-  const workspaceRoutes = computed(() => new Set(permission.dynamicRoutes.map(route => route.name)))
+  // 路由名称可在菜单管理中修改，插件入口按已授权的工作区路径匹配。
+  const workspaceRoutes = computed(() => new Set(permission.dynamicRoutes
+    .filter(route => route.viewPath === 'plugin/workspace/index')
+    .map(route => route.path)))
 
   // 全屏元素之外的弹窗不可见，打开时跟随当前表格或页面的全屏容器。
   watch([detailId, installSource], () => {
@@ -89,20 +92,49 @@ export function useInstalledPlugins() {
 
   /** 仅进入登录用户菜单中存在的工作区。 */
   function openWorkspace(plugin: InstalledPlugin) {
-    const name = 'Plugin_' + plugin.pluginId
-    if (!plugin.enabled || !workspaceRoutes.value.has(name)) return
+    const path = '/plugins/' + plugin.pluginId
+    if (!plugin.enabled || !workspaceRoutes.value.has(path)) return
     detailId.value = null
-    void router.push({ name })
+    void router.push({ path })
   }
 
-  /** 卸载确认标明具体版本，并说明最后一个版本对菜单授权的影响。 */
+  /** 仅数据归属版本能选择清理业务表，每次打开都默认保留。 */
   function confirmUninstall(row: InstalledPlugin) {
+    const choice = ref('keep')
+    const submitting = ref(false)
     openDeleteDialog({
       title: '卸载插件版本',
-      content: `确定卸载「${row.name}」${row.version} 吗？此版本的安装包和能力授权将被移除，若此版本已启用，将同时停用。插件业务数据和附件会保留。若这是最后一个版本，插件菜单及其角色授权也会被移除。`,
+      content: () => h(NSpace, { vertical: true, size: 12 }, () => [
+        h('div', `确定卸载「${row.name}」${row.version} 吗？卸载会移除本版本的安装包和授权。卸载最后一个版本还会移除菜单及角色授权。`),
+        row.canDeleteData && h(NRadioGroup, {
+          value: choice.value,
+          disabled: submitting.value,
+          'onUpdate:value': (value: string) => { choice.value = value },
+        }, () => h(NSpace, { size: 24 }, () => [
+          h(NRadio, { value: 'keep' }, () => '保留数据'),
+          h(NRadio, { value: 'delete' }, () => '永久删除数据'),
+        ])),
+        row.canDeleteData && choice.value === 'delete'
+          ? h(NText, { type: 'error' }, () => '将永久删除此版本管理的业务表和业务附件，无法恢复。')
+          : h(NText, { depth: 3 }, () => row.canDeleteData
+              ? '保留业务表和附件。重新安装并启用同一安装包后，自动恢复数据。'
+              : '此版本没有可清理的专属业务表，卸载不会删除其他版本的数据。'),
+      ]),
       modalProps: { type: 'error', positiveText: '卸载', positiveButtonProps: { type: 'error' } },
-      successMessage: '插件版本已卸载',
-      onSubmit: () => uninstallPlugin(row.id),
+      successMessage: false,
+      onSubmit: async () => {
+        submitting.value = true
+        try {
+          const result = await uninstallPlugin({ id: row.id, keepData: choice.value !== 'delete' })
+          if (result.code === 200) {
+            if (result.data === false) message.warning(result.message)
+            else message.success(result.message)
+          }
+          return result
+        } finally {
+          submitting.value = false
+        }
+      },
       onSuccess: () => {
         if (detailId.value === row.id) detailId.value = null
         return refreshPlugins()

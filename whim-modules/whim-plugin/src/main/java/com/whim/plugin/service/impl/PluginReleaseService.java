@@ -7,6 +7,7 @@ import com.whim.core.utils.IdUtils;
 import com.whim.plugin.config.PluginRuntimeProperties.JavaGrant;
 import com.whim.plugin.database.PluginMigrationService;
 import com.whim.plugin.database.PluginTableDatabase;
+import com.whim.plugin.mapper.InstalledPluginMapper;
 import com.whim.plugin.model.dto.PluginActivationDTO;
 import com.whim.plugin.model.dto.PluginOperationDTO;
 import com.whim.plugin.model.entity.InstalledPlugin;
@@ -53,6 +54,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class PluginReleaseService {
     private final IInstalledPluginService installations;
+    private final InstalledPluginMapper installationMapper;
     private final PluginPackagePartService packages;
     private final PluginMenuService menus;
     private final PluginAttachmentStore attachments;
@@ -77,7 +79,24 @@ public class PluginReleaseService {
         InstalledPlugin current = installations.lambdaQuery().eq(InstalledPlugin::getActivePluginId, pluginId)
                 .last("FOR UPDATE").one();
         boolean switching = current != null && !current.getId().equals(plugin.getId());
-        if (!Objects.equals(switching ? current.getSha256() : null, change.getPreviousDigest())
+        // 已卸载的记录受逻辑删除过滤。只有不存在现役数据归属时，才允许接回唯一保留的那一份。
+        InstalledPlugin owner = installations.lambdaQuery().eq(InstalledPlugin::getDataOwner, pluginId)
+                .last("FOR UPDATE").one();
+        boolean restoring = false;
+        String expectedDigest = switching ? current.getSha256() : null;
+        if (owner == null) {
+            owner = installationMapper.getUninstalledDataOwner(pluginId, true);
+            if (owner != null) {
+                if (!"retained".equals(owner.getDataState()) || !owner.ownsBusinessTables()) {
+                    throw new ServiceException("插件数据尚未清理完成或归属不一致，已停止启用");
+                }
+                restoring = true;
+                if (!owner.getSha256().equals(plugin.getSha256())) {
+                    expectedDigest = owner.getSha256();
+                }
+            }
+        }
+        if (!Objects.equals(expectedDigest, change.getPreviousDigest())
                 || switching && !"java".equals(current.getPackageKind())) {
             throw new AccessDeniedException("活动版本已变化，请刷新详情并确认待替换的版本");
         }
@@ -87,8 +106,6 @@ public class PluginReleaseService {
                 site.prepare(plugin.getSha256());
             }
             // 请求与升级持有同一行锁。此时原进程的管道已经空闲，后台线程无权独立连接数据库。
-            InstalledPlugin owner = installations.lambdaQuery().eq(InstalledPlugin::getDataOwner, pluginId)
-                    .last("FOR UPDATE").one();
             JavaGrant grant = startPlugin(archive, change.getGrants(), owner);
             String identity = grant.getDatabase() == null ? null : migrations.getIdentity(grant.getDatabase());
             // 只有成功接管原数据的版本才能继续分发其中引用的附件。卸载后同名重装另开命名空间。
@@ -100,7 +117,12 @@ public class PluginReleaseService {
                         .set(InstalledPlugin::getRuntimeGrants, "[]").set(InstalledPlugin::getGrantedCapabilityCount, 0)
                         .set(InstalledPlugin::getRuntimePage, null).update(new InstalledPlugin());
             }
-            if (owner != null && !owner.getId().equals(plugin.getId())) {
+            if (restoring) {
+                // 与新归属在同一事务中交接，启动、菜单或权限保存失败时仍能重试。
+                if (installationMapper.clearUninstalledDataState(owner.getId(), "retained") != 1) {
+                    throw new ServiceException("接回插件数据失败，请重新确认");
+                }
+            } else if (owner != null && !owner.getId().equals(plugin.getId())) {
                 installations.lambdaUpdate().eq(InstalledPlugin::getId, owner.getId())
                         .set(InstalledPlugin::getDataOwner, null).update(new InstalledPlugin());
             }
@@ -280,10 +302,56 @@ public class PluginReleaseService {
     }
 
     /**
-     * 重启后逐个核对已启用记录，只恢复已提交的版本，不重复迁移或重放业务请求。
+     * 在卸载提交后按原归属清理插件数据，失败时留下可重试的登记和原始归档。
+     *
+     * @param pluginId 已卸载的插件标识
+     * @return 是否完成本次清理
+     */
+    public boolean deleteUninstalledData(String pluginId) {
+        try {
+            new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                InstalledPlugin owner = installationMapper.getUninstalledDataOwner(pluginId, true);
+                if (owner == null || !"purging".equals(owner.getDataState())) {
+                    return;
+                }
+                // 不允许清理已被新版本接管的表或正在使用的业务附件。
+                if (!owner.ownsBusinessTables() || installations.lambdaQuery()
+                        .eq(InstalledPlugin::getTablePrefix, owner.getTablePrefix()).or()
+                        .eq(InstalledPlugin::getDataOwner, pluginId).exists()) {
+                    throw new ServiceException("业务数据归属已变化，已停止清理");
+                }
+                try {
+                    Path path = packages.getVerifiedArchive(owner.getId(), owner.getSha256());
+                    try {
+                        JavaPluginPackage archive = JavaPluginPackage.read(path, owner.getSha256());
+                        tables.deleteBusinessTables(archive, owner);
+                    } finally {
+                        Files.deleteIfExists(path);
+                    }
+                } catch (IOException exception) {
+                    throw new ServiceException("读取待清理的插件归档失败", exception);
+                }
+                attachments.deleteBusinessAttachments(owner.getAttachmentOwnerId());
+                packages.deletePackageParts(owner.getId());
+                if (installationMapper.clearUninstalledDataState(owner.getId(), "purging") != 1) {
+                    throw new ServiceException("清理插件数据归属失败");
+                }
+            });
+            return true;
+        } catch (RuntimeException exception) {
+            log.error("卸载后清理业务数据失败，将在重启后重试，插件={}", pluginId, exception);
+            return false;
+        }
+    }
+
+    /**
+     * 重启后完成已确认的清理，再逐个恢复已启用版本，不重复迁移或重放业务请求。
      */
     @EventListener(ApplicationReadyEvent.class)
     public void restorePlugins() {
+        for (String pluginId : installationMapper.getPendingDeletionPluginIds()) {
+            deleteUninstalledData(pluginId);
+        }
         for (InstalledPlugin item : installations.lambdaQuery().select(InstalledPlugin::getId)
                 .eq(InstalledPlugin::getPackageKind, "java").eq(InstalledPlugin::getEnabled, true).list()) {
             try {

@@ -17,6 +17,7 @@ export interface PluginMarket {
 }
 
 export interface InstalledPlugin {
+  canDeleteData: boolean
   id: string | number
   pluginId: string
   name: string
@@ -38,6 +39,7 @@ export interface PluginActivation {
 }
 
 export interface PluginDetail {
+  retainedVersion?: string
   activeVersion?: string
   previousDigest?: string
   activeGrants?: string[]

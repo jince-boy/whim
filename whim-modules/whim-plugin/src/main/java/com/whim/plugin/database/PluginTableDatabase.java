@@ -22,6 +22,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -95,10 +96,12 @@ public class PluginTableDatabase implements SmartInitializingSingleton {
         if (owner != null && owner.getTablePrefix() == null) {
             throw new IllegalArgumentException("原版本使用独立库，请保留原库配置，不能自动切换为空表");
         }
-        boolean resume = owner != null && owner.getSha256().equals(archive.getDigest());
-        String prefix = resume ? owner.getTablePrefix() : "wp" + IdUtils.uuid32().substring(0, 20) + "_";
         Map<Integer, String> scripts = migrations.getScripts(archive);
         int lastVersion = migrations.validateHistory(archive, owner, scripts);
+        // 重装时历史脚本已逐份验摘要。没有新增迁移即可复用原表，避免仅更新页面也复制整库数据。
+        boolean resume = owner != null && (owner.getSha256().equals(archive.getDigest())
+                || "retained".equals(owner.getDataState()) && scripts.keySet().stream().noneMatch(version -> version > lastVersion));
+        String prefix = resume ? owner.getTablePrefix() : "wp" + IdUtils.uuid32().substring(0, 20) + "_";
         PluginTablePlan plan = new PluginTablePlan(archive, scripts, lastVersion, prefix);
         try {
             if (!resume) {
@@ -119,6 +122,35 @@ public class PluginTableDatabase implements SmartInitializingSingleton {
             // 禁止将 JDBC 错误中的 SQL、账号或口令返回给请求方。
             log.warn("插件业务表准备失败，摘要={}，表前缀={}，数据库错误码={}", archive.getDigest(), prefix, exception.getErrorCode());
             throw new ServiceException("插件业务表准备失败，请检查 MySQL 加密连接、迁移语法和表级授权，原有数据未改动");
+        }
+    }
+
+    /**
+     * 删除已确认卸载版本的确切业务表，禁止通过前缀扫描或运行插件提供的删除语句。
+     *
+     * @param archive 按原安装摘要重新验证的归档
+     * @param owner 已锁定的待清理数据归属
+     */
+    public void deleteBusinessTables(JavaPluginPackage archive, InstalledPlugin owner) {
+        if (!owner.ownsBusinessTables() || !"purging".equals(owner.getDataState())
+                || !owner.getSha256().equals(archive.getDigest())
+                || !owner.getPluginId().equals(archive.getManifest().get("pluginId").asString())) {
+            throw new ServiceException("插件清理记录与归档不一致");
+        }
+        String prefix = owner.getTablePrefix();
+        Map<Integer, String> scripts = migrations.getScripts(archive);
+        PluginTablePlan plan = new PluginTablePlan(archive, scripts, migrations.validateHistory(archive, owner, scripts), prefix);
+        // 只给临时账号逐表授权。CREATE 允许在重试时对已不存在的表申请权限，连接不交给插件。
+        try (Account cleanup = issue(prefix, plan.getTables(), "CREATE, DROP", owner);
+             Connection connection = cleanup.connect(); Statement statement = connection.createStatement()) {
+            // 迁移只允许外键引用先前声明的表，反向删除可先解除子表引用。
+            String names = new ArrayList<>(plan.getTables()).reversed().stream()
+                    .map(name -> "`" + prefix + name + "`").collect(Collectors.joining(", "));
+            statement.setQueryTimeout(15);
+            statement.execute("DROP TABLE IF EXISTS " + names);
+        } catch (SQLException exception) {
+            log.warn("清理插件业务表失败，插件={}，数据库错误码={}", owner.getPluginId(), exception.getErrorCode());
+            throw new ServiceException("清理业务表失败，请检查表级权限及外键依赖");
         }
     }
 

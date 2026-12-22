@@ -23,6 +23,8 @@ public class InstalledPluginVO {
     private boolean official;
     private Long packageSize;
     private Boolean enabled;
+    /** 当前版本拥有宿主管理的业务表，允许在卸载时选择保留或删除。 */
+    private boolean canDeleteData;
     private Integer grantedCapabilityCount;
     private LocalDateTime createTime;
 }

@@ -32,6 +32,26 @@ public class PluginAttachmentStore extends ServiceImpl<PluginAttachmentMapper, P
     private final AuthenticationContext authentication;
 
     /**
+     * 按宿主保存的归属清理业务附件，保留个人附件及其他插件的文件。
+     *
+     * @param installationId 拥有业务附件的原始安装记录主键
+     */
+    public void deleteBusinessAttachments(Long installationId) {
+        if (installationId == null) {
+            return;
+        }
+        // 对象删除可重复执行。先删除全部文件，再随清理事务删除索引，失败时仍可按原键重试。
+        for (PluginAttachment attachment : lambdaQuery().eq(PluginAttachment::getInstallationId, installationId)
+                .eq(PluginAttachment::getBusinessFile, true).list()) {
+            storage.deleteFile(builder -> builder.platform(attachment.getPlatform())
+                    .platformConfigName(attachment.getConfigName())
+                    .objectKey("plugins/" + installationId + "/" + attachment.getFileKey()));
+        }
+        lambdaUpdate().eq(PluginAttachment::getInstallationId, installationId)
+                .eq(PluginAttachment::getBusinessFile, true).remove();
+    }
+
+    /**
      * 在活动安装行的独占事务下保存文件，业务附件不能借用个人下载通道。
      *
      * @param installationId 已锁定的安装记录

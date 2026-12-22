@@ -51,5 +51,5 @@ export function installPlugin(file: File) {
 export const configurePlugin = (data: PluginActivation) =>
   request('/system/plugin/configure', RequestMethod.POST, { data, timeout: 150000, parseReviver })
 
-export const uninstallPlugin = (id: InstalledPlugin['id']) =>
-  request('/system/plugin/uninstall', RequestMethod.DELETE, { params: { id }, timeout: 60000 })
+export const uninstallPlugin = (params: { id: InstalledPlugin['id']; keepData: boolean }) =>
+  request<boolean>('/system/plugin/uninstall', RequestMethod.DELETE, { params, timeout: 60000 })

@@ -5,6 +5,7 @@ import com.whim.system.model.entity.SysPermission;
 import com.whim.system.service.ISysPermissionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;
@@ -39,13 +40,9 @@ public class PluginMenuService {
         String path = "/plugins/" + pluginId;
         SysPermission page = permissions.lambdaQuery().eq(SysPermission::getPath, path).one();
         SysMenuUpdateDTO menu = new SysMenuUpdateDTO();
-        menu.setParentId(100L);
         menu.setMenuType(2);
-        menu.setMenuName(manifest.get("name").asString());
-        menu.setRouteName("Plugin_" + pluginId);
         menu.setPath(path);
         menu.setComponent("plugin/workspace/index");
-        menu.setIcon("package");
         menu.setPerms(prefix + entry);
         menu.setStatus(enabled ? 0 : 1);
         Long parentId;
@@ -53,9 +50,14 @@ public class PluginMenuService {
             if (!enabled) {
                 return;
             }
+            menu.setParentId(100L);
+            menu.setMenuName(manifest.get("name").asString());
+            menu.setRouteName("PluginPage" + StringUtils.capitalize(pluginId));
+            menu.setIcon("package");
             parentId = permissions.addMenu(menu);
         } else {
-            if (!menu.getPerms().equals(page.getPerms()) || !menu.getComponent().equals(page.getComponent())) {
+            if (!path.equals(page.getPath()) || page.getMenuType() != 2 || page.getBuiltIn() != 0
+                    || !menu.getPerms().equals(page.getPerms()) || !menu.getComponent().equals(page.getComponent())) {
                 throw new IllegalArgumentException("插件页面路由已被占用或入口操作已改变");
             }
             parentId = page.getId();
@@ -70,8 +72,18 @@ public class PluginMenuService {
                     updateButton(child, child.getMenuName(), 1);
                 }
             }
-            if (!menu.getStatus().equals(page.getStatus()) || !menu.getMenuName().equals(page.getMenuName())) {
+            if (!menu.getStatus().equals(page.getStatus())) {
+                // 菜单服务执行完整修改，启停时保留管理员配置的层级、路由名和展示属性。
                 menu.setId(parentId);
+                menu.setParentId(page.getParentId());
+                menu.setMenuName(page.getMenuName());
+                menu.setRouteName(page.getRouteName());
+                menu.setIcon(page.getIcon());
+                menu.setParam(page.getParam());
+                menu.setSort(page.getSort());
+                menu.setVisible(page.getVisible());
+                menu.setIsCache(page.getIsCache());
+                menu.setRemark(page.getRemark());
                 permissions.updateMenu(menu);
             }
         }
@@ -119,8 +131,8 @@ public class PluginMenuService {
         // 权限表的排序规则忽略大小写，只处理标识完全一致的插件权限。
         List<SysPermission> owned = permissions.lambdaQuery().likeRight(SysPermission::getPerms, prefix).list()
                 .stream().filter(node -> node.getPerms().startsWith(prefix)).toList();
+        // 路由名允许管理员调整，归属由工作区路径、组件和下方的权限前缀联合确认。
         boolean hasPluginPage = page != null && path.equals(page.getPath())
-                && ("Plugin_" + pluginId).equals(page.getRouteName())
                 && "plugin/workspace/index".equals(page.getComponent());
         if (owned.isEmpty() && !hasPluginPage) {
             return;
@@ -162,6 +174,8 @@ public class PluginMenuService {
         button.setMenuName(title);
         button.setPerms(existing.getPerms());
         button.setSort(existing.getSort());
+        button.setVisible(existing.getVisible());
+        button.setRemark(existing.getRemark());
         button.setStatus(status);
         permissions.updateMenu(button);
     }

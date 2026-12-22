@@ -10,6 +10,7 @@ import com.whim.plugin.database.PluginDatabasePolicy;
 import com.whim.plugin.database.PluginStorageOperation;
 import com.whim.plugin.model.dto.PluginActivationDTO;
 import com.whim.plugin.model.dto.PluginOperationDTO;
+import com.whim.plugin.model.dto.PluginUninstallDTO;
 import com.whim.plugin.model.entity.InstalledPlugin;
 import com.whim.plugin.model.entity.PluginAttachment;
 import com.whim.plugin.runtime.PluginWorkerClient;
@@ -24,7 +25,9 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -47,6 +50,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class PluginRuntimeService {
     private final IInstalledPluginService installations;
+    private final PlatformTransactionManager transactions;
     private final PluginPackagePartService packages;
     private final PluginMenuService menus;
     private final PluginWorkerClient worker;
@@ -143,20 +147,35 @@ public class PluginRuntimeService {
     }
 
     /**
-     * 卸载一个安装版本并收回其能力，保留共享的业务表和附件。
+     * 卸载一个版本并按管理员选择保留数据或清理该版本管理的业务表和附件。
      *
-     * @param id 安装记录主键
+     * @param parameter 卸载目标与数据保留选择
+     * @return 是否已完成卸载及所选清理操作
      */
     @Lock4j(name = "system:organization")
-    @Transactional(rollbackFor = Exception.class)
-    public void uninstallPlugin(Long id) {
+    public boolean uninstallPlugin(PluginUninstallDTO parameter) {
+        // MySQL 删表会隐式提交，必须先提交卸载并停止进程，再在同一组织锁下处理不可逆操作。
+        String purgePluginId = new TransactionTemplate(transactions).execute(status -> removeInstallation(parameter));
+        return purgePluginId == null || releases.deleteUninstalledData(purgePluginId);
+    }
+
+    /**
+     * 锁定版本、撤销菜单和授权，并在同一事务内登记卸载后的数据归属。
+     *
+     * @param parameter 卸载目标与数据保留选择
+     * @return 需在提交后清理的插件标识，保留数据时为空
+     */
+    private String removeInstallation(PluginUninstallDTO parameter) {
+        Long id = parameter.getId();
         // 与运行调用争用同一安装行，确保已开始的操作先完成，卸载提交后不能再发起调用。
-        InstalledPlugin plugin = installations.lambdaQuery().select(InstalledPlugin::getId, InstalledPlugin::getPluginId,
-                        InstalledPlugin::getEnabled, InstalledPlugin::getManifest, InstalledPlugin::getPackageKind,
-                        InstalledPlugin::getSha256)
-                .eq(InstalledPlugin::getId, id).last("FOR UPDATE").one();
+        InstalledPlugin plugin = installations.lambdaQuery().eq(InstalledPlugin::getId, id).last("FOR UPDATE").one();
         if (plugin == null) {
             throw new IllegalArgumentException("插件安装记录不存在");
+        }
+        boolean purge = Boolean.FALSE.equals(parameter.getKeepData());
+        // 已切换出去的旧版本和未启用的候选版本不能删除当前版本接管的表或附件。
+        if (purge && !plugin.ownsBusinessTables()) {
+            throw new IllegalArgumentException("该版本不持有宿主管理的业务表，请刷新页面后重试");
         }
         // 与启停及角色管理共用组织锁，防止清理最后一个版本时并发登记菜单或授予角色权限。
         boolean hasOtherVersion = installations.lambdaQuery().eq(InstalledPlugin::getPluginId, plugin.getPluginId())
@@ -171,9 +190,13 @@ public class PluginRuntimeService {
         } else {
             worker.stopAfterCommit(id);
         }
-        packages.deletePackageParts(id);
+        // 清理时需要从已验摘要的原包核对确切表名，完成后再清除分块，保证中断后可重试。
+        if (!purge) {
+            packages.deletePackageParts(id);
+        }
         // 逻辑删除保留安装审计，须显式释放活动版本唯一键并清除运行内容和授权。
         installations.lambdaUpdate().eq(InstalledPlugin::getId, id)
+                .set(plugin.ownsBusinessTables(), InstalledPlugin::getDataState, purge ? "purging" : "retained")
                 .set(InstalledPlugin::getActivePluginId, null).set(InstalledPlugin::getEnabled, false)
                 .set(InstalledPlugin::getRuntimePage, null)
                 .set(InstalledPlugin::getRuntimeGrants, null).set(InstalledPlugin::getGrantedCapabilityCount, 0)
@@ -181,6 +204,7 @@ public class PluginRuntimeService {
         if (!installations.removeById(id)) {
             throw new ServiceException("删除插件安装记录失败");
         }
+        return purge ? plugin.getPluginId() : null;
     }
 
     /**

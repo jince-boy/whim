@@ -21,6 +21,8 @@ public class InstalledPluginDetailVO {
     String databaseIssue;
     String previousDigest;
     String activeVersion;
+    /** 卸载后等待重新接管的版本，同摘要启用时自动接回。 */
+    String retainedVersion;
     Long processId;
     String runtimeError;
     JsonNode activeGrants;

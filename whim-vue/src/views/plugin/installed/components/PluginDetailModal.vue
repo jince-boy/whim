@@ -71,7 +71,15 @@ const {
             <n-button text type="primary" :disabled="saving" @click="loadDetail">重新检查</n-button>
           </n-flex>
           <n-alert v-if="detail.runtimeError" type="error" title="上次运行异常">{{ detail.runtimeError }}</n-alert>
-          <n-alert v-if="detail.previousDigest" type="warning" title="切换活动版本">
+          <n-alert v-if="detail.retainedVersion" :type="detail.previousDigest ? 'warning' : 'info'" title="发现上次卸载时保留的数据">
+            启用后将接回 {{ detail.retainedVersion }} 版的业务表和附件。原权限不会自动恢复。
+            <div v-if="detail.previousDigest" class="consent">
+              <n-checkbox v-model:checked="replaceAccepted" :disabled="saving || !canGrant">
+                安装包已变化，我确认允许当前版本接管原数据
+              </n-checkbox>
+            </div>
+          </n-alert>
+          <n-alert v-else-if="detail.previousDigest" type="warning" title="切换活动版本">
             当前版本 {{ detail.activeVersion }} 将在新版本就绪后停用。迁移期间本插件的请求可能短暂等待，已打开的页面需要重新加载。
             <div v-if="detail.activeGrants?.length">原授权：{{ detail.activeGrants.map(capabilityLabel).join('、') }}</div>
             <div class="consent">
@@ -171,7 +179,7 @@ const {
               secondary :disabled="saving" @click="confirmDisable">停用</n-button>
           </n-flex>
           <n-flex :size="8" align="center">
-            <n-button v-if="canActivate && detail.installation.enabled && props.workspaceRoutes.has('Plugin_' + detail.installation.pluginId)" type="info"
+            <n-button v-if="canActivate && detail.installation.enabled && props.workspaceRoutes.has('/plugins/' + detail.installation.pluginId)" type="info"
               secondary :disabled="saving" @click="emit('open', detail.installation)">
               <template #icon><AppIcon name="external-link" /></template>打开插件
             </n-button>
@@ -180,7 +188,7 @@ const {
               <n-text v-else-if="needsRiskConsent && !riskAccepted" type="warning">请确认第三方插件风险</n-text>
               <n-button type="primary" class="whim-button--with-icon" :loading="saving" :disabled="enableDisabled" @click="enablePlugin">
                 <template #icon><AppIcon :name="detail.installation.enabled ? 'check' : 'power'" /></template>
-                {{ detail.previousDigest ? '切换版本' : detail.installation.enabled ? '保存授权' : '启用插件' }}
+                {{ detail.retainedVersion ? '启用并恢复数据' : detail.previousDigest ? '切换版本' : detail.installation.enabled ? '保存授权' : '启用插件' }}
               </n-button>
             </template>
             <n-button v-else :disabled="saving" @click="id = null">关闭</n-button>

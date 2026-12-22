@@ -4,6 +4,7 @@ import com.whim.log.annotation.Log;
 import com.whim.log.enums.LogType;
 import com.whim.plugin.model.dto.PluginActivationDTO;
 import com.whim.plugin.model.dto.PluginOperationDTO;
+import com.whim.plugin.model.dto.PluginUninstallDTO;
 import com.whim.plugin.service.impl.PluginRuntimeService;
 import com.whim.satoken.annotation.SystemCheckLogin;
 import com.whim.satoken.annotation.SystemCheckPermission;
@@ -47,15 +48,18 @@ public class PluginRuntimeController {
     /**
      * 卸载指定的插件安装版本。
      *
-     * @param id 安装记录主键
-     * @return 卸载结果
+     * @param parameter 安装记录和数据保留选择
+     * @return 是否已完成卸载及所选清理操作
      */
     @DeleteMapping("/uninstall")
     @SystemCheckPermission("system:plugin:uninstall")
     @Log(title = "卸载插件版本", type = LogType.DELETE)
-    public Result<Void> uninstallPlugin(@RequestParam Long id) {
-        runtime.uninstallPlugin(id);
-        return Result.success("插件版本已卸载");
+    public Result<Boolean> uninstallPlugin(@Valid @ModelAttribute PluginUninstallDTO parameter) {
+        boolean completed = runtime.uninstallPlugin(parameter);
+        if (!completed) {
+            return Result.success("插件已卸载，数据清理尚未完成，请检查后台日志，重启后会自动重试", false);
+        }
+        return Result.success(parameter.getKeepData() ? "插件版本已卸载" : "插件版本、业务表和业务附件已删除", true);
     }
 
     /**

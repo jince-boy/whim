@@ -30,11 +30,22 @@ public class InstalledPlugin extends BaseEntity {
     private String packageKind;
     private String runtimeError;
     private String dataOwner;
+    private String dataState;
     private String databaseIdentity;
     private String tablePrefix;
     private Long attachmentOwnerId;
     @TableLogic
     private Long deleted;
+
+    /**
+     * 判断当前版本是否拥有由宿主直接管理的同库插件业务表。
+     *
+     * @return 是否可在卸载时选择数据处理方式
+     */
+    public boolean ownsBusinessTables() {
+        return "java".equals(packageKind) && pluginId.equals(dataOwner)
+                && tablePrefix != null && databaseIdentity != null;
+    }
 
     /**
      * 用安装时计算的完整归档摘要匹配宿主读取的官方版本，防止同名同版本冒充。

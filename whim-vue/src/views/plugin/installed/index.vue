@@ -111,7 +111,7 @@ const { market, keyword, plugins, loadingMarket, marketError, loadMarket } = use
                   <div class="actions">
                     <n-text depth="3" class="date"><AppIcon name="clock-3" />{{ plugin.createTime }}</n-text>
                     <n-flex align="center" :size="8">
-                      <n-button v-if="plugin.enabled && workspaceRoutes.has('Plugin_' + plugin.pluginId)"
+                      <n-button v-if="plugin.enabled && workspaceRoutes.has('/plugins/' + plugin.pluginId)"
                         type="info" secondary @click="openWorkspace(plugin)">
                         <template #icon><AppIcon name="external-link" /></template>打开
                       </n-button>
