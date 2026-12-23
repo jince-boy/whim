@@ -1,7 +1,7 @@
 import type { PluginRegistration } from '../../../../../packages/plugin-sdk/src/protocol'
 
 export interface JavaWorkspace {
-  pageFormat: 'whim.sandbox'
+  pageFormat: 'whim.vue'
   name: string
   version: string
   revision: string

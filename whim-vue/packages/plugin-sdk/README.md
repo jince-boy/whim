@@ -1,6 +1,6 @@
 # Whim Vue 插件 SDK
 
-`@whim/plugin-sdk` 提供隔离的 Vue 页面入口、Whim 公共组件与 Hooks、请求和授权上下文。`0.6.0-dev.1` 是当前 npm 开发包的版本号。它不代表插件系统已经发布稳定协议。使用旧版 JSON 声明的项目可查阅[原工具说明](../plugin-sdk-legacy/README.md)。
+`@whim/plugin-sdk` 提供原生 Vue 页面入口、Whim 公共组件与 Hooks、请求和授权上下文。`0.7.0-dev.0` 是当前 npm 开发包的版本号。它不代表插件系统已经发布稳定协议。使用旧版 JSON 声明的项目可查阅[原工具说明](../plugin-sdk-legacy/README.md)。
 
 ## 构建和安装
 
@@ -12,7 +12,7 @@ cd whim-vue/packages/plugin-sdk
 npm pack --pack-destination ../../../plugins/examples/device-loan/frontend
 ```
 
-`npm pack` 自动执行 SDK 构建。生成的 `whim-plugin-sdk-0.6.0-dev.1.tgz` 可复制到任意独立工程安装。独立工程使用 npm 包中的 ESM、CSS 和类型声明，构建时无需访问宿主源码。示例已经声明本地包依赖，后续命令见[设备领用](../../../plugins/examples/device-loan/README.md)。要单独生成 `dist/`，在 `whim-vue` 下运行 `pnpm build:plugin-sdk`。
+`npm pack` 自动执行 SDK 构建。生成的 `whim-plugin-sdk-0.7.0-dev.0.tgz` 可复制到任意独立工程安装。独立工程使用 npm 包中的 ESM、CSS 和类型声明，构建时无需访问宿主源码。示例已经声明本地包依赖，后续命令见[设备领用](../../../plugins/examples/device-loan/README.md)。要单独生成 `dist/`，在 `whim-vue` 下运行 `pnpm build:plugin-sdk`。
 
 ## 创建页面
 
@@ -24,7 +24,7 @@ import { definePluginConfig } from '@whim/plugin-sdk/vite'
 export default definePluginConfig()
 ```
 
-[入口](../../../plugins/examples/device-loan/frontend/src/main.ts)默认导出 `definePluginApp` 的返回值。插件 ID 和页面名必须与清单、注册表一致。宿主创建沙箱，模块和样式只在沙箱文档内加载。SDK 提供独立 Pinia、内存路由和 Naive UI 上下文。用 `routes` 注册插件内部路由，用 `setup(app, pinia, router)` 安装私有依赖。
+[入口](../../../plugins/examples/device-loan/frontend/src/main.ts) 默认导出 `definePluginApp`，标识和页面名须与注册表一致。`definePluginConfig` 构建插件使用宿主提供的 Vue、Vue Router、Pinia、Naive UI 和 Axios。默认作为当前组件树的子组件渲染。显式设置 `routes` 或 `setup` 时，在同一文档中创建独立 Vue 应用和内存路由，以免影响后台路由与全局配置。
 
 ```ts
 import { definePluginApp } from '@whim/plugin-sdk'
@@ -40,7 +40,7 @@ export default definePluginApp({ pluginId: 'deviceLoan', page: 'devices', root: 
 | 公共组件 | 同包导出图标、图标选择、图片裁剪、密码输入、页面加载等公开入口。Naive UI 组件从 `naive-ui` 按需导入 |
 | 登录与权限 | `useUserStore().hasPermission('plugin:deviceLoan:add')` 读取当前页面获准操作。`displayName`、`roleCode` 只含宿主主动授权的内容。界面隐藏按钮不替代服务端鉴权 |
 | 状态和主题 | `usePluginContext().value` 读取页面、语言和菜单快照。`useThemeStore()` 提供主题与表格边框。使用插件自己的 Pinia 保存业务状态 |
-| 字典和消息 | `useDictStore()` 提供 `getDictOptions`、`getDictNumberOptions`、`getDictData`。`message`、`useModal` 等在沙箱内运行，纯文本全局消息使用 `notifyHost` |
+| 字典和消息 | `useDictStore()` 提供 `getDictOptions`、`getDictNumberOptions`、`getDictData`。`message`、`useModal` 等使用当前页面的 Naive UI 上下文，纯文本全局消息使用 `notifyHost` |
 
 ## 请求和系统服务
 
@@ -65,9 +65,9 @@ const result = await request<TablePage<Device>>('/device/page', RequestMethod.GE
 
 ## 弹窗和通知
 
-复杂表单继续使用 `useFormDialog()`、`useModal()` 或 `NModal`。组件在 iframe 内维护草稿、焦点和提交锁。外层遮罩由宿主补齐，点击外层时会交回最上层弹窗判定能否关闭。自定义弹层可在可见遮罩元素上标记 `data-whim-overlay`，退出动画结束后移除该元素。
+复杂表单直接用 `useFormDialog()`、`useModal()` 或 `NModal`。保留组件默认的 `body` 挂载目标，由组件管理遮罩、焦点、滚动锁和关闭动作。不要在页面外再绘制遮罩。组件样式用 `scoped` 或插件专属类名，避免修改后台全局样式。
 
-纯文本提示和简单确认可以交给宿主。确认框显示插件名称和固定按钮，返回布尔值。每次只允许一个，已有插件模态窗口时直接返回 false。不能传 HTML 或渲染函数。需要等业务提交成功再关闭的操作仍使用 `useFormDialog`。
+纯文本提示和简单确认可以交给宿主。确认框显示插件名称和固定按钮，返回布尔值。每个页面同时只允许一个宿主确认请求。不能传 HTML 或渲染函数。需要等业务提交成功再关闭的操作仍使用 `useFormDialog`。
 
 ```ts
 import { confirmWithHost, notifyHost } from '@whim/plugin-sdk'
@@ -78,15 +78,15 @@ if (await confirmWithHost('确认放弃本地草稿吗？')) {
 }
 ```
 
-生产页面没有宿主存储权限。通过 SDK 请求业务数据，禁止依赖宿主 DOM、浏览器存储、跨文档 Teleport 和直接连接后台。关闭工作区时会销毁 iframe，业务提交不能依赖离场回调。
+插件代码与后台共享浏览器上下文，只安装可信代码。SDK 负责统一调用和界面体验。页面退出时清理自定义事件、计时器与弹窗，不依赖页面销毁完成业务提交。
 
 ## 宿主接入
 
-`@whim/plugin-sdk/host` 供管理后台调用。`mountPluginPage(container, options)` 接收 `apiBase`、`resourceBase`、`title`、纯文本 `notify` 与 `confirm`、插件 ID、SHA-256 小写摘要、页面、注册表、当前访问范围和 `invoke` 函数。类型见[宿主入口](src/host.ts)和[页面接口](src/protocol.ts)。
+`@whim/plugin-sdk/host` 供管理后台调用。`mountPluginPage(container, options)` 接收 `apiBase`、`resourceBase`、`render`、纯文本 `notify` 与 `confirm`、插件 ID、SHA-256 小写摘要、页面、注册表、当前访问范围和 `invoke` 函数。类型见[宿主入口](src/host.ts)和[页面接口](src/protocol.ts)。
 
-- 资源目录由 `apiBase` 和工作区的 `/pluginPublic/assets/{digest}/` 组成。只允许完整摘要匹配的路径。生产 iframe 仅允许脚本运行。本机开发工具为指定工程提供独立的回环 Vite 页面。
+- 生产资源由同源 `apiBase` 和工作区的 `/pluginPublic/assets/{digest}/` 组成。开发工具仅为指定工程开放回环 Vite 入口。
 - `access.operations` 必须是宿主按当前账号、插件授权和版本计算的操作名。SDK 再与 `pages[page].operations` 取交集。每页最多 16 个并发，单次 JSON 请求 64 KiB、响应 1 MiB。模块加载限时 15 秒，普通请求 30 秒，上传 120 秒。
-- `invoke({ pluginId, digest, page, operation, input, signal })` 由宿主接入已授权的运行器网关。仅转发固定操作和单个参数对象。网关必须重新检查启用状态、摘要、页面、当前用户、操作和请求参数。禁止把插件传来的字段展开成宿主 HTTP 配置。取消请求无法保证已提交的写入回滚。
+- `invoke({ pluginId, digest, page, operation, input, signal })` 由宿主接入`/system/pluginApi/{pluginId}/{path}` 或文件上传接口。仅转发固定操作和单个参数对象。网关必须重新检查启用状态、摘要、页面、当前用户、操作和请求参数。禁止把插件传来的字段展开成宿主 HTTP 配置。取消请求无法保证已提交的写入回滚。
 - 主题、语言、授权或字典变化时调用返回值的 `update(access)`。撤销操作会中止对应请求。退出登录、切换账号、关闭页面、切换版本、停用或卸载时立即 `dispose()`，并在服务端撤销授权。已发送的数据无法从第三方代码中收回。
 - 管理后台已接入上传、启用、工作区和操作网关。部署方式见[在线管理说明](../../../docs/插件在线管理.md)。页面可在注册表中用 `title` 指定名称，用 `permission` 选择本页访问操作，省略时取本页第一个操作。首个页面的访问操作同时作为插件菜单权限。
 
@@ -94,4 +94,4 @@ if (await confirmWithHost('确认放弃本地草稿吗？')) {
 
 [构建脚本](scripts/build.mjs)自动发现 `whim-vue/src/` 下的 `components/*/index.ts`、`hooks/*/index.ts` 和 `utils/*/index.ts`。单文件模块在 `moduleExports` 中登记相对 `src/` 的路径（不含 `.ts`）和导出范围。例如 [dictionary.ts](../../src/utils/dictionary.ts) 只公开 `createDictionaryReader`，[menu.ts](../../src/utils/menu.ts) 公开全部具名导出。调整清单后重新构建 SDK 并检查导出。
 
-页面私有文件留在业务目录。框架作者需审查新增入口的依赖，涉及宿主状态或数据的功能要提供隔离适配或使用已授权服务。构建使用插件的请求、用户、字典、主题和消息适配，独立执行类型检查。
+页面私有文件留在业务目录。框架作者需审查新增入口的依赖，涉及宿主状态或数据的功能要提供明确的接口或使用已授权服务。构建使用插件的请求、用户、字典、主题和消息适配，独立执行类型检查。

@@ -10,13 +10,15 @@ import com.whim.plugin.database.PluginDatabasePolicy;
 import com.whim.plugin.database.PluginStorageOperation;
 import com.whim.plugin.model.dto.PluginActivationDTO;
 import com.whim.plugin.model.dto.PluginOperationDTO;
+import com.whim.plugin.model.dto.PluginRouteDTO;
 import com.whim.plugin.model.dto.PluginUninstallDTO;
 import com.whim.plugin.model.entity.InstalledPlugin;
 import com.whim.plugin.model.entity.PluginAttachment;
-import com.whim.plugin.runtime.PluginWorkerClient;
 import com.whim.plugin.service.IInstalledPluginService;
 import com.whim.plugin.support.PluginAttachmentStore;
+import com.whim.plugin.support.PluginFields;
 import com.whim.plugin.support.PluginHttpGateway;
+import com.whim.plugin.support.PluginPackageReader;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -35,6 +37,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -53,11 +57,9 @@ public class PluginRuntimeService {
     private final PlatformTransactionManager transactions;
     private final PluginPackagePartService packages;
     private final PluginMenuService menus;
-    private final PluginWorkerClient worker;
     private final PluginReleaseService releases;
     private final PluginDatabasePolicy policy;
     private final PluginDatabaseGateway gateway;
-    private final PluginCatalogService catalog;
     private final PluginRiskConsentService riskConsents;
     private final AuthenticationContext authentication;
     private final JsonMapper mapper;
@@ -77,10 +79,8 @@ public class PluginRuntimeService {
         if (change.isStatusOnly() && change.isGrantsOnly()) {
             throw new IllegalArgumentException("切换状态与保存权限不能同时操作");
         }
-        // 在取得安装行写锁前读取官方清单。停用和已明确确认的第三方包无需等待外部仓库。
         String accepted = change.getAcceptedRiskSha256();
         boolean disabling = !change.isGrantsOnly() && !change.getEnabled();
-        Map<String, String> digests = !disabling && accepted == null ? catalog.getOfficialDigests() : Map.of();
         InstalledPlugin plugin = installations.lambdaQuery().eq(InstalledPlugin::getId, change.getId())
                 .last("FOR UPDATE").one();
         if (plugin == null) {
@@ -121,14 +121,13 @@ public class PluginRuntimeService {
                 menus.updatePluginMenus(plugin, manifest, false);
                 return;
             }
-            worker.stopAfterCommit(plugin.getId());
             if (manifest.has("frontendEntry") || manifest.path("manifestVersion").asInt(0) == 2) {
                 menus.updatePluginMenus(plugin, manifest, false);
             }
             return;
         }
         // 已有确认仅对同一操作者、同一次安装和同一份归档有效，不替代逐项能力校验。
-        if (accepted != null || !plugin.matchesOfficialPackage(digests)) {
+        if (!plugin.isOfficial()) {
             riskConsents.confirmPluginRisk(plugin, accepted);
         }
         if (!javaPackage) {
@@ -161,7 +160,19 @@ public class PluginRuntimeService {
             releases.activate(plugin, change);
             return;
         }
-        worker.preparePlugin(plugin, manifest);
+        // 声明式插件不执行外部代码，启用前仍须逐字核对已保存的原始归档。
+        try {
+            Path archive = packages.getVerifiedArchive(plugin.getId(), plugin.getSha256());
+            try {
+                if (!PluginPackageReader.readLegacyPackage(archive).getManifest().equals(manifest)) {
+                    throw new ServiceException("插件清单与原始归档不一致");
+                }
+            } finally {
+                Files.deleteIfExists(archive);
+            }
+        } catch (IOException exception) {
+            throw new ServiceException("读取插件归档失败", exception);
+        }
         try {
             installations.lambdaUpdate().eq(InstalledPlugin::getId, plugin.getId())
                     .set(InstalledPlugin::getActivePluginId, plugin.getPluginId()).set(InstalledPlugin::getEnabled, true)
@@ -185,7 +196,7 @@ public class PluginRuntimeService {
      */
     @Lock4j(name = "system:organization")
     public boolean uninstallPlugin(PluginUninstallDTO parameter) {
-        // MySQL 删表会隐式提交，必须先提交卸载并停止进程，再在同一组织锁下处理不可逆操作。
+        // MySQL 删表会隐式提交，必须先提交卸载并关闭插件上下文，再在同一组织锁下处理不可逆操作。
         String purgePluginId = new TransactionTemplate(transactions).execute(status -> removeInstallation(parameter));
         return purgePluginId == null || releases.deleteUninstalledData(purgePluginId);
     }
@@ -217,9 +228,7 @@ public class PluginRuntimeService {
             menus.updatePluginMenus(plugin, mapper.readTree(plugin.getManifest()), false);
         }
         if ("java".equals(plugin.getPackageKind())) {
-            releases.stopAfterCommit(plugin);
-        } else {
-            worker.stopAfterCommit(id);
+            releases.uninstallPlugin(plugin);
         }
         // 清理时需要从已验摘要的原包核对确切表名，完成后再清除分块，保证中断后可重试。
         if (!purge) {
@@ -301,6 +310,37 @@ public class PluginRuntimeService {
     }
 
     /**
+     * 只在已启用版本中解析方法和路径，复用工作区的授权、版本与附件限制。
+     *
+     * @param route 当前版本及业务路由请求
+     * @return 插件业务结果
+     */
+    @Transactional(rollbackFor = Exception.class, timeout = 30)
+    public JsonNode invokePluginRoute(PluginRouteDTO route) {
+        InstalledPlugin plugin = getActivePlugin(route.getPluginId());
+        if (!"java".equals(plugin.getPackageKind())) {
+            throw new IllegalArgumentException("此插件没有登记 Java 控制器");
+        }
+        // 安装时已拒绝重复的方法与路径。版本失效时不能自动改投新版同名接口。
+        JsonNode operations = mapper.readTree(plugin.getManifest()).path("operations");
+        for (Map.Entry<String, JsonNode> item : operations.properties()) {
+            JsonNode spec = item.getValue();
+            if (spec.path("method").asString("").equals(route.getMethod())
+                    && spec.path("path").asString("").equals(route.getPath())) {
+                PluginOperationDTO command = new PluginOperationDTO();
+                command.setPluginId(route.getPluginId());
+                command.setOperation(item.getKey());
+                command.setInput(route.getInput());
+                command.setRevision(route.getRevision());
+                command.setActivation(route.getActivation());
+                command.setPage(route.getPage());
+                return releases.invoke(plugin, command, null);
+            }
+        }
+        throw new IllegalArgumentException("插件接口或请求方法未登记");
+    }
+
+    /**
      * 在插件启用状态和角色权限约束下执行后台操作。
      *
      * @param command 插件、操作和业务参数
@@ -309,7 +349,7 @@ public class PluginRuntimeService {
      */
     @Transactional(rollbackFor = Exception.class, timeout = 30)
     public JsonNode invokePlugin(PluginOperationDTO command, MultipartFile file) {
-        InstalledPlugin plugin = getActivePlugin(command.getPluginId(), false);
+        InstalledPlugin plugin = getActivePlugin(command.getPluginId());
         if ("java".equals(plugin.getPackageKind())) {
             return releases.invoke(plugin, command, file);
         }
@@ -324,7 +364,7 @@ public class PluginRuntimeService {
      */
     @Transactional(rollbackFor = Exception.class, timeout = 30)
     public PluginAttachment getPrivateAttachment(PluginOperationDTO command) {
-        InstalledPlugin plugin = getActivePlugin(command.getPluginId(), false);
+        InstalledPlugin plugin = getActivePlugin(command.getPluginId());
         JsonNode manifest = getActiveManifest(plugin, command.getPluginId());
         JsonNode operation = manifest.path("operations").path(command.getOperation());
         if (!"files.download".equals(operation.path("action").asString(""))
@@ -344,7 +384,7 @@ public class PluginRuntimeService {
     @Transactional(rollbackFor = Exception.class, timeout = 30)
     public JsonNode getPublicResult(Map<String, String> query) {
         PluginOperationDTO command = getPublicCommand(query);
-        InstalledPlugin plugin = getActivePlugin(command.getPluginId(), true);
+        InstalledPlugin plugin = getActivePlugin(command.getPluginId());
         return "java".equals(plugin.getPackageKind()) ? releases.invokePublic(plugin, command, "publicQuery")
                 : execute(plugin, command, null, "query");
     }
@@ -358,7 +398,7 @@ public class PluginRuntimeService {
     @Transactional(rollbackFor = Exception.class, timeout = 30)
     public PluginAttachment getPublicAttachment(Map<String, String> query) {
         PluginOperationDTO command = getPublicCommand(query);
-        InstalledPlugin plugin = getActivePlugin(command.getPluginId(), true);
+        InstalledPlugin plugin = getActivePlugin(command.getPluginId());
         if ("java".equals(plugin.getPackageKind())) {
             JsonNode result = releases.invokePublic(plugin, command, "publicDownload");
             // 插件只选择己方业务附件，文件名、实际存储对象和响应头均由宿主提供。
@@ -417,12 +457,11 @@ public class PluginRuntimeService {
      * 与启停、撤权和卸载共用同一行锁。授权变更提交后，新调用只能使用最新授权。
      *
      * @param pluginId 插件标识
-     * @param shared 是否为公开只读请求
      * @return 已锁定的运行版本
      */
-    private InstalledPlugin getActivePlugin(String pluginId, boolean shared) {
+    private InstalledPlugin getActivePlugin(String pluginId) {
         InstalledPlugin plugin = installations.lambdaQuery().eq(InstalledPlugin::getActivePluginId, pluginId)
-                .eq(InstalledPlugin::getEnabled, true).last(shared ? "LOCK IN SHARE MODE" : "FOR UPDATE").one();
+                .eq(InstalledPlugin::getEnabled, true).last("LOCK IN SHARE MODE").one();
         if (plugin == null) {
             throw new IllegalArgumentException("插件尚未启用");
         }
@@ -449,7 +488,7 @@ public class PluginRuntimeService {
     }
 
     /**
-     * 从当前安装行获取有效授权，禁止使用客户端或进程中的授权缓存。
+     * 从当前安装行获取有效授权，禁止使用客户端或插件中的授权缓存。
      *
      * @param plugin 当前安装版本
      * @return 已批准能力
@@ -476,7 +515,7 @@ public class PluginRuntimeService {
     }
 
     /**
-     * 限制管道消息和表单数据大小后交给受限解释器。
+     * 限制表单大小，仅绑定清单中声明的字段。
      *
      * @param plugin 活动安装版本
      * @param manifest 清单
@@ -493,11 +532,11 @@ public class PluginRuntimeService {
         if (input != null && (!input.isObject() || mapper.writeValueAsBytes(input).length > 32768)) {
             throw new IllegalArgumentException("插件操作输入须为不超过 32 KiB 的 JSON 对象");
         }
-        return worker.bindInput(plugin, manifest, command);
+        return new PluginFields(manifest).bindInput(command.getOperation(), input == null ? mapper.createObjectNode() : input);
     }
 
     /**
-     * 单次请求只分派一个管理员授权的动作。输入和解释进程都不能指定目标地址或切换宿主服务。
+     * 单次请求只分派一个管理员授权的动作。外部输入不能指定目标地址或切换宿主服务。
      *
      * @param plugin 已锁定版本
      * @param command 操作与输入

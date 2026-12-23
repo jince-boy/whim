@@ -4,6 +4,8 @@ import com.whim.log.annotation.Log;
 import com.whim.log.enums.LogType;
 import com.whim.mybatisplus.model.dto.PageQueryDTO;
 import com.whim.mybatisplus.model.vo.PageDataVO;
+import com.whim.plugin.model.dto.LocalInstallDTO;
+import com.whim.plugin.model.dto.MarketInstallDTO;
 import com.whim.plugin.model.vo.InstalledPluginDetailVO;
 import com.whim.plugin.model.vo.InstalledPluginVO;
 import com.whim.plugin.model.vo.PluginMarketVO;
@@ -15,11 +17,12 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.multipart.MultipartFile;
 
 /**
  * @author Jince
@@ -71,13 +74,25 @@ public class InstalledPluginController {
     /**
      * 校验并保存本地上传的插件包。
      *
-     * @param file 原始插件 ZIP 文件
+     * @param request 本地第三方插件及风险确认
      * @return 安装记录主键
      */
     @PostMapping(value = "/install", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @SystemCheckPermission("system:plugin:install")
     @Log(title = "本地安装插件", type = LogType.INSERT, excludeFields = "file")
-    public Result<String> installPlugin(@RequestParam(name = "file", required = false) MultipartFile file) {
-        return Result.success("插件安装成功", pluginService.installPlugin(file).toString());
+    public Result<String> installPlugin(@Valid @ModelAttribute LocalInstallDTO request) {
+        return Result.success("插件安装成功", pluginService.installPlugin(request).toString());
+    }
+    /**
+     * 从官方仓库安装当前市场选定的精确版本。
+     *
+     * @param request 插件标识、版本与管理员看到的摘要
+     * @return 安装记录主键
+     */
+    @PostMapping("/installMarket")
+    @SystemCheckPermission("system:plugin:install")
+    @Log(title = "安装官方插件", type = LogType.INSERT)
+    public Result<String> installMarketPlugin(@Valid @RequestBody MarketInstallDTO request) {
+        return Result.success("官方插件安装成功", pluginService.installMarketPlugin(request).toString());
     }
 }

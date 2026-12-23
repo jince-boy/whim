@@ -37,7 +37,7 @@ public class PluginMarketService {
         List<String> pluginIds = market.getPlugins().stream().map(PluginMarketVO.Item::getPluginId).distinct().toList();
         List<InstalledPlugin> local = installations.lambdaQuery()
                 .select(InstalledPlugin::getPluginId, InstalledPlugin::getVersion, InstalledPlugin::getSha256)
-                .in(InstalledPlugin::getPluginId, pluginIds).list();
+                .eq(InstalledPlugin::getInstallSource, "market").in(InstalledPlugin::getPluginId, pluginIds).list();
         for (InstalledPlugin installation : local) {
             PluginMarketVO.Item item = versions.get(installation.getPluginId() + "@" + installation.getVersion());
             if (item != null && item.getSha256().equalsIgnoreCase(installation.getSha256())) {

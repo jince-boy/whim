@@ -23,7 +23,7 @@ const emit = defineEmits<{ copy: [digest: string] }>()
       </div>
       <div>
         <dt>插件来源</dt>
-        <dd>{{ props.installation.official ? '官方 GitHub 仓库（已核验）' : '第三方（未经官方核验）' }}</dd>
+        <dd>{{ props.installation.official ? '官方插件市场' : '本地安装（第三方）' }}</dd>
       </div>
       <div>
         <dt>已授权能力</dt>

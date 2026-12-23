@@ -1,8 +1,8 @@
 package com.whim.plugin.runtime;
 
 import com.whim.core.exception.ServiceException;
-import com.whim.plugin.config.PluginRuntimeProperties;
 import com.whim.plugin.config.PluginRuntimeProperties.JavaGrant;
+import com.whim.plugin.config.PluginRuntimeProperties;
 import com.whim.plugin.database.PluginMigrationService;
 import com.whim.plugin.model.entity.InstalledPlugin;
 import lombok.AccessLevel;
@@ -107,11 +107,11 @@ public final class PluginRunnerCommand {
     }
 
     /**
-     * 执行有界的校验和操作序列，退出时回收子进程。
+     * 执行有界的校验和操作序列，退出时关闭插件上下文。
      *
      * @param mapper 请求与响应的 JSON 编解码器
      * @param args 运行器命令参数
-     * @throws IOException 归档、请求文件或管道读写失败
+     * @throws IOException 归档、请求文件或结果写入失败
      */
     private static void execute(JsonMapper mapper, String[] args) throws IOException {
         PluginRuntimeProperties settings = new PluginRuntimeProperties();
@@ -135,14 +135,24 @@ public final class PluginRunnerCommand {
             }
             firstOperation = 5;
         }
-        try (PluginWorkerLauncher launcher = new PluginWorkerLauncher();
-             JavaPluginRunner runner = new JavaPluginRunner(launcher, settings, null)) {
+        if (args.length == 4 && "--inspect".equals(args[3])) {
+            // 只对开发者指定并复算了摘要的本地包加载应用上下文，不启动 Web 端口。
+            JavaPluginPackage archive = JavaPluginPackage.read(Path.of(args[1]), args[2].toLowerCase(Locale.ROOT));
+            try (PluginContext context = new PluginContext(archive.getDigest(), archive.getOperations(),
+                    new JavaGrant(), null, null)) {
+                context.start(archive, null, false, true);
+                write(mapper, Map.of("pluginId", archive.getManifest().get("pluginId").asString(),
+                        "operations", archive.getOperations().size(), "status", "插件控制器装配通过"));
+            } catch (RuntimeException exception) {
+                Throwable failure = org.springframework.core.NestedExceptionUtils.getMostSpecificCause(exception);
+                throw new ServiceException("插件装配失败，原因=" + failure.getClass().getSimpleName()
+                        + "，" + org.apache.commons.lang3.StringUtils.left(failure.getMessage(), 180), exception);
+            }
+            return;
+        }
+        try (JavaPluginRunner runner = new JavaPluginRunner(settings, null, null)) {
             if (args.length == 1) {
-                String issue = launcher.getWorkerIssue();
-                if (issue != null) {
-                    throw new IOException(issue);
-                }
-                write(mapper, Map.of("status", "内置运行器隔离环境可用"));
+                write(mapper, Map.of("status", "JVM 内插件加载器可用"));
                 return;
             }
             if (args.length < 3 || args.length > firstOperation + 96) {

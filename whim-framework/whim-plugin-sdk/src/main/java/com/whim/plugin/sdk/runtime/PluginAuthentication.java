@@ -20,6 +20,15 @@ public final class PluginAuthentication implements AuthenticationContext {
     private final HostTransport transport;
 
     /**
+     * 供宿主判断当前线程是否处于已认证的插件请求内。
+     *
+     * @return 当前是否绑定了插件身份
+     */
+    public static boolean hasIdentity() {
+        return CURRENT.isBound();
+    }
+
+    /**
      * 在当前操作内使用宿主身份，禁止跨调用继承上一用户的权限。
      *
      * @param user 本次操作的最小登录快照

@@ -1,5 +1,10 @@
 import type { ApiResponse } from '@/api/contract'
-import { createPluginFrame } from './frame'
+import * as vue from 'vue'
+import * as router from 'vue-router'
+import * as pinia from 'pinia'
+import * as naive from 'naive-ui'
+import * as axios from 'axios'
+import type { PluginBridge, PluginInstance, PluginMount } from './protocol'
 import {
   decode,
   encode,
@@ -30,7 +35,7 @@ export interface PluginInvocation extends PluginIdentity {
 export interface PluginPageOptions extends PluginIdentity {
   apiBase: string
   resourceBase: string
-  title: string
+  render?: (component: vue.Component | null) => void
   notify: (level: PluginNotice, content: string) => void
   confirm: (content: string, signal: AbortSignal) => Promise<boolean>
   registration: PluginRegistration
@@ -40,7 +45,7 @@ export interface PluginPageOptions extends PluginIdentity {
   onError?: (error: Error) => void
 }
 
-/** 每个页面独占沙箱和消息端口。只使用宿主注册表和授权，服务端独立复核。 */
+/** 按已启用版本挂载原生 Vue 模块，页面共享后台组件和依赖，服务端逐次验权。 */
 export function mountPluginPage(container: HTMLElement, options: PluginPageOptions) {
   const { pluginId, digest, page, registration, invoke } = options
   const identity = { pluginId, digest, page }
@@ -99,111 +104,124 @@ export function mountPluginPage(container: HTMLElement, options: PluginPageOptio
     }
   }
 
-  const pending = new Map<number, { controller: AbortController; operation: string }>()
+  const { resourceBase, apiBase } = options
+  const development = location.origin === 'http://localhost:5173' && resourceBase === 'http://127.0.0.1:5174/'
+  if (!development && (resourceBase !== '/pluginPublic/assets/' + digest + '/' ||
+    !/^\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(apiBase))) {
+    throw new Error('插件资源目录与安装版本不匹配')
+  }
+  const base = development ? resourceBase : location.origin + apiBase + resourceBase
+  const pending = new Map<AbortController, string>()
+  const lifetime = new AbortController()
+  const root = document.createElement('div')
+  root.className = 'whim-plugin-root'
+  root.dataset.pluginId = pluginId
+  let instance: PluginInstance | undefined
+  let stylesheet: HTMLLinkElement | undefined
   let context = project(options.access)
-  let disposed = false
-  let ready = false
-  let confirmation: AbortController | undefined
-  let lastNotice = 0
-  const frame = createPluginFrame(container, options, entry.entry, context, receive, fail)
+  let confirming = false
   const timer = window.setTimeout(() => fail('插件资源加载超时'), loadTimeout)
 
   function dispose() {
-    if (disposed) return
-    disposed = true
+    if (lifetime.signal.aborted) return
     clearTimeout(timer)
-    confirmation?.abort()
-    for (const { controller } of pending.values()) controller.abort()
+    lifetime.abort()
     pending.clear()
-    frame.dispose()
-  }
-
-  function fail(message: string) {
-    if (disposed) return
-    dispose()
-    options.onError?.(new Error(message))
-  }
-
-  /** 不接受子窗口提供的 URL、身份、请求头或授权批次。 */
-  async function dispatch(id: number, data: Record<string, unknown>) {
-    if (pending.has(id)) return
-    const { method, path, file } = data
-    const operation = typeof method === 'string' && typeof path === 'string'
-      ? routes.get(method + ' ' + path) : undefined
-    const transport = operation && registration.operations[operation]?.transport
-    const reject = (error: string) => frame.send({ type: 'result', id, error })
-    if (!operation || !context.operations.includes(operation)) return reject('当前页面无权执行此操作')
-    if (file !== undefined && (!(file instanceof File) || !file.size || file.size > uploadLimit ||
-      (transport !== 'upload' && transport !== 'optionalUpload'))) return reject('该操作不允许上传此文件')
-    if (!file && transport === 'upload') return reject('该操作需要上传文件')
-    if (pending.size >= maxPending) return reject('插件并发请求过多')
-
-    const controller = new AbortController()
-    pending.set(id, { controller, operation })
-    const timeout = AbortSignal.timeout(file ? uploadTimeout : requestTimeout)
-    const signal = AbortSignal.any([controller.signal, timeout])
     try {
-      const input = decode(data.input, requestLimit)
-      const result = await invoke({ ...identity, operation, input, file, signal })
-      signal.throwIfAborted()
-      const response = decode(encode({ code: result.code, message: result.message, data: result.data }))
-      frame.send({ type: 'result', id, result: response })
-    } catch {
-      reject(timeout.aborted ? '插件请求超时' : '插件操作执行失败')
+      instance?.dispose()
     } finally {
-      pending.delete(id)
+      options.render?.(null)
+      stylesheet?.remove()
+      root.remove()
     }
   }
 
-  /** 消息只允许有限的宿主操作，界面文本不能携带 HTML 或渲染回调。 */
-  function receive(data: Record<string, unknown>) {
-    if (disposed || !data || typeof data !== 'object') return
-    const { type, id, level, content } = data
-    if (type === 'request' && typeof id === 'number' && Number.isSafeInteger(id) && id > 0) {
-      void dispatch(id, data)
-    } else if (type === 'cancel' && typeof id === 'number') {
-      pending.get(id)?.controller.abort()
-    } else if (type === 'ready' && !ready) {
-      ready = true
-      clearTimeout(timer)
-      options.onReady?.()
-      // Vue 移除加载占位后再计算实际可用高度。
-      requestAnimationFrame(frame.layout)
-    } else if (type === 'overlay' && typeof data.visible === 'boolean') {
-      if (data.visible) confirmation?.abort()
-      frame.setOverlay(data.visible)
-    } else if (type === 'confirm' && typeof id === 'number' && Number.isSafeInteger(id) && id > 0) {
-      // 只允许一层宿主确认，禁止插件叠加遮挡宿主操作或提供自定义按钮、标题和回调。
-      if (!ready || confirmation || frame.hasOverlay || typeof content !== 'string' ||
-        !content.trim() || content.length > 500) {
-        frame.send({ type: 'result', id, result: false })
-        return
-      }
-      confirmation = new AbortController()
-      void options.confirm(content, confirmation.signal).then(
-        result => frame.send({ type: 'result', id, result }),
-        () => frame.send({ type: 'result', id, result: false }),
-      ).finally(() => { confirmation = undefined })
-    } else if (type === 'notice' && typeof content === 'string' && content.length <= 500 &&
-      (level === 'info' || level === 'success' || level === 'warning' || level === 'error') &&
-      Date.now() - lastNotice >= 500) {
-      lastNotice = Date.now()
-      options.notify(level, content)
-    } else if (type === 'failed' || type === 'leave') {
-      fail('插件页面已离开或加载失败，请重新打开')
+  function fail(reason: string) {
+    if (lifetime.signal.aborted) return
+    dispose()
+    options.onError?.(new Error(reason))
+  }
+
+  /** 只接受注册表中的业务操作，请求身份和授权批次由宿主绑定。 */
+  const request: PluginBridge['request'] = async (method, path, input, file, signal) => {
+    lifetime.signal.throwIfAborted()
+    signal?.throwIfAborted()
+    const operation = routes.get(method + ' ' + path)
+    if (!operation || !context.operations.includes(operation)) throw new Error('当前页面无权执行此操作')
+    const transport = registration.operations[operation]?.transport
+    if (file && (!(file instanceof File) || !file.size || file.size > uploadLimit ||
+      (transport !== 'upload' && transport !== 'optionalUpload'))) throw new Error('该操作不允许上传此文件')
+    if (!file && transport === 'upload') throw new Error('该操作需要上传文件')
+    if (pending.size >= maxPending) throw new Error('插件并发请求过多')
+    const data = decode(encode(input, requestLimit), requestLimit)
+    const controller = new AbortController()
+    const timeout = AbortSignal.timeout(file ? uploadTimeout : requestTimeout)
+    const combined = AbortSignal.any([lifetime.signal, controller.signal, timeout, ...(signal ? [signal] : [])])
+    pending.set(controller, operation)
+    try {
+      const result = await invoke({ ...identity, operation, input: data, file, signal: combined })
+      combined.throwIfAborted()
+      return { code: result.code, message: result.message, data: result.data }
+    } finally {
+      pending.delete(controller)
     }
   }
 
+  async function mount() {
+    // 构建工具将公共依赖引用绑定到同一个版本化对象，避免重复的 Vue 和 Naive UI 注入上下文。
+    const key = Symbol.for('whim.dependencies.v1')
+    if (!Object.hasOwn(globalThis, key)) {
+      Object.defineProperty(globalThis, key, {
+        value: Object.freeze({ vue, 'vue-router': router, pinia, 'naive-ui': naive, axios }),
+      })
+    }
+    const styles = new Promise<void>((resolve, reject) => {
+      if (development) return resolve()
+      stylesheet = document.createElement('link')
+      stylesheet.rel = 'stylesheet'
+      stylesheet.href = base + 'style.css'
+      stylesheet.onload = () => resolve()
+      stylesheet.onerror = () => reject(new Error('插件样式加载失败'))
+      document.head.append(stylesheet)
+    })
+    const url = base + (development ? 'src/main.ts' : entry.entry.slice('frontend/'.length))
+    const [module] = await Promise.all([import(/* @vite-ignore */ url) as Promise<{ default: PluginMount }>, styles])
+    if (lifetime.signal.aborted) return
+    container.append(root)
+    instance = module.default(root, {
+      context, request,
+      render: development ? undefined : options.render,
+      notify: (level, content) => {
+        if (!lifetime.signal.aborted) options.notify(level, content)
+      },
+      confirm: async content => {
+        if (confirming || lifetime.signal.aborted || !content.trim()) return false
+        confirming = true
+        try {
+          return await options.confirm(content, lifetime.signal)
+        } finally {
+          confirming = false
+        }
+      },
+    })
+    if (typeof instance?.update !== 'function' || typeof instance.dispose !== 'function') {
+      throw new Error('插件页面生命周期无效')
+    }
+    clearTimeout(timer)
+    options.onReady?.()
+  }
+
+  void mount().catch(() => fail('插件页面加载失败，请检查插件版本和静态资源'))
   return {
     dispose,
     update(access: PluginAccess) {
-      if (disposed) return
+      if (lifetime.signal.aborted) return
       try {
         context = project(access)
-        for (const { controller, operation } of pending.values()) {
+        for (const [controller, operation] of pending) {
           if (!context.operations.includes(operation)) controller.abort()
         }
-        frame.send({ type: 'context', context })
+        instance?.update(context)
       } catch {
         fail('插件授权更新失败，请重新加载')
       }

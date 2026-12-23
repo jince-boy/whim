@@ -15,6 +15,5 @@
     <modules>
         <module>whim-system</module>
         <module>whim-plugin</module>
-        <module>whim-plugin-worker</module>
     </modules>
 </project>

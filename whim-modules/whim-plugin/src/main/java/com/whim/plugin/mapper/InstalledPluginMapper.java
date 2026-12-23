@@ -25,7 +25,7 @@ public interface InstalledPluginMapper extends BaseMapper<InstalledPlugin> {
      */
     @Select("""
             <script>
-            SELECT id, plugin_id, version, sha256, manifest, package_kind, data_owner, database_identity,
+            SELECT id, plugin_id, install_source, version, sha256, manifest, package_kind, data_owner, database_identity,
                    table_prefix, attachment_owner_id, data_state, deleted
             FROM installed_plugin
             WHERE data_owner = #{pluginId} AND plugin_id = #{pluginId}
@@ -34,6 +34,21 @@ public interface InstalledPluginMapper extends BaseMapper<InstalledPlugin> {
             </script>
             """)
     InstalledPlugin getUninstalledDataOwner(@Param("pluginId") String pluginId, @Param("lock") boolean lock);
+
+    /**
+     * 检查官方历史标识、在用版本和卸载保留的业务数据，防止跨来源接管。
+     *
+     * @param pluginId 插件标识
+     * @param source 本次安装来源
+     * @return 是否存在不兼容的来源
+     */
+    // 普通条件构造器会自动排除逻辑删除行，无法覆盖已卸载的官方标识和保留数据。
+    @Select("""
+            SELECT EXISTS(SELECT 1 FROM installed_plugin
+             WHERE plugin_id = #{pluginId} AND install_source != #{source}
+               AND (deleted = 0 OR data_state IS NOT NULL OR install_source = 'market'))
+            """)
+    boolean hasSourceConflict(@Param("pluginId") String pluginId, @Param("source") String source);
 
     /**
      * 查找卸载已提交但清理未完成的插件，供重启后继续处理逻辑删除记录。

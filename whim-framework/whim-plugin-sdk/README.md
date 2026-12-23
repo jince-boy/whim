@@ -6,6 +6,10 @@
 
 将 PNG 图片放在 `src/main/plugin/logo.png`，构建时自动放到 ZIP 根目录。推荐 256 × 256 像素，最大 1 MiB。模板和上架说明见[设置插件图标](../../tools/plugin-dev/README.md#设置插件图标)。
 
+## 插件生命周期
+
+入口使用 `@WhimPluginApplication`。需要回调时注册实现 [PluginLifecycle](src/main/java/com/whim/plugin/sdk/PluginLifecycle.java) 的 Spring Bean。首次启用调用 `onInstall`，切换版本调用 `onUpgrade(previousVersion)`，每次启动调用 `onEnable`。关闭时按逆序调用 `onDisable`。卸载运行中的插件前调用 `onUninstall`，已停用版本不会为此重新执行。业务表和附件由宿主按卸载选择统一保留或清理。回调应允许重试。
+
 ## 怎样使用 whim-system
 
 给设备选择所属部门时，插件直接注入 [OrganizationService](../whim-plugin-contract/src/main/java/com/whim/plugin/sdk/service/OrganizationService.java)，调用 `organization.getDepartments(null, 0)`。相同的写法适用于员工、字典和后续公开的业务服务。参阅[实际控制器](../../plugins/examples/device-loan/src/main/java/example/whim/device/controller/DeviceController.java)。
@@ -41,20 +45,20 @@ mvn -N -f whim-framework/pom.xml initialize
 mvn -pl whim-framework/whim-plugin-parent,whim-start -am -Dmaven.test.skip=true clean install
 ```
 
-**新增自动配置时**，可在该框架模块的 `META-INF/spring/com.whim.plugin.sdk.config.PluginAutoConfiguration.imports` 中声明适合插件进程的配置类，例如 [Excel](../whim-excel/src/main/resources/META-INF/spring/com.whim.plugin.sdk.config.PluginAutoConfiguration.imports)。统一由 [PluginAutoConfiguration](src/main/java/com/whim/plugin/sdk/config/PluginAutoConfiguration.java) 装配。普通工具和类型随 JAR 即可使用。连接和密钥必须单独授权，不能因为依赖可见就自动连接宿主资源。
+**新增自动配置时**，可在该框架模块的 `META-INF/spring/com.whim.plugin.sdk.config.PluginAutoConfiguration.imports` 中声明适合插件上下文的配置类，例如 [Excel](../whim-excel/src/main/resources/META-INF/spring/com.whim.plugin.sdk.config.PluginAutoConfiguration.imports)。统一由 [PluginAutoConfiguration](src/main/java/com/whim/plugin/sdk/config/PluginAutoConfiguration.java) 装配。普通工具和类型随 JAR 即可使用。连接和密钥必须单独授权，不能因为依赖可见就自动连接宿主资源。
 
 下表记录当前框架模块的接入方式。构建时以实际模块声明为准。
 
 | 能力 | 插件内可用方式 | 宿主保留的边界 |
 | --- | --- | --- |
-| Core | 复用工具、异常、`SpringUtils` 和 `AuthenticationContext` | 登录身份来自原请求，每次调用结束即解绑 |
+| Core | 复用工具、异常和 `AuthenticationContext` | 登录身份来自原请求，每次调用结束即解绑 |
 | JSON | 复用 `JacksonConfig`、日期及数字规则、`JsonUtils` | 协议编解码与业务序列化分开 |
-| Web | `@RestController`、请求对象绑定、校验和 `Result` | 管道没有独立 Servlet 端口，接口支持范围见[运行器](../../docs/内置插件运行器.md) |
+| Web | `@RestController`、请求对象绑定、校验和 `Result` | 复用宿主 Web 端口，接口支持范围见[运行器](../../docs/内置插件运行器.md) |
 | 日志 | 插件内容器装配操作日志切面及本地事件 | 宿主审计独立执行，插件日志不会自动写入系统日志表 |
-| MyBatis-Plus | 获准业务表权限后使用 `@MapperScan`、`IService`、分页、乐观锁、逻辑删除、审计与数据权限 | 系统表和其他插件表不开放 |
+| MyBatis-Plus | 获准业务表权限后使用 `@MapperScan`、`IService`、分页、乐观锁、逻辑删除、审计与数据权限 | 共用连接池，前缀用于区分归属，代码须只操作自己的表 |
 | Sa-Token | 使用项目注解 `@SystemCheckLogin`、`@SystemCheckPermission`、`@SystemCheckRole` 和 `@SystemCheckSafe` | 宿主先按 `plugin:<插件标识>:<操作码>` 验权，只传本操作的身份和角色范围，令牌留在宿主 |
 | 验证器 | 可使用模块公开类型，系统账号二次认证通过 `session.safe` 核验 | 系统 TOTP 密钥、绑定和恢复码由宿主管理，不在插件自动装配密钥存储 |
-| Excel | 直接注入 `ExcelService` 进行本地处理 | 受沙箱内存及文件限制，无法直接写宿主目录 |
+| Excel | 直接注入 `ExcelService` 进行本地处理 | 与宿主共享堆和文件权限，限制文件大小与并发量 |
 | Redis | `PluginResources` 提供当前用户、当前版本的限时文本缓存 | 不共享 Redisson 客户端、系统缓存或系统锁 |
 | 文件 | `PluginResources.getAttachment` 读取当前用户在本版本上传的个人附件 | 通过活动安装记录核验归属，最大 512 KiB |
 | SSE | `PluginResources.notifyCurrentUser` 向当前用户发出 `plugin.message` 文本事件 | 工作区按当前摘要显示文本，不能选择其他收件人或广播 |

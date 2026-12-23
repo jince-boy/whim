@@ -54,7 +54,7 @@ public class PluginMigrationService {
                 || database.getPort() < 1 || database.getPort() > 65535 || database.getSchema() == null
                 || !database.getSchema().matches("[a-zA-Z][a-zA-Z0-9_]{0,63}")
                 || Set.of("mysql", "sys", "information_schema", "performance_schema").contains(database.getSchema().toLowerCase(Locale.ROOT))
-                || database.getUsername() == null || database.getPassword() == null) {
+                || database.getTablePrefix() == null && (database.getUsername() == null || database.getPassword() == null)) {
             throw new IllegalArgumentException("请检查独立数据库配置");
         }
         String namespace = database.getTablePrefix() == null ? "" : "/" + database.getTablePrefix();
@@ -168,7 +168,7 @@ public class PluginMigrationService {
             return null;
         }
         String identity = getIdentity(target);
-        // 独立进行账号权限核验，不在插件进程中运行部署检查。
+        // 独立进行账号权限核验，不向插件传递部署账号。
         try (Connection runtime = connect(target, target.getUsername(), target.getPassword())) {
             if (!runtime.isValid(3)) {
                 throw new IllegalArgumentException("插件业务库连接不可用");

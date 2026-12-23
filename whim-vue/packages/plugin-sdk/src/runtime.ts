@@ -53,7 +53,7 @@ export async function request<T = unknown>(
   return active.request(method, url, params ?? data ?? {}, file, signal) as Promise<ApiResponse<T>>
 }
 
-/** 只将纯文本通知交给宿主展示，禁止跨文档传递渲染函数。 */
+/** 调用宿主的全局消息服务。 */
 export function notifyHost(level: PluginNotice, content: string) {
   if (!active) throw new Error('插件页面尚未挂载')
   active.notify(level, content)
@@ -65,13 +65,37 @@ export async function confirmWithHost(content: string): Promise<boolean> {
   return active.confirm(content)
 }
 
-/** 在沙箱文档中创建 Vue 应用，表单、焦点和校验始终由本页面管理。 */
+/** 优先在后台组件树直接挂载，独立路由、私有应用和本地联调保留原有入口。 */
 export function definePluginApp(options: PluginAppOptions): PluginMount {
   return (container, bridge) => {
     const { context } = bridge
     if (context.pluginId !== options.pluginId || context.page !== options.page)
       throw new Error('插件入口与已授权的页面不匹配')
     if (active) throw new Error('插件已有活动页面，请关闭后重试')
+
+    if (bridge.render && !options.routes?.length && !options.setup) {
+      // 直接使用宿主 Router、Pinia 和 Naive UI 上下文，弹窗自然挂到后台文档。
+      const render = bridge.render
+      const view = defineComponent(() => {
+        currentMessage.value = useMessage()
+        return () => h(options.root)
+      })
+      active = bridge
+      currentContext.value = context
+      render(view)
+      return {
+        update(next) {
+          if (active === bridge) currentContext.value = next
+        },
+        dispose() {
+          if (active !== bridge) return
+          render(null)
+          active = undefined
+          currentContext.value = undefined
+          currentMessage.value = undefined
+        },
+      }
+    }
 
     const pinia = createPinia()
     const history = createMemoryHistory()

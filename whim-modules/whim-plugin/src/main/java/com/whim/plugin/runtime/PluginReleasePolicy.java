@@ -1,8 +1,8 @@
 package com.whim.plugin.runtime;
 
 import com.whim.core.exception.AccessDeniedException;
-import com.whim.plugin.config.PluginRuntimeProperties;
 import com.whim.plugin.config.PluginRuntimeProperties.JavaGrant;
+import com.whim.plugin.config.PluginRuntimeProperties;
 import com.whim.plugin.model.entity.InstalledPlugin;
 import com.whim.plugin.sdk.HostServiceCatalog;
 import lombok.RequiredArgsConstructor;
@@ -32,7 +32,7 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class PluginReleasePolicy {
     private static final String DATABASE_REASON = "启用时执行本版本的表结构迁移，运行期间可读写该插件的专属业务表";
-    private static final String FRONTEND_REASON = "在隔离工作区显示插件页面，可处理输入内容、所选文件和已授权操作的结果";
+    private static final String FRONTEND_REASON = "页面脚本与后台共享文档和登录环境，可读取页面和浏览器存储，并以登录用户身份发起请求";
     private final PluginRuntimeProperties properties;
     private final JsonMapper mapper = JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
             DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY, DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
@@ -161,7 +161,7 @@ public class PluginReleasePolicy {
         JsonNode manifest = mapper.readTree(plugin.getManifest());
         JsonNode frontend = manifest.path("capabilities").path("plugin.frontend");
         if (frontend instanceof ObjectNode capability
-                && "页面脚本与后台共享文档和登录环境，可读取页面和浏览器存储，并以登录用户身份发起请求".equals(capability.path("reason").asString(""))) {
+                && "在隔离工作区显示插件页面，可处理输入内容、所选文件和已授权操作的结果".equals(capability.path("reason").asString(""))) {
             capability.put("reason", FRONTEND_REASON);
         }
         JsonNode database = manifest.path("capabilities").path("plugin.database");
@@ -182,7 +182,7 @@ public class PluginReleasePolicy {
     public JavaGrant getGrant(String digest, Set<String> selected) {
         JavaGrant result = new JavaGrant();
         Set<String> services = new HashSet<>(selected);
-        // 原生页面许可不属于 Java 子进程可调用的宿主服务。
+        // 原生页面许可不属于 Java 插件可调用的宿主服务。
         services.remove("plugin.frontend");
         boolean database = services.remove("plugin.database");
         result.setServices(Set.copyOf(services));

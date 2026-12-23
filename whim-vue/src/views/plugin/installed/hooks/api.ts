@@ -21,19 +21,11 @@ function parseReviver(key: string, value: unknown) {
 export const fetchPluginMarket = (signal: AbortSignal) =>
   request<PluginMarket>('/system/plugin/market', RequestMethod.GET, { signal, timeout: 40000, parseReviver })
 
-/** 从公开仓库匿名下载，浏览器校验清单摘要后才将 ZIP 交给宿主。 */
-export async function downloadMarketPackage(plugin: MarketPlugin, signal: AbortSignal) {
-  const digest = plugin.sha256.match(/../g)!.map(pair => parseInt(pair, 16))
-  const response = await fetch(plugin.downloadUrl, {
-    credentials: 'omit',
-    referrerPolicy: 'no-referrer',
-    integrity: 'sha256-' + btoa(String.fromCharCode(...digest)),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
+/** 只提交用户看到的版本，下载、校验和官方身份判定全部由后端完成。 */
+export function installMarketPlugin({ pluginId, version, sha256 }: MarketPlugin, signal: AbortSignal) {
+  return request<string>('/system/plugin/installMarket', RequestMethod.POST, {
+    data: { pluginId, version, sha256 }, signal, timeout: 120000, parseReviver,
   })
-  if (!response.ok) throw new Error('插件包下载失败，请检查仓库中的 ZIP 文件')
-  const archive = await response.blob()
-  if (!archive.size || archive.size > 64 * 1024 * 1024) throw new Error('插件包大小须在 64 MiB 以内且不能为空')
-  return new File([archive], plugin.pluginId + '-' + plugin.version + '.zip', { type: 'application/zip' })
 }
 
 export const fetchPluginPage = (params: TablePageQuery) =>
@@ -42,10 +34,11 @@ export const fetchPluginPage = (params: TablePageQuery) =>
 export const fetchPluginDetail = (id: InstalledPlugin['id'], signal: AbortSignal) =>
   request<PluginDetail>('/system/plugin/detail', RequestMethod.GET, { params: { id }, signal, timeout: 45000, parseReviver })
 
-export function installPlugin(file: File) {
+export function installPlugin({ file, acceptRisk, signal }: { file: File; acceptRisk: boolean; signal: AbortSignal }) {
   const data = new FormData()
   data.append('file', file)
-  return request<string>('/system/plugin/install', RequestMethod.POST, { data, timeout: 120000, parseReviver })
+  data.append('acceptRisk', String(acceptRisk))
+  return request<string>('/system/plugin/install', RequestMethod.POST, { data, signal, timeout: 120000, parseReviver })
 }
 
 export const configurePlugin = (data: PluginActivation) =>

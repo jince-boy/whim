@@ -1,14 +1,13 @@
 package com.whim.plugin.sdk.config;
 
 import com.whim.core.auth.AuthenticationContext;
-import com.whim.core.utils.SpringUtils;
 import com.whim.plugin.sdk.runtime.HostTransport;
 import com.whim.plugin.sdk.runtime.PluginAuthentication;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.EnableAspectJAutoProxy;
-import org.springframework.context.annotation.Import;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 
 /**
@@ -18,14 +17,14 @@ import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
  */
 @AutoConfiguration
 @EnableAspectJAutoProxy(proxyTargetClass = true)
-@Import(SpringUtils.class)
+@ConditionalOnBean(HostTransport.class)
 @ImportAutoConfiguration
 public class PluginAutoConfiguration {
 
     /**
      * 提供请求级身份信息，供插件业务和审计填充共用。
      *
-     * @param transport 运行器管道
+     * @param transport 宿主能力调用入口
      * @return 独立插件的认证上下文
      */
     @Bean

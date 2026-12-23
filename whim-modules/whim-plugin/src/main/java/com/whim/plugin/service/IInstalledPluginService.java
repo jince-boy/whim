@@ -1,12 +1,13 @@
 package com.whim.plugin.service;
 
 import com.baomidou.mybatisplus.extension.service.IService;
-import com.whim.plugin.model.entity.InstalledPlugin;
 import com.whim.mybatisplus.model.dto.PageQueryDTO;
 import com.whim.mybatisplus.model.vo.PageDataVO;
+import com.whim.plugin.model.dto.LocalInstallDTO;
+import com.whim.plugin.model.dto.MarketInstallDTO;
+import com.whim.plugin.model.entity.InstalledPlugin;
 import com.whim.plugin.model.vo.InstalledPluginDetailVO;
 import com.whim.plugin.model.vo.InstalledPluginVO;
-import org.springframework.web.multipart.MultipartFile;
 
 /**
  * @author Jince
@@ -34,8 +35,16 @@ public interface IInstalledPluginService extends IService<InstalledPlugin> {
     /**
      * 校验并保存本地插件包，重复上传相同版本和内容时返回已有记录。
      *
-     * @param file 插件 ZIP 文件
+     * @param request 本地安装包和风险确认
      * @return 安装记录主键
      */
-    Long installPlugin(MultipartFile file);
+    Long installPlugin(LocalInstallDTO request);
+
+    /**
+     * 从官方清单核验并安装指定版本。
+     *
+     * @param request 官方插件标识、版本及预期摘要
+     * @return 安装记录主键
+     */
+    Long installMarketPlugin(MarketInstallDTO request);
 }

@@ -39,8 +39,9 @@ export type PluginContext = PluginIdentity & PluginAccess
 
 export type PluginNotice = 'success' | 'info' | 'warning' | 'error'
 
-/** 宿主只接受已授权操作和纯文本通知，组件和路由由插件自己管理。 */
+/** 同一文档内直接调用宿主能力，兼容早期独立挂载入口。 */
 export interface PluginBridge {
+  render?: (component: import('vue').Component | null) => void
   context: PluginContext
   notify: (level: PluginNotice, content: string) => void
   confirm: (content: string) => Promise<boolean>

@@ -33,7 +33,7 @@ public class PluginRuntimeProperties {
     public static class JavaGrant {
         private Set<String> services = Set.of();
         private Database database;
-        /** 仅宿主迁移器使用的独立账号，不能传入子进程。 */
+        /** 仅宿主迁移器使用的独立账号，不向插件上下文提供。 */
         private String migrationUsername;
         private String migrationPassword;
     }

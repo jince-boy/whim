@@ -8,7 +8,7 @@ import PluginDropzone from './PluginDropzone.vue'
 
 const source = defineModel<InstallSource | null>({ required: true })
 const emit = defineEmits<{ installed: [id: string] }>()
-const { visible, file, plugin, phase, error, canInstall, install } = usePluginInstall(source, emit)
+const { visible, file, plugin, phase, error, acceptRisk, canInstall, install } = usePluginInstall(source, emit)
 </script>
 
 <template>
@@ -16,7 +16,7 @@ const { visible, file, plugin, phase, error, canInstall, install } = usePluginIn
     v-model:show="visible"
     preset="card"
     style="width: min(500px, calc(100vw - 28px)); max-height: calc(100dvh - 32px); border-radius: 14px"
-    :title="plugin ? '安装插件' : '本地安装'"
+    :title="plugin ? '安装官方插件' : '安装第三方插件'"
     :bordered="false"
     :closable="!phase"
     :mask-closable="!phase"
@@ -47,6 +47,12 @@ const { visible, file, plugin, phase, error, canInstall, install } = usePluginIn
         </n-button>
       </div>
       <PluginDropzone v-else @select="source = $event" />
+      <n-alert v-if="file" title="第三方插件运行风险" type="warning">
+        启用后，插件代码将在管理后台和服务器主进程中执行，可能访问系统数据、登录环境和服务器资源，影响所有用户。
+        <div class="risk-consent">
+          <n-checkbox v-model:checked="acceptRisk" :disabled="!!phase">我信任此安装包的来源，了解并接受运行风险</n-checkbox>
+        </div>
+      </n-alert>
       <n-alert v-if="error" type="error">{{ error }}</n-alert>
       <n-flex v-else-if="phase" align="center" role="status">
         <n-spin :size="16" />
@@ -67,6 +73,8 @@ const { visible, file, plugin, phase, error, canInstall, install } = usePluginIn
 </template>
 
 <style scoped>
+.risk-consent { margin-top: 12px; }
+
 .install-body, .file-info {
   display: flex;
   flex-direction: column;

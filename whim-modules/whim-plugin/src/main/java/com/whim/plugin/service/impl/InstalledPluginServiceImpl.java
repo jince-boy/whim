@@ -1,5 +1,6 @@
 package com.whim.plugin.service.impl;
 
+import com.baomidou.lock.annotation.Lock4j;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.whim.core.exception.AccessDeniedException;
@@ -10,10 +11,11 @@ import com.whim.mybatisplus.model.vo.PageDataVO;
 import com.whim.plugin.database.PluginDatabaseGateway;
 import com.whim.plugin.database.PluginDatabasePolicy;
 import com.whim.plugin.mapper.InstalledPluginMapper;
+import com.whim.plugin.model.dto.LocalInstallDTO;
+import com.whim.plugin.model.dto.MarketInstallDTO;
 import com.whim.plugin.model.entity.InstalledPlugin;
 import com.whim.plugin.model.vo.InstalledPluginDetailVO;
 import com.whim.plugin.model.vo.InstalledPluginVO;
-import com.whim.plugin.runtime.PluginWorkerLauncher;
 import com.whim.plugin.runtime.JavaPluginPackage;
 import com.whim.plugin.runtime.JavaPluginRunner;
 import com.whim.plugin.runtime.PluginReleasePolicy;
@@ -38,7 +40,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
-import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -55,7 +56,6 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
     private final PluginPackagePartService partService;
     private final PluginDatabasePolicy policy;
     private final PluginDatabaseGateway gateway;
-    private final PluginWorkerLauncher workerLauncher;
     private final PluginReleasePolicy releases;
     private final JavaPluginRunner javaRunner;
     private final PluginCatalogService catalog;
@@ -74,14 +74,13 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
         LambdaQueryWrapper<InstalledPlugin> conditions = new LambdaQueryWrapper<InstalledPlugin>()
                 .select(InstalledPlugin::getId, InstalledPlugin::getPluginId, InstalledPlugin::getVersion,
                         InstalledPlugin::getName, InstalledPlugin::getIcon, InstalledPlugin::getLogoPng, InstalledPlugin::getSha256,
-                        InstalledPlugin::getPackageSize, InstalledPlugin::getSavedGrants,
+                        InstalledPlugin::getPackageSize, InstalledPlugin::getSavedGrants, InstalledPlugin::getInstallSource,
                         InstalledPlugin::getEnabled, InstalledPlugin::getGrantedCapabilityCount, InstalledPlugin::getCreateTime,
                         InstalledPlugin::getPackageKind, InstalledPlugin::getDataOwner, InstalledPlugin::getTablePrefix,
                         InstalledPlugin::getDatabaseIdentity)
                 .orderByDesc(InstalledPlugin::getCreateTime, InstalledPlugin::getId);
-        Map<String, String> digests = catalog.getOfficialDigests();
         return new PageDataVO<>(page(query.<InstalledPlugin>getPage(), conditions)
-                .convert(plugin -> getInstallationInfo(plugin, digests)));
+                .convert(this::getInstallationInfo));
     }
 
     /**
@@ -112,7 +111,14 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
         }
         if (javaPackage) {
             if (current == null) {
-                InstalledPlugin owner = baseMapper.getUninstalledDataOwner(plugin.getPluginId(), false);
+                // 停用不会释放表的归属。换包接管停用版本的数据也需要管理员确认原摘要。
+                InstalledPlugin owner = lambdaQuery()
+                        .select(InstalledPlugin::getVersion, InstalledPlugin::getSha256)
+                        .eq(InstalledPlugin::getDataOwner, plugin.getPluginId())
+                        .ne(InstalledPlugin::getId, plugin.getId()).one();
+                if (owner == null && !plugin.getPluginId().equals(plugin.getDataOwner())) {
+                    owner = baseMapper.getUninstalledDataOwner(plugin.getPluginId(), false);
+                }
                 if (owner != null && "purging".equals(owner.getDataState())) {
                     issues.add("上次卸载的数据尚未清理完成，请检查后台日志并重启后重试");
                 } else if (owner != null) {
@@ -127,18 +133,10 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
             if (!manifest.path("pages").isEmpty() && !manifest.path("capabilities").has("plugin.frontend")) {
                 issues.add("此版本使用旧页面入口，请安装 Vue 页面版本后切换，原业务数据会在升级时迁移");
             }
-            String issue = workerLauncher.getWorkerIssue();
-            if (issue != null) {
-                issues.add(issue);
-            }
         } else if (manifest.path("manifestVersion").asInt(0) != 2) {
             issues.add("旧版安装包包含可执行入口，已禁止运行。安装记录和业务数据仍保留。");
         } else {
             policy.validateManifest(manifest);
-            String workerIssue = workerLauncher.getWorkerIssue();
-            if (workerIssue != null) {
-                issues.add(workerIssue);
-            }
             if (manifest.has("database")) {
                 try {
                     gateway.verifyTables(plugin.getSha256(), manifest);
@@ -153,7 +151,7 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
         // 只有成功发布才会登记附件归属或业务表归属。它们不能证明可选权限或个人风险确认。
         boolean canRestoreGrants = javaPackage && !plugin.getEnabled() && grants == null
                 && (plugin.getAttachmentOwnerId() != null || plugin.ownsBusinessTables());
-        return new InstalledPluginDetailVO(getInstallationInfo(plugin, catalog.getOfficialDigests()), manifest,
+        return new InstalledPluginDetailVO(getInstallationInfo(plugin), manifest,
                 grants == null ? jsonMapper.createArrayNode() : jsonMapper.readTree(grants),
                 canRestoreGrants, riskConsents.hasAcceptedRisk(plugin),
                 issues, databaseIssue, previousDigest, javaPackage && current != null ? current.getVersion() : null,
@@ -163,18 +161,17 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
     }
 
     /**
-     * 使用同一份服务端清单判断安装来源，本地上传的官方原包也可以通过核验。
+     * 按持久化安装来源生成展示信息，离线时仍能区分官方与第三方。
      *
      * @param plugin 安装记录
-     * @param digests 版本摘要索引
-     * @return 含官方核验结果的安装信息
+     * @return 含持久化安装来源的安装信息
      */
-    private InstalledPluginVO getInstallationInfo(InstalledPlugin plugin, Map<String, String> digests) {
+    private InstalledPluginVO getInstallationInfo(InstalledPlugin plugin) {
         InstalledPluginVO info = BeanConvertUtils.convert(plugin, InstalledPluginVO.class);
         if (!plugin.getEnabled() && plugin.getSavedGrants() != null) {
             info.setSavedCapabilityCount(jsonMapper.readTree(plugin.getSavedGrants()).size());
         }
-        info.setOfficial(plugin.matchesOfficialPackage(digests));
+        info.setOfficial(plugin.isOfficial());
         if (plugin.getLogoPng() != null) {
             info.setLogo("data:image/png;base64," + Base64.getEncoder().encodeToString(plugin.getLogoPng()));
         } else if (info.isOfficial()) {
@@ -187,24 +184,60 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
     /**
      * 验证本地归档，保存尚未启用、未授权的安装记录。
      *
-     * @param file 管理员上传的 ZIP 文件
+     * @param request 本地插件包及风险确认
      * @return 新建或已存在的相同安装记录主键
      */
     @Override
-    public Long installPlugin(MultipartFile file) {
+    @Lock4j(name = "plugin:install", expire = 120000)
+    public Long installPlugin(LocalInstallDTO request) {
+        if (!request.isAcceptRisk()) {
+            throw new AccessDeniedException("请先确认本地插件的运行风险");
+        }
+        MultipartFile file = request.getFile();
         if (file == null || file.isEmpty() || file.getSize() > PluginPackageReader.MAX_PACKAGE_SIZE) {
             throw new IllegalArgumentException("请上传不超过 64 MiB 的非空插件 ZIP 包");
         }
+        return savePackage(file, null);
+    }
+
+    /**
+     * 通过服务端固定仓库获取并核验官方安装包。
+     *
+     * @param request 用户选择的插件版本和摘要
+     * @return 安装记录主键
+     */
+    @Override
+    @Lock4j(name = "plugin:install", expire = 120000)
+    public Long installMarketPlugin(MarketInstallDTO request) {
+        return savePackage(null, request);
+    }
+
+    /**
+     * 两种渠道共用验包和入库事务。安装时只读取数据，不执行插件代码。
+     *
+     * @param file 本地文件，市场安装时为空
+     * @param market 官方版本，手动上传时为空
+     * @return 安装记录主键
+     */
+    private Long savePackage(MultipartFile file, MarketInstallDTO market) {
         Path path = null;
         try {
             path = Files.createTempFile("whim-plugin-", ".zip");
-            file.transferTo(path);
+            if (market == null) {
+                file.transferTo(path);
+            } else {
+                catalog.downloadMarketPackage(market, path);
+            }
             Path archive = path;
             String digest;
             try (InputStream input = Files.newInputStream(archive)) {
                 digest = DigestUtils.sha256Hex(input);
             }
+            if (market != null && !digest.equalsIgnoreCase(market.getSha256())) {
+                throw new ServiceException("官方包与市场清单摘要不一致，已拒绝安装");
+            }
             InstalledPlugin plugin = new InstalledPlugin();
+            plugin.setInstallSource(market == null ? "local" : "market");
             JsonNode manifest;
             // 仅根清单及可选图片属于声明式包，出现其他文件时必须通过完整的 Java 验包。
             boolean legacy = true;
@@ -241,6 +274,13 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
             plugin.setPackageKind(legacy ? "legacy" : "java");
             plugin.setPluginId(manifest.get("pluginId").asString());
             plugin.setVersion(manifest.get("version").asString());
+            if (market != null) {
+                if (!market.getPluginId().equals(plugin.getPluginId()) || !market.getVersion().equals(plugin.getVersion())) {
+                    throw new ServiceException("官方安装包标识或版本与市场清单不一致");
+                }
+            } else if (catalog.isReserved(plugin.getPluginId())) {
+                throw new IllegalArgumentException("此标识由官方市场保留，请通过插件市场安装或更新");
+            }
             plugin.setName(manifest.get("name").asString());
             plugin.setPackageSize(Files.size(archive));
             plugin.setSha256(digest);
@@ -252,21 +292,28 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
             transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
             try {
                 transaction.executeWithoutResult(status -> {
+                    // 两个入口共享安装锁，不能用另一渠道的新版本继承原版本的权限、业务表或附件。
+                    if (baseMapper.hasSourceConflict(plugin.getPluginId(), plugin.getInstallSource())) {
+                        throw new IllegalArgumentException("插件来源与已有版本或保留数据不一致，禁止跨渠道覆盖");
+                    }
                     if (!save(plugin)) {
                         throw new ServiceException("保存插件安装记录失败");
                     }
                     partService.addPackageParts(plugin.getId(), archive);
+                    if (market == null) {
+                        riskConsents.confirmPluginRisk(plugin, digest);
+                    }
                 });
                 return plugin.getId();
             } catch (DuplicateKeyException exception) {
                 InstalledPlugin existing = transaction.execute(status -> lambdaQuery()
-                        .select(InstalledPlugin::getId, InstalledPlugin::getSha256)
+                        .select(InstalledPlugin::getId, InstalledPlugin::getSha256, InstalledPlugin::getInstallSource)
                         .eq(InstalledPlugin::getPluginId, plugin.getPluginId())
                         .eq(InstalledPlugin::getVersion, plugin.getVersion()).one());
                 if (existing == null) {
                     throw exception;
                 }
-                if (!digest.equals(existing.getSha256())) {
+                if (!digest.equals(existing.getSha256()) || plugin.isOfficial() != existing.isOfficial()) {
                     throw new IllegalArgumentException("此插件版本已安装，但上传内容不同，请发布新版本");
                 }
                 return existing.getId();

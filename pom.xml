@@ -27,7 +27,6 @@
     <properties>
         <revision>0.0.1</revision>
         <java.version>25</java.version>
-        <jna.version>5.17.0</jna.version>
         <maven.compiler.source>25</maven.compiler.source>
         <maven.compiler.target>25</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -281,7 +280,7 @@
                 <artifactId>whim-system</artifactId>
                 <version>${revision}</version>
             </dependency>
-            <!-- 宿主只依赖轻量契约，独立运行器与开发工程使用同一套框架。 -->
+            <!-- 宿主与开发工程共享同一套插件契约和 SDK。 -->
             <dependency>
                 <groupId>com.whim</groupId>
                 <artifactId>whim-plugin-contract</artifactId>
@@ -291,12 +290,6 @@
                 <groupId>com.whim</groupId>
                 <artifactId>whim-plugin-sdk</artifactId>
                 <version>0.5.0-SNAPSHOT</version>
-            </dependency>
-            <!-- 插件进程及宿主管理模块 -->
-            <dependency>
-                <groupId>com.whim</groupId>
-                <artifactId>whim-plugin-worker</artifactId>
-                <version>${revision}</version>
             </dependency>
             <dependency>
                 <groupId>com.whim</groupId>

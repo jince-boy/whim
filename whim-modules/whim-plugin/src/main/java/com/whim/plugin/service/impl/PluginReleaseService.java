@@ -47,7 +47,7 @@ import java.util.stream.Collectors;
 /**
  * @author Jince
  * @date 2026/12/22
- * @description 按安装行交接 Java 插件进程、独立数据、页面与授权。
+ * @description 按安装行交接 Java 插件上下文、独立数据、页面与授权。
  */
 @Slf4j
 @Service
@@ -91,19 +91,24 @@ public class PluginReleaseService {
                     throw new ServiceException("插件数据尚未清理完成或归属不一致，已停止启用");
                 }
                 restoring = true;
-                if (!owner.getSha256().equals(plugin.getSha256())) {
-                    expectedDigest = owner.getSha256();
-                }
             }
+        }
+        // 无活动版本时仍可能有停用或已卸载的数据归属者，不能跳过换包确认。
+        if (current == null && owner != null && !owner.getSha256().equals(plugin.getSha256())) {
+            expectedDigest = owner.getSha256();
         }
         if (!Objects.equals(expectedDigest, change.getPreviousDigest())
                 || switching && !"java".equals(current.getPackageKind())) {
-            throw new AccessDeniedException("活动版本已变化，请刷新详情并确认待替换的版本");
+            throw new AccessDeniedException("活动版本或数据归属已变化，请刷新详情并确认待替换的版本");
         }
         try {
+            if (owner != null && !plugin.getInstallSource().equals(owner.getInstallSource())) {
+                throw new AccessDeniedException("不能跨安装渠道继承插件数据");
+            }
             JavaPluginPackage archive = getArchive(plugin, change.getGrants());
-            // 请求与升级持有同一行锁。此时原进程的管道已经空闲，后台线程无权独立连接数据库。
-            JavaGrant grant = startPlugin(archive, change.getGrants(), owner);
+            // 业务请求共享读锁，升级取得写锁后才允许切换版本和变更结构。
+            JavaGrant grant = startPlugin(archive, change.getGrants(), owner,
+                    switching ? current : owner, plugin.getAttachmentOwnerId() == null);
             String identity = grant.getDatabase() == null ? null : migrations.getIdentity(grant.getDatabase());
             // 只有成功接管原数据的版本才能继续分发其中引用的附件。卸载后同名重装另开命名空间。
             Long attachmentOwner = owner == null || owner.getAttachmentOwnerId() == null
@@ -122,7 +127,8 @@ public class PluginReleaseService {
                 }
             } else if (owner != null && !owner.getId().equals(plugin.getId())) {
                 installations.lambdaUpdate().eq(InstalledPlugin::getId, owner.getId())
-                        .set(InstalledPlugin::getDataOwner, null).update(new InstalledPlugin());
+                        .set(InstalledPlugin::getDataOwner, null).set(InstalledPlugin::getTablePrefix, null)
+                        .set(InstalledPlugin::getDatabaseIdentity, null).update(new InstalledPlugin());
             }
             // 同一摘要再次启用也轮换授权标识，旧标签页不能跨停用边界提交。
             boolean updated = installations.lambdaUpdate().eq(InstalledPlugin::getId, plugin.getId())
@@ -158,21 +164,16 @@ public class PluginReleaseService {
      * @param archive 已核验的安装包
      * @param selected 本次授权
      * @param owner 已有业务数据的版本
+     * @param previous 交接前的版本
+     * @param installing 是否首次启用
      * @return 实际运行授权
      * @throws IOException 运行器启动失败
      */
-    private JavaGrant startPlugin(JavaPluginPackage archive, Set<String> selected, InstalledPlugin owner) throws IOException {
+    private JavaGrant startPlugin(JavaPluginPackage archive, Set<String> selected, InstalledPlugin owner,
+                                  InstalledPlugin previous, boolean installing) throws IOException {
         JavaGrant grant = policy.getGrant(archive.getDigest(), selected);
         if (selected.contains("plugin.database") && grant.getDatabase() == null) {
-            PluginTableDatabase.Account account = tables.prepare(archive, owner);
-            grant.setDatabase(account);
-            try {
-                runner.activate(archive, grant);
-            } catch (IOException | RuntimeException exception) {
-                // 运行器创建进程前也可能失败，确保未接管的账号及时回收。
-                account.close();
-                throw exception;
-            }
+            grant.setDatabase(tables.prepare(archive, owner));
         } else {
             if (owner != null && owner.getTablePrefix() != null) {
                 throw new ServiceException("已存在插件业务表，不能取消授权或切换到其他数据库");
@@ -180,8 +181,10 @@ public class PluginReleaseService {
             migrations.prepare(archive, grant, owner);
             grant.setMigrationUsername(null);
             grant.setMigrationPassword(null);
-            runner.activate(archive, grant);
         }
+        String previousVersion = previous != null && !previous.getSha256().equals(archive.getDigest())
+                ? previous.getVersion() : null;
+        runner.activate(archive, grant, previousVersion, installing);
         return grant;
     }
 
@@ -241,14 +244,24 @@ public class PluginReleaseService {
     }
 
     /**
-     * 只在停用或卸载事务提交后撤销资源和进程。
+     * 在卸载管理事务中通知运行中的确切版本。
+     *
+     * @param plugin 待卸载安装记录
+     */
+    public void uninstallPlugin(InstalledPlugin plugin) {
+        runner.uninstallPlugin(plugin.getPluginId(), plugin.getSha256());
+        stopAfterCommit(plugin);
+    }
+
+    /**
+     * 只在停用或卸载事务提交后撤销资源和上下文。
      *
      * @param plugin 待撤销的版本
      */
     public void stopAfterCommit(InstalledPlugin plugin) {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             /**
-             * 按摘要精确撤下旧页面和进程。
+             * 按摘要精确撤下旧页面和上下文。
              */
             @Override
             public void afterCommit() {
@@ -369,13 +382,13 @@ public class PluginReleaseService {
                                 || hasDatabase && !plugin.getPluginId().equals(plugin.getDataOwner())) {
                             throw new ServiceException("插件业务表授权或归属已变更");
                         }
-                        startPlugin(archive, grants, hasDatabase ? plugin : null);
+                        startPlugin(archive, grants, hasDatabase ? plugin : null, null, false);
                         installations.lambdaUpdate().eq(InstalledPlugin::getId, item.getId())
                                 .set(InstalledPlugin::getRuntimePage, IdUtils.uuid32())
                                 .set(InstalledPlugin::getRuntimeError, null).update(new InstalledPlugin());
                         publishAfterCommit(archive, null);
                     } catch (IOException | RuntimeException exception) {
-                        rememberFailure(plugin, "恢复运行失败，请检查站点、授权和运行器后重新启用");
+                        rememberFailure(plugin, "恢复运行失败，请检查安装包、授权和运行环境后重新启用");
                         throw new ServiceException("恢复 Java 插件失败", exception);
                     }
                 });
@@ -431,8 +444,8 @@ public class PluginReleaseService {
         Map<String, Object> workspace = new LinkedHashMap<>();
         workspace.put("name", plugin.getName());
         workspace.put("version", plugin.getVersion());
-        // 旧管理端不能将沙箱资源当作后台原生模块导入。
-        workspace.put("pageFormat", "whim.sandbox");
+        // 使用独立的页面格式标识，防止不兼容的旧管理端误加载。
+        workspace.put("pageFormat", "whim.vue");
         workspace.put("revision", plugin.getSha256());
         workspace.put("activation", plugin.getRuntimePage());
         workspace.put("resourceBase", headless ? "" : site.getResourceBase(plugin.getSha256()));
@@ -441,7 +454,7 @@ public class PluginReleaseService {
     }
 
     /**
-     * 验证页面归属和当前授权批次，工作进程再按精确操作收窄登录快照。
+     * 验证页面归属和当前授权批次，按精确操作收窄登录快照。
      *
      * @param plugin 已加锁的当前版本
      * @param command 用户操作与业务输入
@@ -512,7 +525,7 @@ public class PluginReleaseService {
     }
 
     /**
-     * 对两种调用统一限制输入输出及进程故障处理。
+     * 对两种调用统一限制输入输出及运行故障处理。
      *
      * @param plugin 当前安装记录
      * @param operation 操作码
@@ -534,13 +547,9 @@ public class PluginReleaseService {
         } catch (RuntimeException exception) {
             if (runner.getProcessId(plugin.getPluginId(), plugin.getSha256()) == null) {
                 site.revoke(plugin.getSha256());
-                rememberFailure(plugin, "插件进程不可用，业务请求未自动重试");
+                rememberFailure(plugin, "插件上下文不可用，业务请求未自动重试");
             }
             throw exception;
-        } catch (IOException exception) {
-            site.revoke(plugin.getSha256());
-            rememberFailure(plugin, "插件进程通信失败，业务请求未自动重试");
-            throw new ServiceException("插件进程通信失败，请核对业务状态后重新启用", exception);
         }
     }
 }

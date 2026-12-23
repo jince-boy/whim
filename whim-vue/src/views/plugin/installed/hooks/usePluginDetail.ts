@@ -5,7 +5,7 @@ import { configurePlugin, fetchPluginDetail } from './api'
 import type { InstalledPlugin, PluginDetail } from './types'
 
 const capabilityNames: Record<string, string> = {
-  'plugin.frontend': '在隔离工作区显示插件页面',
+  'plugin.frontend': '在后台直接加载插件页面',
   'plugin.database': '插件业务表读写与结构迁移',
   'dictionary.read': '读取已授权的系统字典',
   'session.safe': '查询本次会话的二次认证状态',
@@ -36,8 +36,8 @@ export function needsPluginRiskConsent(detail: PluginDetail) {
 
 /** 首次运行和管理授权都说明插件能接触的业务数据。 */
 export function getPluginRiskNotice(detail: PluginDetail) {
-  return detail.manifest.capabilities['plugin.frontend']
-    ? '插件在隔离页面中运行，能够处理你输入的内容、选择的文件和授权操作返回的数据。请先核对来源和权限。'
+  return detail.manifest.runtime === 'java'
+    ? '该插件在服务器主进程中执行，页面脚本共享后台登录环境，可能访问系统数据并影响所有用户。请仅启用可信安装包。'
     : '请核对插件来源和权限范围，风险确认仅对当前安装包生效。'
 }
 

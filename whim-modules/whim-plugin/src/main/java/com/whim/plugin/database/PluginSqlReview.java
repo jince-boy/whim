@@ -53,7 +53,7 @@ final class PluginSqlReview {
     /**
      * 将最终 SQL 解析为受支持的单表语法，再使用受信标识符和绑定值重新生成语句。
      *
-     * @param request 隔离进程提交的单条映射
+     * @param request 声明式操作提交的单条映射
      * @param database 宿主已核准的表策略
      * @param operation 当前已授权操作
      * @param user 当前登录账号，公开请求为空

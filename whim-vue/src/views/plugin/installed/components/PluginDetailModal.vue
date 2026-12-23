@@ -60,14 +60,14 @@ const {
             <n-text depth="3" class="runtime-summary">
               <AppIcon name="cpu" /> Java · {{ Object.keys(detail.manifest.pages ?? {}).length }} 个页面 · {{ Object.keys(detail.manifest.migrations ?? {}).length }} 项迁移
             </n-text>
-            <n-text v-if="detail.processId" depth="3">PID {{ detail.processId }}</n-text>
-            <n-text v-else-if="detail.installation.enabled" type="error">进程未就绪</n-text>
+            <n-text v-if="detail.processId" depth="3">宿主 PID {{ detail.processId }}</n-text>
+            <n-text v-else-if="detail.installation.enabled" type="error">插件未就绪</n-text>
             <n-button text type="primary" class="refresh" :disabled="saving" @click="loadDetail">
               <template #icon><AppIcon name="refresh-cw" /></template>重新检查
             </n-button>
           </n-flex>
           <n-alert v-if="detail.runtimeError" type="error" title="上次运行异常">{{ detail.runtimeError }}</n-alert>
-          <n-alert v-if="detail.retainedVersion" :type="detail.previousDigest ? 'warning' : 'info'" title="发现上次卸载时保留的数据">
+          <n-alert v-if="detail.retainedVersion" :type="detail.previousDigest ? 'warning' : 'info'" title="发现原版本保留的业务数据">
             启用后将接回 {{ detail.retainedVersion }} 版的业务表和附件。原权限不会自动恢复。
           </n-alert>
           <n-alert v-else-if="detail.previousDigest" type="info" title="其他版本正在运行">
@@ -86,7 +86,7 @@ const {
             </n-button>
           </n-alert>
 
-          <n-alert v-if="needsRiskConsent" type="warning" title="第三方插件未经官方核验" class="risk-notice">
+          <n-alert v-if="needsRiskConsent" type="warning" title="本地第三方插件运行风险" class="risk-notice">
             <template #icon><AppIcon name="shield-alert" /></template>
             {{ getPluginRiskNotice(detail) }}
             <div v-if="canGrant" class="consent">

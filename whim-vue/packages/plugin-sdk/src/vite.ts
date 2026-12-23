@@ -1,32 +1,40 @@
 import vue from '@vitejs/plugin-vue'
-import { defineConfig, mergeConfig, type UserConfig, type ViteDevServer } from 'vite'
-import sandbox from './sandbox.js?raw'
+import { defineConfig, mergeConfig, type UserConfig, type Plugin } from 'vite'
 
-/** 生产模块供沙箱加载，本机 Vite 只向指定的开发后台开放调试入口。 */
+/** 将生产包的公共依赖绑定到宿主实例，开发服务器仍使用工程自己的依赖进行热更新。 */
+function sharedDependencies(): Plugin {
+  const dependencies = new Set(['vue', 'vue-router', 'pinia', 'naive-ui', 'axios'])
+  const prefix = '\0whim:'
+  return {
+    name: 'whim-shared-dependencies',
+    enforce: 'pre',
+    apply: 'build',
+    resolveId(source) {
+      return dependencies.has(source) ? prefix + source : null
+    },
+    async load(id) {
+      if (!id.startsWith(prefix)) return null
+      const name = id.slice(prefix.length)
+      const exports = Object.keys(await import(/* @vite-ignore */ name))
+        .filter(key => /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(key))
+      // 生成静态具名导出，构建器只保留插件真正引用的成员。
+      return [
+        'const shared = globalThis[Symbol.for("whim.dependencies.v1")][' + JSON.stringify(name) + ']',
+        ...exports.map((key, index) => 'const member' + index + ' = shared.' + key +
+          '; export { member' + index + ' as ' + key + ' }'),
+      ].join('\n')
+    },
+  }
+}
+
+/** 以浏览器原生模块和单份样式表构建插件。 */
 export function definePluginConfig(config: UserConfig = {}): UserConfig {
   return defineConfig(
     mergeConfig(config, {
       base: './',
       plugins: [
         vue(),
-        {
-          name: 'whim-development-frame',
-          apply: 'serve',
-          configureServer(server: ViteDevServer) {
-            server.middlewares.use('/__whimFrame', (_request, response) => {
-              // 显式加载热更新客户端，避免虚拟 HTML 入口再次拦截 Vite 生成的模块代理请求。
-              response.setHeader('Content-Type', 'text/html; charset=utf-8')
-              response.setHeader('Content-Security-Policy', 'frame-ancestors http://localhost:5173')
-              response.setHeader('Cache-Control', 'no-store')
-              response.end(`<!doctype html>
-                <html lang="zh-CN" data-parent-origin="http://localhost:5173">
-                <head><meta charset="utf-8"><style>body{margin:0}*{box-sizing:border-box}</style></head>
-                <body><div id="root" class="whim-plugin-root"></div>
-                <script type="module" src="/@vite/client"></script>
-                <script type="module">${sandbox}</script></body></html>`)
-            })
-          },
-        },
+        sharedDependencies(),
         {
           name: 'whim-native-browser',
           apply: 'build',

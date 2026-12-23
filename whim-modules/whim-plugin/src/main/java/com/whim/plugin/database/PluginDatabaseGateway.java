@@ -5,9 +5,9 @@ import com.whim.core.auth.model.UserInfo;
 import com.whim.core.exception.AccessDeniedException;
 import com.whim.core.exception.ServiceException;
 import com.whim.mybatisplus.permission.OperationScope;
+import com.whim.plugin.config.PluginRuntimeProperties;
 import com.whim.plugin.model.dto.PluginOperationDTO;
 import com.whim.plugin.model.entity.InstalledPlugin;
-import com.whim.plugin.config.PluginRuntimeProperties;
 import com.whim.plugin.support.PluginAttachmentStore;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -95,7 +95,7 @@ public class PluginDatabaseGateway {
         UserInfo user = publicKind == null ? authentication.getCurrentUserInfo() : null;
         OperationScope scope = user == null ? null : OperationScope.getScope(user, "plugin:" + pluginId + ":" + operation);
         Long actor = user == null ? null : user.getUserId();
-        // 宿主还需提交安装行锁和附件变更，不能在隔离进程返回时提前记录提交成功。
+        // 宿主还需提交安装行锁和附件变更，不能在声明式操作返回时提前记录提交成功。
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             /**
              * 记录本次插件操作所属宿主事务的最终状态。

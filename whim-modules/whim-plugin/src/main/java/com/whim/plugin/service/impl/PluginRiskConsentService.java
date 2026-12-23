@@ -47,7 +47,7 @@ public class PluginRiskConsentService extends ServiceImpl<PluginRiskConsentMappe
             return;
         }
         if (acceptedDigest == null) {
-            throw new AccessDeniedException("未核验为官方插件，请刷新详情并确认第三方插件运行风险");
+            throw new AccessDeniedException("请刷新详情并确认本地第三方插件运行风险");
         }
         PluginRiskConsent consent = new PluginRiskConsent();
         consent.setInstallationId(plugin.getId());

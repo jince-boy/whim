@@ -13,7 +13,6 @@ import org.springframework.stereotype.Service;
 @Profile("dev & pluginLocal & !prod")
 public final class PluginDevelopment {
     private final String digest;
-    private final boolean debug;
 
     /**
      * 校验开发宿主监听范围，调试信任只能由开发者在启动 JVM 时显式授予。
@@ -22,7 +21,6 @@ public final class PluginDevelopment {
      */
     public PluginDevelopment(Environment environment) {
         digest = System.getProperty("whim.development.trustedDigest", "");
-        debug = Boolean.getBoolean("whim.development.debugOwnCode");
         if (!digest.matches("[a-f0-9]{64}") || !"127.0.0.1".equals(environment.getProperty("server.address"))
                 || !"http://localhost:5173".equals(System.getProperty("whim.development.adminOrigin"))) {
             throw new IllegalArgumentException("开发模式仅允许回环监听、指定本机管理端和一个已确认的本地工程摘要");
@@ -37,15 +35,5 @@ public final class PluginDevelopment {
      */
     public boolean matches(String candidate) {
         return digest.equals(candidate);
-    }
-
-    /**
-     * 检查是否显式允许该份作者代码以本机开发者身份单独调试。
-     *
-     * @param candidate 宿主复算的归档摘要
-     * @return 是否可启动本机调试进程
-     */
-    public boolean canDebug(String candidate) {
-        return debug && matches(candidate);
     }
 }

@@ -3,10 +3,10 @@ package com.whim.plugin.service.impl;
 import com.whim.core.exception.ServiceException;
 import com.whim.core.utils.RestClientUtils;
 import com.whim.plugin.config.PluginRuntimeProperties;
+import com.whim.plugin.model.dto.MarketInstallDTO;
 import com.whim.plugin.model.vo.PluginMarketVO;
 import com.whim.plugin.support.PluginPackageReader;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
@@ -15,12 +15,18 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.http.HttpClient;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -29,7 +35,7 @@ import java.util.regex.Pattern;
  * @date 2026/12/16
  * @description 从宿主指定的 GitHub 仓库核验官方包，插件和浏览器均不能指定信任来源。
  */
-@Slf4j
+@lombok.extern.slf4j.Slf4j
 @Service
 @RequiredArgsConstructor
 public class PluginCatalogService {
@@ -40,56 +46,74 @@ public class PluginCatalogService {
     private final JsonMapper mapper;
     private final RestClient client = RestClientUtils.createRestClient(HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(2)).followRedirects(HttpClient.Redirect.NEVER).build(), Duration.ofSeconds(4));
-    private Map<String, String> digests = Map.of();
-    private Map<String, String> logos = Map.of();
-    private long refreshedAt;
-    private long validityNanos;
+    private final Set<String> reservedIds = ConcurrentHashMap.newKeySet();
+    private volatile Map<String, String> logos = Map.of();
+    private final RestClient downloads = RestClientUtils.createRestClient(HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build(), Duration.ofSeconds(60));
 
     /**
-     * 显式刷新市场时同步替换完整的摘要索引，不复用前端提交的下载地址或来源标记。
+     * 读取宿主指定的官方仓库。来源一经安装即固定，不再随清单变化。
      *
-     * @return 通过校验的仓库清单
+     * @return 校验后的清单
      */
-    public synchronized PluginMarketVO refreshCatalog() {
-        try {
-            PluginMarketVO market = getRepositoryCatalog();
-            Map<String, String> current = new LinkedHashMap<>();
-            Map<String, String> images = new LinkedHashMap<>();
-            for (PluginMarketVO.Item item : market.getPlugins()) {
-                current.put(item.getPluginId() + "@" + item.getVersion(), item.getSha256());
-                if (item.getLogo() != null) {
-                    images.put(item.getSha256().toLowerCase(Locale.ROOT), item.getLogo());
-                }
+    public PluginMarketVO refreshCatalog() {
+        PluginMarketVO market = getRepositoryCatalog();
+        Map<String, String> images = new LinkedHashMap<>();
+        for (PluginMarketVO.Item item : market.getPlugins()) {
+            reservedIds.add(item.getPluginId());
+            if (item.getLogo() != null) {
+                images.put(item.getSha256().toLowerCase(Locale.ROOT), item.getLogo());
             }
-            digests = Map.copyOf(current);
-            logos = Map.copyOf(images);
-            validityNanos = Duration.ofMinutes(5).toNanos();
-            return market;
-        } catch (ServiceException exception) {
-            // 网络和清单异常不能沿用上次的官方判定，短暂缓存失败以免每行重复访问仓库。
-            digests = Map.of();
-            logos = Map.of();
-            validityNanos = Duration.ofSeconds(15).toNanos();
-            throw exception;
-        } finally {
-            refreshedAt = System.nanoTime();
         }
+        logos = Map.copyOf(images);
+        return market;
     }
 
     /**
-     * 读取本次批量判断使用的只读清单。无法核实时仍可走第三方风险确认流程。
+     * 本地安装不依赖网络。保留历史官方标识及官方命名空间。
      *
-     * @return 按插件标识和版本索引的官方摘要
+     * @param pluginId 包内标识
+     * @return 是否为市场专用标识
      */
-    public synchronized Map<String, String> getOfficialDigests() {
-        if (System.nanoTime() - refreshedAt >= validityNanos || validityNanos == 0) {
-            try {
-                refreshCatalog();
-            } catch (ServiceException exception) {
-                log.warn("无法核验官方插件清单，按第三方插件处理，原因={}", exception.getMessage());
-            }
+    public boolean isReserved(String pluginId) {
+        return "appPackage".equals(pluginId) || pluginId.startsWith("whim") || reservedIds.contains(pluginId);
+    }
+
+    /**
+     * 仅下载后端重新核验的清单文件，不接受客户端地址或跳转。
+     *
+     * @param selection 用户选择的精确版本
+     * @param archive 本次安装独占的临时文件
+     */
+    public void downloadMarketPackage(MarketInstallDTO selection, Path archive) {
+        PluginMarketVO.Item item = refreshCatalog().getPlugins().stream()
+                .filter(entry -> entry.getPluginId().equals(selection.getPluginId())
+                        && entry.getVersion().equals(selection.getVersion())
+                        && entry.getSha256().equalsIgnoreCase(selection.getSha256()))
+                .findFirst().orElseThrow(() -> new ServiceException("市场版本或摘要已变更，请刷新后重新选择"));
+        try {
+            downloads.get().uri(item.getDownloadUrl()).exchange((request, response) -> {
+                if (response.getStatusCode().value() != 200) {
+                    throw new ServiceException("官方插件包下载失败，请稍后重试");
+                }
+                // 不依赖 Content-Length，分块响应也限制写入长度。
+                try (InputStream input = response.getBody(); OutputStream output = Files.newOutputStream(archive)) {
+                    byte[] buffer = new byte[16384];
+                    int count;
+                    long total = 0;
+                    while ((count = input.read(buffer)) != -1) {
+                        total += count;
+                        if (total > PluginPackageReader.MAX_PACKAGE_SIZE) {
+                            throw new IllegalArgumentException("官方插件包超过 64 MiB");
+                        }
+                        output.write(buffer, 0, count);
+                    }
+                }
+                return null;
+            });
+        } catch (RestClientException exception) {
+            throw new ServiceException("下载官方插件包失败", exception);
         }
-        return digests;
     }
 
     /**

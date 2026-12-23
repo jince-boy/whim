@@ -31,11 +31,10 @@ import java.util.Set;
 final class PluginTablePlan {
     private final Set<String> tables = new LinkedHashSet<>();
     private final Set<String> previousTables = new LinkedHashSet<>();
-    private final List<String> history = new ArrayList<>();
-    private final List<String> additions = new ArrayList<>();
+    private final Map<Integer, List<String>> statements = new java.util.LinkedHashMap<>();
 
     /**
-     * 按版本编译迁移，先重建历史结构，复制数据后再执行追加的脚本。
+     * 按版本编译迁移，保留完整表归属，交由独立迁移历史决定待执行脚本。
      *
      * @param archive 已复核的插件包
      * @param scripts 按版本排序的迁移路径
@@ -73,7 +72,7 @@ final class PluginTablePlan {
                     } else {
                         throw new IllegalArgumentException("同库插件仅支持普通建表、建索引、追加字段和插入初始值");
                     }
-                    (existing ? history : additions).add(statement.toString());
+                    statements.computeIfAbsent(script.getKey(), ignored -> new ArrayList<>()).add(statement.toString());
                 }
             } catch (JSQLParserException exception) {
                 throw new IllegalArgumentException("无法解析插件迁移脚本，请检查同库迁移语法和表名");
@@ -94,7 +93,7 @@ final class PluginTablePlan {
      */
     private String bind(Table table, String prefix, boolean creating) {
         String name = table.getUnquotedName();
-        if (!table.getName().equals(table.getFullyQualifiedName()) || !name.matches("[a-z][a-z0-9_]{0,40}")
+        if ("whim_history".equals(name) || !table.getName().equals(table.getFullyQualifiedName()) || !name.matches("[a-z][a-z0-9_]{0,40}")
                 || (creating ? !tables.add(name) : !tables.contains(name)) || tables.size() > 64) {
             throw new IllegalArgumentException("同库插件最多声明 64 张表，表名应为小写字母开头的 1 至 41 位小写字母、数字或下划线，且仅能引用已声明的表");
         }

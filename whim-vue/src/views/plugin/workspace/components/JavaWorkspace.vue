@@ -5,7 +5,7 @@ import type { JavaWorkspace } from '../hooks/types'
 
 const props = defineProps<{ pluginId: string; workspace: JavaWorkspace }>()
 const emit = defineEmits<{ reload: [] }>()
-const { page, choices, error, loading } = useJavaWorkspace(props)
+const { page, choices, error, loading, nativePage } = useJavaWorkspace(props)
 </script>
 
 <template>
@@ -20,7 +20,11 @@ const { page, choices, error, loading } = useJavaWorkspace(props)
         <n-tab v-for="choice in choices" :key="choice.value" :name="choice.value">{{ choice.label }}</n-tab>
       </n-tabs>
       <PageLoading v-if="loading" />
-      <div ref="container" class="plugin-page" :aria-busy="loading" />
+      <div ref="container" class="plugin-page whim-plugin-root" :aria-busy="loading" :data-plugin-id="pluginId">
+        <n-message-provider v-if="nativePage">
+          <component :is="nativePage" :key="page" />
+        </n-message-provider>
+      </div>
     </template>
   </div>
 </template>

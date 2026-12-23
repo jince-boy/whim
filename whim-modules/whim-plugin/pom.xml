@@ -13,27 +13,17 @@
     <description>插件管理业务模块</description>
 
     <dependencies>
-        <!-- 仅用于确定构建顺序和嵌入独立运行器，不能向宿主传递执行器依赖。 -->
         <dependency>
-            <groupId>com.whim</groupId>
-            <artifactId>whim-plugin-worker</artifactId>
-            <scope>runtime</scope>
-            <optional>true</optional>
-            <exclusions>
-                <exclusion>
-                    <groupId>*</groupId>
-                    <artifactId>*</artifactId>
-                </exclusion>
-            </exclusions>
-        </dependency>
-        <dependency>
-            <groupId>net.java.dev.jna</groupId>
-            <artifactId>jna-platform</artifactId>
-            <version>${jna.version}</version>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
         </dependency>
         <dependency>
             <groupId>com.squareup.okhttp3</groupId>
             <artifactId>okhttp-jvm</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.whim</groupId>
+            <artifactId>whim-json</artifactId>
         </dependency>
         <dependency>
             <groupId>com.whim</groupId>
@@ -64,48 +54,15 @@
             <groupId>com.networknt</groupId>
             <artifactId>json-schema-validator</artifactId>
         </dependency>
-        <!-- 宿主只加载能力接口和清单规范，插件开发框架由子进程装配。 -->
+        <!-- 插件类加载器共用宿主的框架、SDK 和契约类型。 -->
         <dependency>
             <groupId>com.whim</groupId>
-            <artifactId>whim-plugin-contract</artifactId>
+            <artifactId>whim-plugin-sdk</artifactId>
         </dependency>
     </dependencies>
 
     <build>
         <plugins>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-dependency-plugin</artifactId>
-                <executions>
-                    <execution>
-                        <id>embed-plugin-worker</id>
-                        <phase>prepare-package</phase>
-                        <goals>
-                            <goal>copy</goal>
-                        </goals>
-                        <configuration>
-                            <artifactItems>
-                                <artifactItem>
-                                    <groupId>com.whim</groupId>
-                                    <artifactId>whim-plugin-worker</artifactId>
-                                    <outputDirectory>${project.build.outputDirectory}/whim</outputDirectory>
-                                    <destFileName>worker.jar</destFileName>
-                                    <overWrite>true</overWrite>
-                                </artifactItem>
-                                <artifactItem>
-                                    <groupId>com.whim</groupId>
-                                    <artifactId>whim-plugin-worker</artifactId>
-                                    <version>${project.version}</version>
-                                    <classifier>framework</classifier>
-                                    <outputDirectory>${project.build.outputDirectory}/whim</outputDirectory>
-                                    <destFileName>worker-framework.jar</destFileName>
-                                    <overWrite>true</overWrite>
-                                </artifactItem>
-                            </artifactItems>
-                        </configuration>
-                    </execution>
-                </executions>
-            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-resources-plugin</artifactId>

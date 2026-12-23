@@ -10,7 +10,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -24,7 +23,7 @@ import java.util.Map;
 /**
  * @author Jince
  * @date 2026/11/30
- * @description 根据安装版本的显式授权提供公开查询、附件下载和沙箱资源。
+ * @description 根据安装版本的显式授权提供公开查询、附件下载和工作区资源。
  */
 @RestController
 @RequestMapping("/pluginPublic")
@@ -34,7 +33,7 @@ public class PublicPluginController {
     private final PluginSite site;
 
     /**
-     * 读取已发布版本的公开静态资源，供不透明来源的沙箱无凭据加载模块和样式。
+     * 读取已发布版本的公开静态资源，供同源工作区加载模块和样式。
      *
      * @param digest 完整安装包摘要
      * @param path 包内前端资源路径
@@ -42,25 +41,25 @@ public class PublicPluginController {
      * @return 资源内容或未找到状态
      */
     @SaIgnore
-    @CrossOrigin(origins = "*", allowCredentials = "false")
     @GetMapping("/assets/{digest}/{*path}")
     public ResponseEntity<byte[]> getPluginAsset(@PathVariable String digest, @PathVariable String path,
             @RequestHeader(value = "Sec-Fetch-Dest", required = false) String destination) {
-        // 禁止以宿主文档或持久化后台脚本的身份加载插件资源。跨域许可只适用于公开静态文件。
+        // 禁止以宿主文档或持久化后台脚本的身份加载插件资源。资源不对其他站点开放。
         byte[] content = site.getAsset(digest, path);
         if (content == null || "serviceworker".equals(destination) || "document".equals(destination)
                 || "iframe".equals(destination)) {
             return ResponseEntity.notFound().build();
         }
-        String media = switch (path.substring(path.lastIndexOf('.') + 1)) {
+        String extension = path.substring(path.lastIndexOf('.') + 1);
+        String media = switch (extension) {
             case "js", "mjs" -> "text/javascript; charset=utf-8";
             case "css" -> "text/css; charset=utf-8";
             case "json" -> "application/json";
-            case "woff", "woff2", "ttf" -> "font/" + path.substring(path.lastIndexOf('.') + 1);
+            case "woff", "woff2", "ttf" -> "font/" + extension;
             case "jpg", "jpeg" -> "image/jpeg";
             case "svg" -> "image/svg+xml";
             case "ico" -> "image/x-icon";
-            case "png", "webp", "gif", "avif" -> "image/" + path.substring(path.lastIndexOf('.') + 1);
+            case "png", "webp", "gif", "avif" -> "image/" + extension;
             default -> null;
         };
         if (media == null) {
@@ -70,7 +69,7 @@ public class PublicPluginController {
                 .header(HttpHeaders.CONTENT_TYPE, media)
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
                 .header("X-Content-Type-Options", "nosniff")
-                .header("Cross-Origin-Resource-Policy", "cross-origin")
+                .header("Cross-Origin-Resource-Policy", "same-origin")
                 .header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; sandbox")
                 .body(content);
     }

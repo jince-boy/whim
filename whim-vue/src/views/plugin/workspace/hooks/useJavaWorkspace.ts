@@ -1,17 +1,22 @@
-import { computed, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
+import { computed, onErrorCaptured, onScopeDispose, ref, shallowRef, useTemplateRef, watch, type Component } from 'vue'
 import { darkTheme, useDialog } from 'naive-ui'
+import { useDictStore } from '@/stores/modules/dict'
+import { useUserStore } from '@/stores/modules/user'
 import { useAuthStore } from '@/stores/modules/auth'
 import { useThemeStore } from '@/stores/modules/theme'
 import { message } from '@/plugins'
 import type { ApiResponse } from '@/api'
 import { mountPluginPage, type PluginAccess } from '../../../../../packages/plugin-sdk/src/host'
-import { fetchWorkspace, invoke } from './api'
+import { fetchWorkspace, invoke, invokeRoute } from './api'
 import type { JavaWorkspace } from './types'
 
 /** 只在宿主侧调用带登录态的业务网关，插件页面接收当前授权的操作名。 */
 export function useJavaWorkspace(props: { pluginId: string; workspace: JavaWorkspace }) {
   const theme = useThemeStore()
   const auth = useAuthStore()
+  const user = useUserStore()
+  const dict = useDictStore()
+  const nativePage = shallowRef<Component | null>(null)
   const dialog = useDialog()
   const container = useTemplateRef<HTMLElement>('container')
   const choices = computed(() => Object.entries(props.workspace.registration.pages)
@@ -37,6 +42,9 @@ export function useJavaWorkspace(props: { pluginId: string; workspace: JavaWorks
     operations: Object.keys(props.workspace.registration.operations),
     publicBase: new URL((import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '') + '/pluginPublic/', location.origin).href,
     language: 'zh-CN',
+    displayName: user.user?.name || user.user?.username,
+    roleCode: user.roleCode,
+    dictionaries: Object.fromEntries(dict.dictionaries),
     theme: {
       dark: theme.getTheme === darkTheme,
       primaryColor: theme.config.primaryColor,
@@ -53,7 +61,7 @@ export function useJavaWorkspace(props: { pluginId: string; workspace: JavaWorks
     try {
       const { data, code } = await fetchWorkspace(props.pluginId, controller.signal)
       if (controller.signal.aborted) return
-      if (code !== 200 || data.pageFormat !== 'whim.sandbox' || data.activation !== props.workspace.activation ||
+      if (code !== 200 || data.pageFormat !== 'whim.vue' || data.activation !== props.workspace.activation ||
         data.resourceBase !== props.workspace.resourceBase || data.revision !== props.workspace.revision ||
         JSON.stringify(data.registration) !== JSON.stringify(props.workspace.registration)) {
         close('插件版本或授权已变更，请重新打开页面')
@@ -97,7 +105,7 @@ export function useJavaWorkspace(props: { pluginId: string; workspace: JavaWorks
         digest: workspace.revision,
         apiBase: import.meta.env.VITE_API_BASE_URL,
         resourceBase: workspace.resourceBase,
-        title: workspace.name,
+        render: component => { nativePage.value = component },
         notify: (level, content) => message[level](workspace.name + ' · ' + content),
         confirm: (content, signal) => new Promise<boolean>((resolve) => {
           // 使用宿主固定标题和按钮，所有取消路径（包括切换版本）均返回未确认。
@@ -123,7 +131,9 @@ export function useJavaWorkspace(props: { pluginId: string; workspace: JavaWorks
         onError: cause => close(cause.message),
         async invoke({ pluginId, digest, page, operation, input, signal, file }) {
           const command = { pluginId, revision: digest, activation: workspace.activation, page, operation, input }
-          const result = await invoke<unknown>(command, signal, file)
+          const result = file
+            ? await invoke<unknown>(command, signal, file)
+            : await invokeRoute({ command, operation: workspace.registration.operations[operation]!, signal })
           if (result.code !== 200) throw new Error(result.message)
           const payload = result.data
           // 插件控制器既可返回项目 Result，也可返回普通业务值。
@@ -140,6 +150,11 @@ export function useJavaWorkspace(props: { pluginId: string; workspace: JavaWorks
   watch(access, value => mountedPage?.update(value))
   watch(() => auth.getToken, () => close('登录会话已变更，请重新打开页面'), { flush: 'sync' })
   if (page.value) timer = window.setTimeout(checkRelease, 15000)
+  // 插件渲染失败时撤下当前工作区，后台导航仍可使用。
+  onErrorCaptured(() => {
+    close('插件页面运行异常，请重新加载或联系插件作者')
+    return false
+  })
   onScopeDispose(() => close(''))
-  return { page, choices, error, loading }
+  return { page, choices, error, loading, nativePage }
 }

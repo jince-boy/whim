@@ -32,7 +32,7 @@ import java.util.zip.ZipInputStream;
 /**
  * @author Jince
  * @date 2026/12/22
- * @description 内置运行器的 Java 包快照。宿主仅校验元数据和字节，类解析留在隔离进程。
+ * @description 内置运行器的 Java 包快照。宿主仅校验元数据和字节，启用后才加载插件类。
  */
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class JavaPluginPackage {
@@ -256,7 +256,7 @@ public final class JavaPluginPackage {
     /**
      * 只写入固定命名的业务文件，不使用上传路径创建目录或拼接启动参数。
      *
-     * @param directory 本次隔离进程的私有目录
+     * @param directory 本次类加载器的临时目录
      * @throws IOException 写入或解压失败
      */
     void stage(Path directory) throws IOException {

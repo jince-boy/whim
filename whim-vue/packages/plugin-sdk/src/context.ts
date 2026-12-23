@@ -4,7 +4,7 @@ import { getThemeOverrides } from '@/config/NaiveTheme'
 import { createDictionaryReader } from '@/utils/dictionary'
 import type { PluginContext } from './protocol'
 
-// 每个页面由独立沙箱加载。卸载时清空上下文，避免下次挂载沿用旧授权。
+// 同一插件模块在工作区挂载。卸载时清空上下文，避免下次挂载沿用旧授权。
 export const currentContext = shallowRef<PluginContext>()
 
 function readContext(): PluginContext {

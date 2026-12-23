@@ -25,7 +25,7 @@ public class WhimApplication {
      * @param args 启动参数
      */
     static void main(String[] args) {
-        // 运行器命令复用生产包和系统沙箱，不能顺带启动 Web 服务或连接宿主业务库。
+        // 运行器命令复用 JVM 内加载器，不启动 Web 服务或连接宿主业务库。
         if (args.length > 0 && "--plugin-runner".equals(args[0])) {
             int status = PluginRunnerCommand.run(args);
             if (status != 0) {

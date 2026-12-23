@@ -3,7 +3,7 @@ import { useRoute } from 'vue-router'
 import { downloadAttachment, fetchWorkspace, invoke } from './api'
 import type { JavaWorkspace, Workspace } from './types'
 
-/** 声明式操作由宿主展示，已授权的 Vue 页面交给隔离工作区。 */
+/** 声明式操作由宿主展示，已授权的 Vue 页面交给原生工作区。 */
 export function useWorkspace() {
   const route = useRoute()
   const pluginId = computed(() => /^\/plugins\/([a-z][A-Za-z0-9]{0,63})$/.exec(route.path)?.[1] ?? '')
@@ -46,7 +46,7 @@ export function useWorkspace() {
       const response = await fetchWorkspace(id, controller.signal)
       if (controller.signal.aborted) return
       if (response.code !== 200) throw new Error(response.message)
-      if (response.data.pageFormat === 'whim.sandbox') {
+      if (response.data.pageFormat === 'whim.vue') {
         application.value = response.data
         return
       }

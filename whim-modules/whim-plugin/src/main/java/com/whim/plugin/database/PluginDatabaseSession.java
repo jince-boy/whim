@@ -160,7 +160,7 @@ public final class PluginDatabaseSession {
         if (!written.add(plan.getTable())) {
             throw new AccessDeniedException("同一操作不能重复修改同一张表");
         }
-        // 业务记录的目标和修订号必须与原始请求一致，隔离进程无法将一次操作改指向另一行。
+        // 业务记录的目标和修订号必须与原始请求一致，声明式操作无法将一次操作改指向另一行。
         if (plan.getTargetId() != null && !"sequence".equals(database.get(plan.getTable()).get("scope").asString())) {
             if (input == null || !plan.getTargetId().toString().equals(input.path("id").asString(""))) {
                 throw new AccessDeniedException("数据库写入目标与本次请求不一致");
@@ -219,7 +219,7 @@ public final class PluginDatabaseSession {
             throw new AccessDeniedException("本次附件未关联业务记录");
         }
         if ("download".equals(publicKind) && !result.isNull()) {
-            // 不接受隔离进程另行拼装的跳转地址、文件名或其他平台的附件。
+            // 不接受插件另行拼装的跳转地址、文件名或其他平台的附件。
             String key = result.path("fileKey").asString(null);
             String name = result.path("fileName").asString(null);
             if (key == null || name == null || !name.equals(availableFiles.get(key))) {

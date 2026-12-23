@@ -169,10 +169,10 @@ function serve() {
   const parameters = host ? [
     '-Dwhim.development.trustedDigest=' + digest(archive()),
     '-Dwhim.development.adminOrigin=http://localhost:5173',
-    '-Dwhim.development.debugOwnCode=' + args.includes('--debug-own-code'),
+    ...(args.includes('--debug-own-code') ? ['-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:5005'] : []),
     '-jar', resolve(jar), '--spring.profiles.active=dev,pluginLocal', '--server.address=127.0.0.1', '--server.port=' + hostPort,
   ] : ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', '5174', '--strictPort']
-  if (host && args.includes('--debug-own-code')) console.warn('仅调试你信任的自有代码，进程使用本机开发者权限，IDE 地址 127.0.0.1:5005')
+  if (host && args.includes('--debug-own-code')) console.warn('调试完整宿主和可信插件，仅限本机开发环境，IDE 地址 127.0.0.1:5005')
   const child = spawn(host ? java : process.execPath, parameters, {
     cwd: host ? '.' : 'frontend', windowsHide: true, stdio: 'inherit',
   })

@@ -1,4 +1,4 @@
-package com.whim.plugin.worker;
+package com.whim.plugin.support;
 
 import lombok.RequiredArgsConstructor;
 import tools.jackson.databind.JsonNode;
@@ -13,18 +13,18 @@ import java.util.Map;
  * @description 只解释宿主定义的表单字段，不加载第三方类、脚本、表达式或自定义反序列化器。
  */
 @RequiredArgsConstructor
-final class PluginInstance {
+public final class PluginFields {
     private final JsonNode manifest;
 
     /**
      * 逐项绑定已声明字段。返回普通数据，宿主自行确定操作、授权对象及访问范围。
      *
-     * @param request 本次操作和原始输入
+     * @param code 当前操作码
+     * @param input 原始输入
      * @return 经过类型和大小校验的业务参数
      */
-    JsonNode bindInput(JsonNode request) {
-        JsonNode operation = manifest.path("operations").path(request.get("operation").asString());
-        JsonNode input = request.get("input");
+    public JsonNode bindInput(String code, JsonNode input) {
+        JsonNode operation = manifest.path("operations").path(code);
         JsonNode fields = operation.path("fields");
         ObjectNode result = JsonNodeFactory.instance.objectNode();
         if ("files.download".equals(operation.path("action").asString(""))) {

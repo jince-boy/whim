@@ -106,7 +106,7 @@ export function useInstalledPlugins() {
 
   // 默认卡片视图也需要分页数据，切换展示方式时不重复发起请求。
   watch(() => canViewPage.value && tab.value === 'installed', visible => {
-    // 安装成功时已有回到第一页的请求，普通切回则刷新官方包核验结果。
+    // 安装成功时已有回到第一页的请求，普通切回则刷新安装状态。
     if (visible && !table.loading.value) void table.reload()
   }, { immediate: true })
 
@@ -183,7 +183,7 @@ export function useInstalledPlugins() {
         if (needsPluginRiskConsent(detail)) {
           requireConfirmation = true
           riskDigest = detail.installation.sha256
-          riskNotice = '此第三方插件未经官方核验。' + getPluginRiskNotice(detail)
+          riskNotice = '此插件来自本地第三方安装包。' + getPluginRiskNotice(detail)
           positiveText = detail.previousDigest || detail.retainedVersion ? '同意风险并接管'
             : grantLabels.length ? '同意授权并启用' : '同意风险并启用'
         }
@@ -200,6 +200,10 @@ export function useInstalledPlugins() {
         title: `${label}「${row.name}」`,
         content: () => h(NSpace, { vertical: true, size: 12 }, () => [
           h('div', `版本 ${row.version} · ${content}`),
+          change.previousDigest && h('div', { style: { overflowWrap: 'anywhere' } }, [
+            h('div', '原安装包 SHA-256'),
+            h('code', change.previousDigest),
+          ]),
           grantLabels.length > 0 && h('ul', {
             style: { margin: 0, paddingInlineStart: '20px', maxHeight: '32dvh', overflowY: 'auto', overflowWrap: 'anywhere' },
           }, grantLabels.map(name => h('li', name))),
