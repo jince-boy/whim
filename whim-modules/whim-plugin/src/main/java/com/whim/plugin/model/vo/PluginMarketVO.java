@@ -29,6 +29,8 @@ public class PluginMarketVO {
         private final String description;
         private final String downloadUrl;
         private final String sha256;
+        private String icon;
+        private String logo;
         private boolean installed;
     }
 }

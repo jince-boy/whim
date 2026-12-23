@@ -1,6 +1,6 @@
-import { h } from 'vue'
-import { NTag, type DataTableColumns } from 'naive-ui'
+import type { DataTableColumns } from 'naive-ui'
 import { useDictStore } from '@/stores/modules/dict'
+import { renderDictionaryTag } from '@/utils/dictionary'
 import type { RoleUserItem } from './types'
 
 /** 成员列表与选择用户表格共用列宽、空值回显和字典标签。 */
@@ -25,10 +25,8 @@ export function useRoleUserColumns(): DataTableColumns<RoleUserItem> {
       title: '状态',
       key: 'status',
       align: 'center',
-      render: (row) => {
-        const status = dictionary.getDictData('sys_common_status', row.status)
-        return h(NTag, { bordered: false, type: status.listClass }, () => status.label)
-      },
+      render: (row) =>
+        renderDictionaryTag(dictionary.getDictData('sys_common_status', row.status)),
     },
   ]
 }

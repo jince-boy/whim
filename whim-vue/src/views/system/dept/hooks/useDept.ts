@@ -1,11 +1,12 @@
 import { computed, h, onActivated, onDeactivated, onScopeDispose, ref, watch } from 'vue'
-import { NSpace, NTag, type DataTableColumns } from 'naive-ui'
+import { NSpace, type DataTableColumns } from 'naive-ui'
 import { TableAction, useDataTable } from '@/components/dataTable'
 import { useFormDialog } from '@/components/formDialog'
 import { useUserStore } from '@/stores/modules/user'
 import { message } from '@/plugins'
 import { addDept, deleteDept, fetchDeptDetail, fetchDeptTree, updateDept } from './api'
 import { useDictStore } from '@/stores/modules/dict'
+import { renderDictionaryTag } from '@/utils/dictionary'
 import type { DeptId, DeptItem, DeptQuery } from './types'
 import DeptForm from '../form.vue'
 
@@ -28,10 +29,8 @@ export function useDept() {
       title: '状态',
       key: 'status',
       align: 'center',
-      render: (row) => {
-        const status = dictionary.getDictData('sys_common_status', row.status)
-        return h(NTag, { bordered: false, type: status.listClass }, () => status.label)
-      },
+      render: (row) =>
+        renderDictionaryTag(dictionary.getDictData('sys_common_status', row.status)),
     },
     { title: '创建时间', key: 'createTime' },
     {

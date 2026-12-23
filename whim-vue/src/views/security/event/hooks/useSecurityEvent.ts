@@ -1,10 +1,11 @@
 import { computed, h, onActivated, onDeactivated, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NTag, type DataTableColumns } from 'naive-ui'
+import type { DataTableColumns } from 'naive-ui'
 import { TableAction, useDataTable } from '@/components/dataTable'
 import { useFormDialog } from '@/components/formDialog'
 import { useUserStore } from '@/stores/modules/user'
 import { useDictStore } from '@/stores/modules/dict'
+import { renderDictionaryTag } from '@/utils/dictionary'
 import { clearSecurityEventHistory, getEventPage, getEventRuleOptions } from './api'
 import type { SecurityEvent, SecurityEventFilters } from './types'
 
@@ -64,14 +65,7 @@ export function useSecurityEvent() {
     {
       title: '本次风控状态',
       key: 'restrictionStatus',
-      render: (row) => {
-        const status = restrictionDisplay(row)
-        return h(
-          NTag,
-          { size: 'small', bordered: false, type: status.listClass },
-          () => status.label,
-        )
-      },
+      render: (row) => renderDictionaryTag(restrictionDisplay(row), 'small'),
     },
     {
       title: '到期 / 解封时间',

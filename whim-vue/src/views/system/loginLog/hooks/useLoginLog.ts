@@ -1,6 +1,7 @@
 import { computed, h, ref } from 'vue'
-import { NTag, type DataTableColumns } from 'naive-ui'
-import dayjs from 'dayjs'
+import type { DataTableColumns } from 'naive-ui'
+import { formatDateRange, getDateRangeParams } from '@/utils/dateTime'
+import { renderDictionaryTag } from '@/utils/dictionary'
 import { useFormDialog } from '@/components/formDialog'
 import { TableAction, useDataTable } from '@/components/dataTable'
 import { useDictStore } from '@/stores/modules/dict'
@@ -14,10 +15,7 @@ function getLoginLogFilters(query: LoginLogQuery): LoginLogFilters {
     username: query.username.trim() || undefined,
     ipAddress: query.ipAddress.trim() || undefined,
     status: query.status ?? undefined,
-    startTime: query.dateRange
-      ? dayjs(query.dateRange[0]).format('YYYY-MM-DD HH:mm:ss')
-      : undefined,
-    endTime: query.dateRange ? dayjs(query.dateRange[1]).format('YYYY-MM-DD HH:mm:ss') : undefined,
+    ...getDateRangeParams(query.dateRange),
   }
 }
 
@@ -42,10 +40,8 @@ export function useLoginLog() {
       {
         title: '登录结果',
         key: 'status',
-        render(row) {
-          const item = dictionary.getDictData('sys_result_status', row.status)
-          return h(NTag, { bordered: false, type: item.listClass }, () => item.label)
-        },
+        render: (row) =>
+          renderDictionaryTag(dictionary.getDictData('sys_result_status', row.status)),
       },
       { title: '结果说明', key: 'remark' },
       { title: '登录时间', key: 'loginTime' },
@@ -89,10 +85,7 @@ export function useLoginLog() {
         {
           key: 'dateRange',
           label: '登录时间',
-          format: (query) =>
-            query.dateRange
-              ?.map((time) => dayjs(time).format('YYYY-MM-DD HH:mm:ss'))
-              .join(' 至 ') ?? '',
+          format: (query) => formatDateRange(query.dateRange),
         },
       ],
     },

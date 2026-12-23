@@ -33,6 +33,16 @@ if (project) {
 const bytes = new TextEncoder().encode(source)
 if (bytes.length > 256 * 1024) throw new Error('安装清单超过 256 KiB')
 const files = { 'whim-plugin.json': bytes }
+const logo = join(root, 'logo.png')
+const image = await lstat(logo).catch(error => {
+  if (error.code !== 'ENOENT') throw error
+})
+if (image) {
+  if (!image.isFile() || image.size > 1024 * 1024) throw new Error('logo.png 必须是大小不超过 1 MiB 的普通文件')
+  const content = await readFile(logo)
+  if (!content.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) throw new Error('logo.png 需要使用 PNG 格式')
+  files['logo.png'] = content
+}
 const archive = zipSync(files, { level: 9, mtime: new Date(2000, 0, 1) })
 if (archive.length > 64 * 1024 * 1024) throw new Error('安装包超过 64 MiB')
 const name = basename(root) + '-' + manifest.version + '.zip'

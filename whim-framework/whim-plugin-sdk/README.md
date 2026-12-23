@@ -4,6 +4,8 @@
 
 新建工程、生成注册表和调试见[独立开发工具](../../tools/plugin-dev/README.md)。[软件包管理](../../plugins/app-package-java/README.md)展示真实附件、匿名更新查询、插件业务表事务及数据范围。公开操作单独登记，调用时无登录身份，不能注入宿主账号调用系统服务。
 
+将 PNG 图片放在 `src/main/plugin/logo.png`，构建时自动放到 ZIP 根目录。推荐 256 × 256 像素，最大 1 MiB。模板和上架说明见[设置插件图标](../../tools/plugin-dev/README.md#设置插件图标)。
+
 ## 怎样使用 whim-system
 
 给设备选择所属部门时，插件直接注入 [OrganizationService](../whim-plugin-contract/src/main/java/com/whim/plugin/sdk/service/OrganizationService.java)，调用 `organization.getDepartments(null, 0)`。相同的写法适用于员工、字典和后续公开的业务服务。参阅[实际控制器](../../plugins/examples/device-loan/src/main/java/example/whim/device/controller/DeviceController.java)。

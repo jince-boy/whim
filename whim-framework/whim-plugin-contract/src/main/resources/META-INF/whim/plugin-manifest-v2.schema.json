@@ -22,6 +22,12 @@
     "name": {
       "$ref": "#/definitions/label"
     },
+    "icon": {
+      "description": "首次创建后台菜单时使用的 Lucide 图标名。插件展示图片使用包根目录的 logo.png。",
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+    },
     "version": {
       "description": "插件发布版本，使用语义化版本号。",
       "type": "string",

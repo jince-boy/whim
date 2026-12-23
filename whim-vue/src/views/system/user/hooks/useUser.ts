@@ -1,9 +1,10 @@
 import { computed, h, onActivated, onDeactivated, onScopeDispose, ref } from 'vue'
-import { NAvatar, NButton, NSpace, NTag, type DataTableColumns, type TreeOption } from 'naive-ui'
+import { NAvatar, NButton, NSpace, type DataTableColumns, type TreeOption } from 'naive-ui'
 import { TableAction, useDataTable } from '@/components/dataTable'
 import { useFormDialog, type DialogController } from '@/components/formDialog'
 import { useUserStore } from '@/stores/modules/user'
 import { useDictStore } from '@/stores/modules/dict'
+import { renderDictionaryTag } from '@/utils/dictionary'
 import { useAvatarImages } from '@/hooks/useAvatarImages'
 import { useDeptOptions } from '@/views/system/dept/hooks/useDeptOptions'
 import { message } from '@/plugins'
@@ -126,10 +127,8 @@ export function useUser() {
         title: '状态',
         key: 'status',
         align: 'center',
-        render: (row) => {
-          const status = dictionary.getDictData('sys_common_status', row.status)
-          return h(NTag, { bordered: false, type: status.listClass }, () => status.label)
-        },
+        render: (row) =>
+          renderDictionaryTag(dictionary.getDictData('sys_common_status', row.status)),
       },
       { title: '创建时间', key: 'createTime', ellipsis: { tooltip: true } },
     ]

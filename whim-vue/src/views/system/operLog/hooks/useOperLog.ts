@@ -1,6 +1,7 @@
 import { computed, h, ref } from 'vue'
-import { NSpace, NTag, type DataTableColumns } from 'naive-ui'
-import dayjs from 'dayjs'
+import { NSpace, type DataTableColumns } from 'naive-ui'
+import { formatDateRange, getDateRangeParams } from '@/utils/dateTime'
+import { renderDictionaryTag } from '@/utils/dictionary'
 import { TableAction, useDataTable } from '@/components/dataTable'
 import { useFormDialog } from '@/components/formDialog'
 import { useDictStore } from '@/stores/modules/dict'
@@ -32,10 +33,7 @@ function getFilters(query: OperLogQuery): OperLogFilters {
     ipAddress: query.ipAddress.trim() || undefined,
     status: query.status ?? undefined,
     logType: query.logType ?? undefined,
-    startTime: query.dateRange
-      ? dayjs(query.dateRange[0]).format('YYYY-MM-DD HH:mm:ss')
-      : undefined,
-    endTime: query.dateRange ? dayjs(query.dateRange[1]).format('YYYY-MM-DD HH:mm:ss') : undefined,
+    ...getDateRangeParams(query.dateRange),
   }
 }
 
@@ -73,20 +71,14 @@ export function useOperLog() {
       {
         title: '操作类型',
         key: 'logType',
-        render(row) {
-          const item = getDictOperTypeData(row.logType)
-          return h(NTag, { bordered: false, type: item.listClass }, () => item.label)
-        },
+        render: (row) => renderDictionaryTag(getDictOperTypeData(row.logType)),
       },
       { title: '操作 IP', key: 'operIp' },
       { title: '操作地点', key: 'operLocation' },
       {
         title: '操作结果',
         key: 'status',
-        render(row) {
-          const item = getDictStatusData(row.status)
-          return h(NTag, { bordered: false, type: item.listClass }, () => item.label)
-        },
+        render: (row) => renderDictionaryTag(getDictStatusData(row.status)),
       },
       { title: '操作时间', key: 'operTime' },
       { title: '耗时', key: 'costTime', render: (row) => `${row.costTime} ms` },
@@ -152,8 +144,7 @@ export function useOperLog() {
         {
           key: 'dateRange',
           label: '操作时间',
-          format: (q) =>
-            q.dateRange?.map((t) => dayjs(t).format('YYYY-MM-DD HH:mm:ss')).join(' 至 ') ?? '',
+          format: (query) => formatDateRange(query.dateRange),
         },
       ],
     },

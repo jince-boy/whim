@@ -2,6 +2,7 @@ export type InstallSource = 'local' | File | MarketPlugin
 
 export interface MarketPlugin {
   pluginId: string
+  logo?: string | null
   version: string
   name: string
   description: string
@@ -18,6 +19,7 @@ export interface PluginMarket {
 
 export interface InstalledPlugin {
   canDeleteData: boolean
+  logo?: string | null
   id: string | number
   pluginId: string
   name: string
@@ -28,17 +30,22 @@ export interface InstalledPlugin {
   createTime: string
   enabled: boolean
   grantedCapabilityCount: number
+  savedCapabilityCount?: number | null
 }
 
 export interface PluginActivation {
   id: InstalledPlugin['id']
   enabled: boolean
+  grantsOnly?: boolean
+  statusOnly?: boolean
   grants: string[]
   acceptedRiskSha256?: string
   previousDigest?: string
 }
 
 export interface PluginDetail {
+  riskAccepted: boolean
+  canRestoreGrants?: boolean
   retainedVersion?: string
   activeVersion?: string
   previousDigest?: string

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import AppIcon from '@/components/appIcon/AppIcon.vue'
-import { formatFileSize } from '@/views/system/file/utils'
+import { formatFileSize } from '@/utils/file'
 import type { InstallSource } from '../hooks/types'
 import { usePluginInstall } from '../hooks/usePluginInstall'
 import PluginIdentity from './PluginIdentity.vue'

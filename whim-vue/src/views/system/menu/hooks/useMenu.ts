@@ -1,5 +1,5 @@
 import { computed, h, onDeactivated, onScopeDispose, reactive, ref, watch } from 'vue'
-import { NEllipsis, NFlex, NSpace, NTag, type DataTableColumns } from 'naive-ui'
+import { NEllipsis, NFlex, NSpace, type DataTableColumns } from 'naive-ui'
 import { TableAction, useDataTable } from '@/components/dataTable'
 import { useFormDialog } from '@/components/formDialog'
 import { useIcon } from '@/components/appIcon/hooks/useIcon'
@@ -7,6 +7,7 @@ import { useUserStore } from '@/stores/modules/user'
 import { usePermissionStore } from '@/stores/modules/permission'
 import { message } from '@/plugins'
 import { useDictStore } from '@/stores/modules/dict'
+import { renderDictionaryTag } from '@/utils/dictionary'
 import { fetchMenuList, fetchMenuDetail, insertMenu, updateMenu, deleteMenu } from './api'
 import {
   MenuType,
@@ -34,12 +35,6 @@ export function useMenu() {
     cacheModes: computed(() => dictionary.getDictNumberOptions('sys_menu_cache')),
   })
   let editVersion = 0
-
-  /** 标签文字和颜色均取自字典，未知编码保留原值便于定位配置。 */
-  function renderDictionaryTag(type: string, value: number) {
-    const item = dictionary.getDictData(type, value)
-    return h(NTag, { bordered: false, type: item.listClass }, () => item.label)
-  }
 
   /** 按当前用户实际获得的菜单操作权限显示入口。 */
   const can = (permission: string) => userStore.hasPermission(permission)
@@ -73,7 +68,7 @@ export function useMenu() {
         title: '菜单类型',
         key: 'menuType',
         align: 'center',
-        render: (row) => renderDictionaryTag('sys_menu_type', row.menuType),
+        render: (row) => renderDictionaryTag(dictionary.getDictData('sys_menu_type', row.menuType)),
       },
       {
         title: '路由地址',
@@ -101,13 +96,14 @@ export function useMenu() {
         render: (row) =>
           row.menuType === MenuType.BUTTON
             ? '—'
-            : renderDictionaryTag('sys_visible_status', row.visible),
+            : renderDictionaryTag(dictionary.getDictData('sys_visible_status', row.visible)),
       },
       {
         title: '菜单状态',
         key: 'status',
         align: 'center',
-        render: (row) => renderDictionaryTag('sys_common_status', row.status),
+        render: (row) =>
+          renderDictionaryTag(dictionary.getDictData('sys_common_status', row.status)),
       },
       { title: '创建时间', key: 'createTime', ellipsis: { tooltip: true } },
     ]

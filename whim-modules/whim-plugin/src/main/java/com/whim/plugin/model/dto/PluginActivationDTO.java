@@ -19,11 +19,15 @@ public class PluginActivationDTO {
     private Long id;
     @NotNull
     private Boolean enabled;
+    /** 仅保存权限时，enabled 表示打开详情时的状态，禁止顺带启停插件。 */
+    private boolean grantsOnly;
+    /** 列表开关只改变状态，启用时 grants 必须与服务器保存的选择一致。 */
+    private boolean statusOnly;
     @NotNull
     @Size(max = 32)
     private Set<@NotBlank String> grants;
 
-    /** 操作者明确接受风险后由页面绑定本次看到的第三方安装包，禁止跨版本复用确认。 */
+    /** 当前管理员首次同意时提交归档摘要，不跨账号、安装记录或归档复用。 */
     @Pattern(regexp = "[0-9a-f]{64}", message = "插件风险确认摘要格式错误")
     private String acceptedRiskSha256;
 

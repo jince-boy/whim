@@ -2,7 +2,7 @@
 
 > 本页描述当前管理后台的声明式插件。使用独立 Java 业务 JAR 时，参阅 [Whim 内置插件运行器](../../../docs/内置插件运行器.md) 和 [分阶段开发规划](../../../docs/插件系统开发规划.md)。
 
-平台 API 4 使用[声明式清单](../../whim-plugin-contract/src/main/resources/META-INF/whim/plugin-manifest-v2.schema.json)。宿主提供操作、渲染表单、检查权限和访问资源。安装包只包含根目录的 `whim-plugin.json`，无自定义程序入口。
+平台 API 4 使用[声明式清单](../../whim-plugin-contract/src/main/resources/META-INF/whim/plugin-manifest-v2.schema.json)。宿主提供操作、渲染表单、检查权限和访问资源。安装包仅包含根目录的 `whim-plugin.json` 和可选的 `logo.png`，无自定义程序入口。
 
 ## 独立插件工程
 

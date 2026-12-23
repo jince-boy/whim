@@ -1,7 +1,8 @@
 import { computed, h } from 'vue'
-import { type DataTableColumns, NTag } from 'naive-ui'
+import type { DataTableColumns } from 'naive-ui'
 import { useUserStore } from '@/stores/modules/user'
 import { useDictStore } from '@/stores/modules/dict'
+import { renderDictionaryTag } from '@/utils/dictionary'
 import { useFormDialog } from '@/components/formDialog'
 import { TableAction, useDataTable } from '@/components/dataTable'
 import PolicyForm from '../form.vue'
@@ -40,10 +41,8 @@ export function useSecurityPolicy() {
       {
         title: '状态',
         key: 'enabled',
-        render: (row) => {
-          const status = dictionary.getDictData('sys_common_status', row.enabled ? 0 : 1)
-          return h(NTag, { type: status.listClass, bordered: false }, () => status.label)
-        },
+        render: (row) =>
+          renderDictionaryTag(dictionary.getDictData('sys_common_status', row.enabled ? 0 : 1)),
       },
     ]
     if (user.hasPermission('system:securityPolicy:update'))

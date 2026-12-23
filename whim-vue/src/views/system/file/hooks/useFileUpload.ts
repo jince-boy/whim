@@ -1,7 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, type ComputedRef } from 'vue'
 import { message } from '@/plugins'
 import * as api from './api'
-import { formatFileSize } from '../utils'
+import { formatFileSize } from '@/utils/file'
 import type { FileUploadTask, FileUploadView, FileUploadSummary, FileUploadState } from './types'
 
 /** 管理当前文件页的上传队列，Popover 的开合不影响任务执行。 */

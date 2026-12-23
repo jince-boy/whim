@@ -69,8 +69,15 @@ function checkDroppedPackage(event: DragEvent) {
 .tile .drop-inner {
   width: 100%;
   height: 100%;
+  padding: 14px 10px;
+  gap: 8px;
   box-sizing: border-box;
   background: radial-gradient(ellipse at center, var(--card-color) 18%, transparent 80%);
+}
+
+.tile .upload-icon {
+  padding: 8px;
+  border-radius: 12px;
 }
 
 .upload-icon {

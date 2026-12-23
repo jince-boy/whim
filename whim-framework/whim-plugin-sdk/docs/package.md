@@ -9,7 +9,7 @@
 ## 发布包
 
 1. 最终生成的 [v2 清单](../../whim-plugin-contract/src/main/resources/META-INF/whim/plugin-manifest-v2.schema.json) 声明 `manifestVersion: 2` 和 `supportedApiVersions: [4]`，仅一个工作区操作声明 `showInMenu: true`。普通表单使用 `action: "page"`，分组列表使用 `action: "plugin.storage"` 并提供 `view`。
-2. 用 [CLI](../../../whim-vue/packages/plugin-sdk-legacy/README.md) 打包。ZIP 根目录仅允许 `whim-plugin.json` 一个 UTF-8 普通文件。清单最多 256 KiB，原始 ZIP 最多 64 MiB。不得包含类、依赖、动态库、脚本、页面或其他资源。
+2. 用 [CLI](../../../whim-vue/packages/plugin-sdk-legacy/README.md) 打包。ZIP 根目录只允许 UTF-8 清单 `whim-plugin.json` 和可选的 PNG 图片 `logo.png`。清单最多 256 KiB，图片最多 1 MiB，原始 ZIP 最多 64 MiB。不得包含类、依赖、动态库、脚本、页面或其他资源。
 3. 上传后核对来源与 SHA-256。审批网络时逐个核对完整域名和路径。非官方包另需确认当前归档摘要。审批按安装记录保存，切换版本必须重新授权。
 4. 给角色分配页面与按钮。工作区随请求返回版本摘要 `revision`，后台操作必须原样携带。撤销能力与调用共用安装行锁，撤权提交后新请求立即受限，之前已经传出的数据无法追回。
 

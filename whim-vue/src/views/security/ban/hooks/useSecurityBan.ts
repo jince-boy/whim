@@ -1,10 +1,11 @@
 import { computed, h, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NSpace, NTag, type DataTableColumns } from 'naive-ui'
+import { NSpace, type DataTableColumns } from 'naive-ui'
 import { TableAction, useDataTable } from '@/components/dataTable'
 import { useFormDialog } from '@/components/formDialog'
 import { useUserStore } from '@/stores/modules/user'
 import { useDictStore } from '@/stores/modules/dict'
+import { renderDictionaryTag } from '@/utils/dictionary'
 import type { SecurityBan, SecurityBanFilters } from './types'
 import { addBan, clearSecurityBanHistory, getBanPage, releaseBan } from './api'
 import BanForm from '../form.vue'
@@ -42,10 +43,7 @@ export function useSecurityBan() {
     {
       title: '状态',
       key: 'status',
-      render: (row) => {
-        const status = banStatus(row)
-        return h(NTag, { type: status.listClass, bordered: false }, () => status.label)
-      },
+      render: (row) => renderDictionaryTag(banStatus(row)),
     },
     {
       title: '操作',

@@ -87,7 +87,7 @@ public class PluginWorkerClient {
                 Path archive = packages.getVerifiedArchive(id, plugin.getSha256());
                 try {
                     // 不向进程提供归档路径，核对数据库快照与管理员实际批准的原始 ZIP。
-                    if (!PluginPackageReader.readManifest(archive).equals(manifest)) {
+                    if (!PluginPackageReader.readLegacyPackage(archive).getManifest().equals(manifest)) {
                         throw new ServiceException("插件清单与原始归档不一致");
                     }
                     slot.process = launcher.start();

@@ -1,11 +1,12 @@
 import { computed, h, onActivated, onDeactivated, onScopeDispose, ref, shallowRef } from 'vue'
-import { NSpace, NSwitch, NTag, type DataTableColumns } from 'naive-ui'
+import { NSpace, NSwitch, type DataTableColumns } from 'naive-ui'
 import { TableAction, useDataTable } from '@/components/dataTable'
 import { useFormDialog } from '@/components/formDialog'
 import type { DialogController } from '@/components/formDialog/types'
 import { useUserStore } from '@/stores/modules/user'
 import { useAuthStore } from '@/stores/modules/auth'
 import { useDictStore } from '@/stores/modules/dict'
+import { renderDictionaryTag } from '@/utils/dictionary'
 import { message } from '@/plugins'
 import {
   addRole,
@@ -50,10 +51,8 @@ export function useRole() {
         title: '数据范围',
         key: 'dataScope',
         align: 'center',
-        render: (row) => {
-          const scope = dictionary.getDictData('sys_role_data_scope', row.dataScope)
-          return h(NTag, { bordered: false, type: scope.listClass }, () => scope.label)
-        },
+        render: (row) =>
+          renderDictionaryTag(dictionary.getDictData('sys_role_data_scope', row.dataScope)),
       },
       { title: '排序', key: 'sort', align: 'center' },
       {
@@ -61,9 +60,8 @@ export function useRole() {
         key: 'status',
         align: 'center',
         render: (row) => {
-          const status = dictionary.getDictData('sys_common_status', row.status)
           if (!can('system:role:status'))
-            return h(NTag, { bordered: false, type: status.listClass }, () => status.label)
+            return renderDictionaryTag(dictionary.getDictData('sys_common_status', row.status))
           return h(
             NSwitch,
             {

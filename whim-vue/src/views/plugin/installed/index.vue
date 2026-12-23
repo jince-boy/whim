@@ -4,7 +4,7 @@ import { useIcon } from '@/components/appIcon/hooks/useIcon'
 import { DataTable } from '@/components/dataTable'
 import PageLoading from '@/components/pageLoading/PageLoading.vue'
 import { pageCardThemeOverrides, pageTabThemeOverrides } from '@/config/NaiveTheme'
-import { formatFileSize } from '@/views/system/file/utils'
+import { formatFileSize } from '@/utils/file'
 import PluginDetailModal from './components/PluginDetailModal.vue'
 import PluginDropzone from './components/PluginDropzone.vue'
 import PluginIdentity from './components/PluginIdentity.vue'
@@ -16,7 +16,8 @@ import { usePluginMarket } from './hooks/usePluginMarket'
 defineOptions({ name: 'InstalledPlugins' })
 const { createIcon } = useIcon()
 const {
-  tab, view, canViewPage, canInstall, canView, canUninstall, workspaceRoutes,
+  tab, view, canViewPage, canInstall, canView, canConfigure, canUninstall, workspaceRoutes, dictionary,
+  statusId, statusLoading, changePluginStatus,
   register, installed, pagination, changePage, changePageSize, loading, error, reload,
   installSource, detailId, modalTarget, handleInstalled, refreshPlugins, openWorkspace, confirmUninstall,
 } = useInstalledPlugins()
@@ -101,30 +102,36 @@ const { market, keyword, plugins, loadingMarket, marketError, loadMarket } = use
                 :theme-overrides="pageCardThemeOverrides" content-style="padding: 0">
                 <article class="plugin">
                   <div class="overview">
-                    <PluginIdentity :plugin="plugin" />
-                    <PluginStatus :enabled="plugin.enabled" />
+                    <PluginIdentity :plugin="plugin" compact />
+                    <n-switch v-if="canConfigure && (plugin.enabled || canView)" size="small" :value="plugin.enabled"
+                      :checked-value="true" :unchecked-value="false" :aria-label="`${plugin.name}的状态`"
+                      :disabled="statusId !== undefined" :loading="statusId === plugin.id && statusLoading"
+                      @update:value="changePluginStatus(plugin, 'cards')">
+                      <template #checked>{{ dictionary.getDictData('sys_common_status', 0).label }}</template>
+                      <template #unchecked>{{ dictionary.getDictData('sys_common_status', 1).label }}</template>
+                    </n-switch>
+                    <PluginStatus v-else :enabled="plugin.enabled" />
                   </div>
                   <div class="metadata">
-                    <span><AppIcon name="shield-check" />已授权 {{ plugin.grantedCapabilityCount }} 项</span>
+                    <span v-if="plugin.enabled"><AppIcon name="shield-check" />已授权 {{ plugin.grantedCapabilityCount }} 项</span>
+                    <span v-else-if="plugin.savedCapabilityCount != null"><AppIcon name="shield-check" />已保存 {{ plugin.savedCapabilityCount }} 项权限</span>
+                    <span v-else><AppIcon name="shield" />未授权</span>
                     <span><AppIcon name="hard-drive" />{{ formatFileSize(plugin.packageSize) }}</span>
+                    <span :title="plugin.createTime"><AppIcon name="clock-3" />{{ plugin.createTime.slice(0, 10) }}</span>
                   </div>
-                  <div class="actions">
-                    <n-text depth="3" class="date"><AppIcon name="clock-3" />{{ plugin.createTime }}</n-text>
-                    <n-flex align="center" :size="8">
+                  <div v-if="canView || canUninstall || (plugin.enabled && workspaceRoutes.has('/plugins/' + plugin.pluginId))" class="actions">
+                    <n-button v-if="canUninstall" quaternary size="small" type="error" :disabled="statusId !== undefined"
+                      @click="confirmUninstall(plugin)">
+                      <template #icon><AppIcon name="trash-2" /></template>卸载
+                    </n-button>
+                    <n-flex align="center" :size="8" class="card-buttons">
                       <n-button v-if="plugin.enabled && workspaceRoutes.has('/plugins/' + plugin.pluginId)"
-                        type="info" secondary @click="openWorkspace(plugin)">
+                        size="small" type="info" secondary @click="openWorkspace(plugin)">
                         <template #icon><AppIcon name="external-link" /></template>打开
                       </n-button>
-                      <n-button v-if="canView" type="info" secondary @click="detailId = plugin.id">
+                      <n-button v-if="canView" size="small" secondary :disabled="statusId !== undefined" @click="detailId = plugin.id">
                         <template #icon><AppIcon name="settings-2" /></template>管理
                       </n-button>
-                      <n-tooltip v-if="canUninstall">
-                        <template #trigger>
-                          <n-button secondary type="error" aria-label="卸载"
-                            :render-icon="createIcon('trash-2')" @click="confirmUninstall(plugin)" />
-                        </template>
-                        卸载
-                      </n-tooltip>
                     </n-flex>
                   </div>
                 </article>
@@ -159,8 +166,8 @@ const { market, keyword, plugins, loadingMarket, marketError, loadMarket } = use
           <div v-else-if="plugins.length" class="catalog">
             <n-card v-for="plugin in plugins" :key="plugin.pluginId + '@' + plugin.version"
               class="plugin-card" :theme-overrides="pageCardThemeOverrides" content-style="padding: 0">
-              <article class="plugin market-plugin">
-                <PluginIdentity :plugin="plugin" />
+              <article class="plugin">
+                <PluginIdentity :plugin="plugin" compact />
                 <n-text depth="2" class="description">{{ plugin.description }}</n-text>
                 <div v-if="plugin.installed || canInstall" class="actions market-actions">
                   <n-button v-if="plugin.installed" type="success" secondary @click="tab = 'installed'">
@@ -182,8 +189,7 @@ const { market, keyword, plugins, loadingMarket, marketError, loadMarket } = use
       </n-card>
 
       <PluginInstallModal v-if="canInstall" v-model="installSource" :to="modalTarget" @installed="handleInstalled" />
-      <PluginDetailModal v-if="canView" v-model="detailId" :to="modalTarget" :workspace-routes="workspaceRoutes"
-        @configured="refreshPlugins" @open="openWorkspace" @uninstall="confirmUninstall" />
+      <PluginDetailModal v-if="canView" v-model="detailId" :to="modalTarget" @configured="refreshPlugins" />
     </template>
     <n-card v-else :theme-overrides="pageCardThemeOverrides">
       <n-empty class="empty" description="暂无插件列表查看权限" />
@@ -199,7 +205,7 @@ const { market, keyword, plugins, loadingMarket, marketError, loadMarket } = use
   container-type: inline-size;
 }
 
-.overview, .actions, .section-title, .metadata, .date, .metadata span {
+.actions, .section-title, .metadata, .metadata span {
   display: flex;
   align-items: center;
 }
@@ -238,7 +244,7 @@ h2 {
 
 .catalog {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
   gap: 12px;
 }
 
@@ -249,23 +255,27 @@ h2 {
 .plugin {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 16px;
+  gap: 10px;
+  padding: 14px;
   height: 100%;
   box-sizing: border-box;
 }
 
 .overview {
+  display: flex;
+  align-items: flex-start;
   min-width: 0;
 }
 
 .metadata {
-  color: var(--text-color-2);
-  gap: 8px 24px;
+  color: var(--text-color-3);
+  justify-content: space-between;
+  gap: 6px 10px;
+  font-size: 13px;
 }
 
-.metadata span, .date {
-  gap: 6px;
+.metadata span {
+  gap: 4px;
 }
 
 .description {
@@ -275,7 +285,11 @@ h2 {
 .actions {
   margin-top: auto;
   border-top: 1px solid var(--divider-color);
-  padding-top: 12px;
+  padding-top: 10px;
+}
+
+.card-buttons {
+  margin-inline-start: auto;
 }
 
 .market-actions {
@@ -292,31 +306,15 @@ h2 {
   padding: 42px 0;
 }
 
-@container (min-width: 900px) {
-  .market-plugin {
-    display: grid;
-    grid-template-columns: minmax(250px, 28%) 1fr auto;
-    align-items: center;
-    gap: 32px;
-  }
-
-  .market-actions {
-    margin-top: 0;
-    padding-top: 0;
-    border: 0;
-    gap: 24px;
-  }
-}
-
 @container (max-width: 660px) {
   .search {
     width: 100%;
   }
 }
 
-@container (max-width: 380px) {
+@container (max-width: 320px) {
   .plugin {
-    padding: 14px;
+    padding: 10px;
   }
 }
 </style>

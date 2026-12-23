@@ -22,6 +22,14 @@ node ../whim-kit/whim-plugin.mjs verify ../whim-kit/whim-start.jar
 
 `plugin.project.json` 声明页面入口、访问权限、操作标题及 `Controller.方法名`。工具用 JDK Class-File API 读取编译后的 `@RestController`、类级 `@RequestMapping`、方法的 `@GetMapping` 等单路径映射。普通操作要求 `@SystemCheckPermission("plugin:插件标识:操作码")`，每个操作最多接收一个请求对象。权限、页面、路由重复或缺失时停止打包。宿主会再次核对归档，启动时再用 Spring 实际映射检查。
 
+## 设置插件图标
+
+替换 [`src/main/plugin/logo.png`](template/src/main/plugin/logo.png) 即可设置插件图片。推荐 256 × 256 像素的正方形 PNG，支持透明背景，文件最大 1 MiB。无需填写 JSON 字段。使用配套的新版 SDK 构建后，ZIP 根目录应包含 `logo.png`、`whim-plugin.json` 和 `registration.json`。已经发布的包需要提高版本号并更新归档摘要。
+
+安装时，宿主将原图等比缩放到 104 × 104 像素以内，以 PNG 格式保存在本地。已安装卡片和管理弹窗使用该缩略图。缺少图片或图片加载失败时显示插件名称的首字。清单的可选 `icon` 仅指定初次创建后台菜单时的 Lucide 图标名，已有菜单保留管理员的配置。
+
+上架前，将同一张图片放到市场仓库，在对应版本的 `catalog.json` 条目中加入 `"logo": "logos/app-package.png"`。路径相对仓库根目录，最长 180 个字符，不能填写外部网址。用户在下载前即可在市场卡片和安装窗口看到预览图。
+
 ## 集成调试
 
 准备独立开发库与 Redis，指定 `MYSQL_DB`、`MYSQL_USER`、`MYSQL_PASSWORD`、`MYSQL_HOST`、`MYSQL_PORT`、`REDIS_HOST`、`REDIS_PORT` 和 `REDIS_DB`。后端会在指定的宿主库上执行 Flyway。使用本地文件目录保存上传的附件。管理端在线启用时，`plugin.database` 默认使用 Whim 库中的专属表和受限账号。按[在线管理说明](../../docs/插件在线管理.md)准备表级授权能力。已有独立库配置继续使用 `WHIM_PLUGIN_GRANT_DIRECTORY`。首次启用依赖部署环境支持的 Windows AppContainer 或 Linux Landlock 与 seccomp。

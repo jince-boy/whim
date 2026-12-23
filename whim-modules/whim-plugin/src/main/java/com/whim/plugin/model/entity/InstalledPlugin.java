@@ -1,5 +1,6 @@
 package com.whim.plugin.model.entity;
 
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.whim.mybatisplus.model.entity.BaseEntity;
 import lombok.Data;
@@ -19,6 +20,10 @@ public class InstalledPlugin extends BaseEntity {
     private String pluginId;
     private String version;
     private String name;
+    private String icon;
+    /** 仅查询展示信息时读取，避免插件运行时反复加载图片。 */
+    @TableField(select = false)
+    private byte[] logoPng;
     private String sha256;
     private Long packageSize;
     private String manifest;
@@ -26,6 +31,7 @@ public class InstalledPlugin extends BaseEntity {
     private Integer grantedCapabilityCount;
     private String activePluginId;
     private String runtimeGrants;
+    private String savedGrants;
     private String runtimePage;
     private String packageKind;
     private String runtimeError;

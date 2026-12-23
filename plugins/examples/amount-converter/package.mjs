@@ -32,6 +32,7 @@ execFileSync(tool('javac'), [
 const create = ['--create', '--date=2026-12-22T00:00:00Z', '--no-manifest', '--file']
 execFileSync(tool('jar'), [...create, 'target/backend/amount.jar', '-C', 'target/classes', 'example'], options)
 execFileSync(tool('jar'), [...create, output, 'whim-plugin.json', 'registration.json',
+  ...(existsSync(join(root, 'logo.png')) ? ['logo.png'] : []),
   '-C', 'target', 'backend/amount.jar'], options)
 console.info(output)
 console.info('SHA-256', createHash('sha256').update(readFileSync(output)).digest('hex'))

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -62,6 +62,11 @@ function init() {
     if (!statSync(join(source, path)).isFile()) continue
     const target = join(directory, path.replace(/\.tpl$/, ''))
     mkdirSync(dirname(target), { recursive: true })
+    // 只有模板文本需要替换占位符，图片等静态文件按原始字节复制。
+    if (!path.endsWith('.tpl')) {
+      copyFileSync(join(source, path), target)
+      continue
+    }
     writeFileSync(target, read(join(source, path)).replaceAll('__PLUGIN_ID__', id)
       .replaceAll('__ARTIFACT__', id.replace(/[A-Z]/g, c => '-' + c.toLowerCase())), { flag: 'wx' })
   }
@@ -80,11 +85,23 @@ function init() {
   console.log('已创建独立工程 ' + resolve(directory) + '，进入该目录后执行 whim-plugin install 和 whim-plugin build')
 }
 
+/** 校验插件清单并根据已编译的控制器和页面声明生成注册表。 */
 function generate() {
   const manifest = json(join(pluginDir, 'whim-plugin.json'))
   const { pages, operations: requested } = json('plugin.project.json')
   requireValue(idPattern.test(manifest.pluginId) && manifest.name?.trim() && manifest.name.length <= 50,
     '插件标识或名称无效')
+  if (Object.hasOwn(manifest, 'icon')) {
+    requireValue(typeof manifest.icon === 'string' && manifest.icon.length <= 64 &&
+      /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(manifest.icon), 'icon 用于后台菜单，插件图片请放在 src/main/plugin/logo.png')
+  }
+  const logo = join(pluginDir, 'logo.png')
+  if (existsSync(logo)) {
+    const file = lstatSync(logo)
+    requireValue(file.isFile() && file.size <= 1024 * 1024 &&
+      readFileSync(logo).subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')),
+    'src/main/plugin/logo.png 必须是不超过 1 MiB 的 PNG 图片')
+  }
   if (command === 'check') maven('compile')
   else maven('clean', 'compile')
   run(java, [join(here, 'PluginRoutes.java'), 'target/classes', 'target/routes.tsv'], '.', 30000)

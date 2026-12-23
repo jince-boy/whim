@@ -4,6 +4,7 @@ import com.whim.core.exception.ServiceException;
 import com.whim.core.utils.RestClientUtils;
 import com.whim.plugin.config.PluginRuntimeProperties;
 import com.whim.plugin.model.vo.PluginMarketVO;
+import com.whim.plugin.support.PluginPackageReader;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -18,6 +19,7 @@ import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -39,6 +41,7 @@ public class PluginCatalogService {
     private final RestClient client = RestClientUtils.createRestClient(HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(2)).followRedirects(HttpClient.Redirect.NEVER).build(), Duration.ofSeconds(4));
     private Map<String, String> digests = Map.of();
+    private Map<String, String> logos = Map.of();
     private long refreshedAt;
     private long validityNanos;
 
@@ -51,15 +54,21 @@ public class PluginCatalogService {
         try {
             PluginMarketVO market = getRepositoryCatalog();
             Map<String, String> current = new LinkedHashMap<>();
+            Map<String, String> images = new LinkedHashMap<>();
             for (PluginMarketVO.Item item : market.getPlugins()) {
                 current.put(item.getPluginId() + "@" + item.getVersion(), item.getSha256());
+                if (item.getLogo() != null) {
+                    images.put(item.getSha256().toLowerCase(Locale.ROOT), item.getLogo());
+                }
             }
             digests = Map.copyOf(current);
+            logos = Map.copyOf(images);
             validityNanos = Duration.ofMinutes(5).toNanos();
             return market;
         } catch (ServiceException exception) {
             // 网络和清单异常不能沿用上次的官方判定，短暂缓存失败以免每行重复访问仓库。
             digests = Map.of();
+            logos = Map.of();
             validityNanos = Duration.ofSeconds(15).toNanos();
             throw exception;
         } finally {
@@ -81,6 +90,16 @@ public class PluginCatalogService {
             }
         }
         return digests;
+    }
+
+    /**
+     * 为未携带图片的旧官方包查找本次市场核验缓存的图片，不单独发起网络请求。
+     *
+     * @param sha256 宿主计算并核验通过的归档摘要
+     * @return 官方仓库图片地址，未发布图片时为空
+     */
+    public synchronized String getOfficialLogo(String sha256) {
+        return logos.get(sha256);
     }
 
     /**
@@ -142,6 +161,17 @@ public class PluginCatalogService {
             }
             PluginMarketVO.Item item = new PluginMarketVO.Item(pluginId, name, version,
                     entry.path("description").asString(""), downloadBase + file, digest);
+            // 市场预览仅使用同一公开仓库内的图片，不能通过清单指定任意主机或跨目录访问。
+            String logo = entry.path("logo").asString("");
+            if (logo.length() <= 180 && logo.matches("(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-][a-zA-Z0-9._-]*[.]png")) {
+                item.setLogo(downloadBase + logo);
+            }
+            try {
+                item.setIcon(PluginPackageReader.getPluginIcon(entry));
+            } catch (IllegalArgumentException exception) {
+                // 展示字段异常不能使整份官方摘要索引失效。
+                log.warn("忽略插件市场中无效的图标，插件={}", pluginId);
+            }
             if (versions.putIfAbsent(pluginId + "@" + version, item) != null) {
                 throw new ServiceException("插件市场清单包含重复的插件版本");
             }

@@ -2,6 +2,7 @@ import { computed, ref, useTemplateRef, watch } from 'vue'
 import type { FormInst } from 'naive-ui'
 import { useDictStore } from '@/stores/modules/dict'
 import { useAvatarImages } from '@/hooks/useAvatarImages'
+import { getAvatarFileError } from '@/utils/file'
 import { message } from '@/plugins'
 import type { ProfileFormModel, ProfileFormProps } from './types'
 
@@ -92,12 +93,9 @@ export function useProfileForm(props: ProfileFormProps, save: (model: ProfileFor
     const file = input.files?.[0]
     input.value = ''
     if (!file || disabled.value) return
-    if (!['image/jpeg', 'image/png', 'image/gif'].includes(file.type)) {
-      message.error('头像仅支持JPG、PNG或GIF图片')
-      return
-    }
-    if (!file.size || file.size > 5 * 1024 * 1024) {
-      message.error('头像图片不能为空且不能超过5MB')
+    const error = getAvatarFileError(file)
+    if (error) {
+      message.error(error)
       return
     }
     avatarCropFile.value = file

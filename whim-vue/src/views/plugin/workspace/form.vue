@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatFileSize } from '@/views/system/file/utils'
+import { formatFileSize } from '@/utils/file'
 import type { CollectionFormProps } from './hooks/types'
 import { useCollectionForm } from './hooks/useCollectionForm'
 

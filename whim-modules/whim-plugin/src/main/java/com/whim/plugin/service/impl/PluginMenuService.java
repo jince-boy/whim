@@ -1,5 +1,6 @@
 package com.whim.plugin.service.impl;
 
+import com.whim.plugin.model.entity.InstalledPlugin;
 import com.whim.system.model.dto.permission.SysMenuUpdateDTO;
 import com.whim.system.model.entity.SysPermission;
 import com.whim.system.service.ISysPermissionService;
@@ -27,11 +28,12 @@ public class PluginMenuService {
     /**
      * 建立或恢复插件页面和按钮，停用时关闭页面并保留角色关联。
      *
-     * @param pluginId 插件标识
+     * @param plugin 已核验的插件安装信息
      * @param manifest 此次安装的清单
      * @param enabled 插件是否启用
      */
-    public void updatePluginMenus(String pluginId, JsonNode manifest, boolean enabled) {
+    public void updatePluginMenus(InstalledPlugin plugin, JsonNode manifest, boolean enabled) {
+        String pluginId = plugin.getPluginId();
         String prefix = "plugin:" + pluginId + ":";
         JsonNode operations = manifest.get("operations");
         String entry = operations.properties().stream()
@@ -53,7 +55,7 @@ public class PluginMenuService {
             menu.setParentId(100L);
             menu.setMenuName(manifest.get("name").asString());
             menu.setRouteName("PluginPage" + StringUtils.capitalize(pluginId));
-            menu.setIcon("package");
+            menu.setIcon(plugin.getIcon() == null ? "package" : plugin.getIcon());
             parentId = permissions.addMenu(menu);
         } else {
             if (!path.equals(page.getPath()) || page.getMenuType() != 2 || page.getBuiltIn() != 0

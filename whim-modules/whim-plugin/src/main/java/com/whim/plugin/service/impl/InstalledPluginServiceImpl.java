@@ -37,8 +37,10 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
@@ -59,6 +61,7 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
     private final JavaPluginRunner javaRunner;
     private final PluginSite site;
     private final PluginCatalogService catalog;
+    private final PluginRiskConsentService riskConsents;
     private final PlatformTransactionManager transactionManager;
     private final JsonMapper jsonMapper;
 
@@ -72,7 +75,8 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
     public PageDataVO<InstalledPluginVO> getInstalledPluginPage(PageQueryDTO query) {
         LambdaQueryWrapper<InstalledPlugin> conditions = new LambdaQueryWrapper<InstalledPlugin>()
                 .select(InstalledPlugin::getId, InstalledPlugin::getPluginId, InstalledPlugin::getVersion,
-                        InstalledPlugin::getName, InstalledPlugin::getSha256, InstalledPlugin::getPackageSize,
+                        InstalledPlugin::getName, InstalledPlugin::getIcon, InstalledPlugin::getLogoPng, InstalledPlugin::getSha256,
+                        InstalledPlugin::getPackageSize, InstalledPlugin::getSavedGrants,
                         InstalledPlugin::getEnabled, InstalledPlugin::getGrantedCapabilityCount, InstalledPlugin::getCreateTime,
                         InstalledPlugin::getPackageKind, InstalledPlugin::getDataOwner, InstalledPlugin::getTablePrefix,
                         InstalledPlugin::getDatabaseIdentity)
@@ -90,7 +94,9 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
      */
     @Override
     public InstalledPluginDetailVO getInstalledPluginById(Long id) {
-        InstalledPlugin plugin = getById(id);
+        // 详情需要包含默认查询排除的图片列，运行时查询不加载该列。
+        InstalledPlugin plugin = lambdaQuery().select(InstalledPlugin.class, field -> true)
+                .eq(InstalledPlugin::getId, id).one();
         if (plugin == null) {
             throw new IllegalArgumentException("插件安装记录不存在");
         }
@@ -151,8 +157,14 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
                 }
             }
         }
+        // 停用时返回下次启用的选择，不把这些选择当作当前生效的运行授权。
+        String grants = plugin.getEnabled() ? plugin.getRuntimeGrants() : plugin.getSavedGrants();
+        // 只有成功发布才会登记附件归属或业务表归属。它们不能证明可选权限或个人风险确认。
+        boolean canRestoreGrants = javaPackage && !plugin.getEnabled() && grants == null
+                && (plugin.getAttachmentOwnerId() != null || plugin.ownsBusinessTables());
         return new InstalledPluginDetailVO(getInstallationInfo(plugin, catalog.getOfficialDigests()), manifest,
-                plugin.getRuntimeGrants() == null ? jsonMapper.createArrayNode() : jsonMapper.readTree(plugin.getRuntimeGrants()),
+                grants == null ? jsonMapper.createArrayNode() : jsonMapper.readTree(grants),
+                canRestoreGrants, riskConsents.hasAcceptedRisk(plugin),
                 issues, databaseIssue, previousDigest, javaPackage && current != null ? current.getVersion() : null,
                 retainedVersion,
                 javaPackage ? javaRunner.getProcessId(plugin.getPluginId(), plugin.getSha256()) : null,
@@ -168,7 +180,15 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
      */
     private InstalledPluginVO getInstallationInfo(InstalledPlugin plugin, Map<String, String> digests) {
         InstalledPluginVO info = BeanConvertUtils.convert(plugin, InstalledPluginVO.class);
+        if (!plugin.getEnabled() && plugin.getSavedGrants() != null) {
+            info.setSavedCapabilityCount(jsonMapper.readTree(plugin.getSavedGrants()).size());
+        }
         info.setOfficial(plugin.matchesOfficialPackage(digests));
+        if (plugin.getLogoPng() != null) {
+            info.setLogo("data:image/png;base64," + Base64.getEncoder().encodeToString(plugin.getLogoPng()));
+        } else if (info.isOfficial()) {
+            info.setLogo(catalog.getOfficialLogo(plugin.getSha256()));
+        }
         info.setCanDeleteData(plugin.ownsBusinessTables());
         return info;
     }
@@ -195,19 +215,38 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
             }
             InstalledPlugin plugin = new InstalledPlugin();
             JsonNode manifest;
-            // 旧协议只允许根清单一个条目。两种格式分别严格验包，不能在新包校验失败后降级解释。
-            boolean legacy;
+            // 仅根清单及可选图片属于声明式包，出现其他文件时必须通过完整的 Java 验包。
+            boolean legacy = true;
             try (ZipInputStream zip = new ZipInputStream(Files.newInputStream(archive))) {
-                java.util.zip.ZipEntry first = zip.getNextEntry();
-                legacy = first != null && "whim-plugin.json".equals(first.getName())
-                        && zip.readNBytes(262145).length <= 262144 && zip.getNextEntry() == null;
+                ZipEntry entry;
+                int count = 0;
+                while ((entry = zip.getNextEntry()) != null) {
+                    int limit = switch (entry.getName()) {
+                        case "whim-plugin.json" -> PluginPackageReader.MAX_MANIFEST_SIZE;
+                        case PluginPackageReader.LOGO_FILE -> PluginPackageReader.MAX_LOGO_BYTES;
+                        default -> 0;
+                    };
+                    if (++count > 2 || limit == 0 || zip.readNBytes(limit + 1).length > limit) {
+                        legacy = false;
+                        break;
+                    }
+                }
             }
+            byte[] logo;
             if (legacy) {
-                manifest = PluginPackageReader.readManifest(archive);
+                PluginPackageReader.LegacyPackage legacyPackage = PluginPackageReader.readLegacyPackage(archive);
+                manifest = legacyPackage.getManifest();
+                logo = legacyPackage.getLogo();
                 policy.validateManifest(manifest);
+                plugin.setIcon(PluginPackageReader.getPluginIcon(manifest));
             } else {
-                manifest = releases.getManifest(JavaPluginPackage.read(archive, digest));
+                JavaPluginPackage javaPackage = JavaPluginPackage.read(archive, digest);
+                logo = javaPackage.getLogo();
+                // 展示属性单独保存，保持旧版 Java 运行清单的归档一致性校验不变。
+                plugin.setIcon(PluginPackageReader.getPluginIcon(javaPackage.getManifest()));
+                manifest = releases.getManifest(javaPackage);
             }
+            plugin.setLogoPng(PluginPackageReader.getLogoThumbnail(logo));
             plugin.setPackageKind(legacy ? "legacy" : "java");
             plugin.setPluginId(manifest.get("pluginId").asString());
             plugin.setVersion(manifest.get("version").asString());

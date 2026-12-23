@@ -1,10 +1,11 @@
 import { computed, h, onActivated, onDeactivated, onScopeDispose, ref } from 'vue'
-import { NSpace, NTag, type DataTableColumns, type TreeOption } from 'naive-ui'
+import { NSpace, type DataTableColumns, type TreeOption } from 'naive-ui'
 import { TableAction, useDataTable } from '@/components/dataTable'
 import { useFormDialog } from '@/components/formDialog'
 import { useUserStore } from '@/stores/modules/user'
 import { useDeptOptions } from '@/views/system/dept/hooks/useDeptOptions'
 import { useDictStore } from '@/stores/modules/dict'
+import { renderDictionaryTag } from '@/utils/dictionary'
 import { message } from '@/plugins'
 import { addPost, deletePost, fetchPostDetail, fetchPostPage, updatePost } from './api'
 import type { PostId, PostItem, PostQuery } from './types'
@@ -60,10 +61,8 @@ export function usePost() {
         title: '状态',
         key: 'status',
         align: 'center',
-        render: (row) => {
-          const status = dictionary.getDictData('sys_common_status', row.status)
-          return h(NTag, { bordered: false, type: status.listClass }, () => status.label)
-        },
+        render: (row) =>
+          renderDictionaryTag(dictionary.getDictData('sys_common_status', row.status)),
       },
       { title: '创建时间', key: 'createTime', ellipsis: { tooltip: true } },
     ]

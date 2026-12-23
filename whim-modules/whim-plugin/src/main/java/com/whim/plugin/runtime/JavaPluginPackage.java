@@ -52,6 +52,8 @@ public final class JavaPluginPackage {
     @Getter
     private final JsonNode pages;
     @Getter
+    private final byte[] logo;
+    @Getter
     private final Map<String, byte[]> resources;
     private final byte[] archive;
 
@@ -76,6 +78,7 @@ public final class JavaPluginPackage {
         }
         validateDirectorySize(archive);
         JsonNode manifest = null;
+        byte[] logo = null;
         JsonNode operations = null;
         JsonNode pages = MAPPER.createObjectNode();
         Map<String, byte[]> resources = new LinkedHashMap<>();
@@ -95,6 +98,15 @@ public final class JavaPluginPackage {
                         || ("/" + name + "/").contains("/../") || ("/" + name + "/").contains("/./")
                         || !names.add(name.toLowerCase(Locale.ROOT)) || names.size() > MAX_ENTRIES) {
                     throw new IllegalArgumentException("插件包路径非法、重复或文件数量过多");
+                }
+                if (PluginPackageReader.LOGO_FILE.equals(name)) {
+                    // Logo 是安装元数据，不发布到运行站点，也不要求插件注册前端页面。
+                    logo = zip.readNBytes(PluginPackageReader.MAX_LOGO_BYTES + 1);
+                    expanded += logo.length;
+                    if (logo.length > PluginPackageReader.MAX_LOGO_BYTES || expanded > MAX_EXPANDED_BYTES) {
+                        throw new IllegalArgumentException("插件图片超过 1 MiB 或归档解压内容超过 128 MiB");
+                    }
+                    continue;
                 }
                 if ("whim-plugin.json".equals(name) || "registration.json".equals(name)) {
                     byte[] bytes = zip.readNBytes(MAX_METADATA_BYTES + 1);
@@ -209,7 +221,7 @@ public final class JavaPluginPackage {
                 }
             }
         }
-        return new JavaPluginPackage(expectedDigest, manifest, operations, pages, Map.copyOf(resources), archive);
+        return new JavaPluginPackage(expectedDigest, manifest, operations, pages, logo, Map.copyOf(resources), archive);
     }
 
     /**

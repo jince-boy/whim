@@ -2,6 +2,7 @@
   {
     "pluginId": "appPackage",
     "name": "软件包管理",
+    "logo": "logos/app-package.png",
     "version": "4.0.3",
     "description": "管理鸿蒙、iOS、安卓和 Windows 版本，支持发布、撤回、检查更新和受控附件下载。",
     "file": "app-package-4.0.3.zip",

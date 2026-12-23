@@ -22,6 +22,6 @@
 - `whim-plugin <工程目录> --project` 读取工程清单、`backend/target/whim-operations.json` 和 `frontend/dist/whim-page.json`，生成 `dist/whim-plugin.json` 供审核。
 - `whim-plugin <清单目录>` 使用已有的完整 API 4 清单，适用于单文件插件。
 
-两种模式都只将根目录的 `whim-plugin.json` 放入安装包 `dist/<目录名>-<版本号>.zip`，打印 SHA-256。打包前将 UTF-8 清单的换行统一为 LF。宿主在安装时重新验证结构与能力依赖。
+两种模式都会把 `whim-plugin.json` 和同目录下可选的 `logo.png` 放入安装包 `dist/<目录名>-<版本号>.zip`，打印 SHA-256。Logo 推荐使用 256 × 256 像素的 PNG，最大 1 MiB。打包前将 UTF-8 清单的换行统一为 LF。宿主在安装时重新验证结构与能力依赖。
 
 参见[旧清单结构与授权说明](../../../whim-framework/whim-plugin-sdk/docs/legacy.md)。新开发的 Vue 页面使用[独立应用 SDK](../plugin-sdk/README.md)。

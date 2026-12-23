@@ -39,20 +39,22 @@ try {
       entries.push(`export * from './${path}/index'`)
     }
   }
-  for (const path of [
-    'api/contract.ts',
-    'config/NaiveTheme.ts',
-    'types/navigation.ts',
-  ]) {
-    cpSync(join(root, 'src', path), join(stage, path))
+  // 字典模块只公开读取能力，后台的表格标签渲染函数保留在宿主端。
+  const moduleExports = {
+    'utils/dictionary': '{ createDictionaryReader }',
+    'utils/menu': '*',
+    'api/contract': '*',
+    'config/NaiveTheme': '*',
+    'types/navigation': '*',
+  }
+  for (const [path, symbols] of Object.entries(moduleExports)) {
+    cpSync(join(root, 'src', path + '.ts'), join(stage, path + '.ts'))
+    entries.push(`export ${symbols} from './${path}'`)
   }
   writeFileSync(
     join(stage, 'index.ts'),
     [
       ...entries,
-      "export * from './api/contract'",
-      "export * from './config/NaiveTheme'",
-      "export * from './types/navigation'",
       "export * from './runtime'",
       "export { message, usePluginContext, useDictStore, useThemeStore, useUserStore } from './context'",
       "export type * from './protocol'",

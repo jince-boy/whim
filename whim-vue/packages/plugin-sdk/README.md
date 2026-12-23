@@ -77,4 +77,6 @@ const result = await request<TablePage<Device>>('/device/page', RequestMethod.GE
 
 ## 扩展公共能力
 
-[构建脚本](scripts/build.mjs)按目录自动发现 `whim-vue/src/components/*/index.ts`、`hooks/*/index.ts`、`utils/*/index.ts`。新增或扩展公共模块时在其入口导出组件、函数和类型，然后重新打包。页面私有文件留在业务目录。框架作者需审查新增入口的依赖；涉及宿主状态或数据的功能要提供隔离适配或使用已授权服务。构建只拷贝公共目录及共享契约和主题，使用插件的请求、用户、字典、主题和消息适配，独立执行类型检查。
+[构建脚本](scripts/build.mjs)自动发现 `whim-vue/src/` 下的 `components/*/index.ts`、`hooks/*/index.ts` 和 `utils/*/index.ts`。单文件模块在 `moduleExports` 中登记相对 `src/` 的路径（不含 `.ts`）和导出范围。例如 [dictionary.ts](../../src/utils/dictionary.ts) 只公开 `createDictionaryReader`，[menu.ts](../../src/utils/menu.ts) 公开全部具名导出。调整清单后重新构建 SDK 并检查导出。
+
+页面私有文件留在业务目录。框架作者需审查新增入口的依赖，涉及宿主状态或数据的功能要提供隔离适配或使用已授权服务。构建使用插件的请求、用户、字典、主题和消息适配，独立执行类型检查。

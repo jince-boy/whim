@@ -1,10 +1,11 @@
 import { computed, defineAsyncComponent, h, onScopeDispose, ref, shallowRef } from 'vue'
-import { NSpace, NTag, type DataTableColumns } from 'naive-ui'
+import { NSpace, type DataTableColumns } from 'naive-ui'
 import { TableAction, useDataTable } from '@/components/dataTable'
 import { useFormDialog } from '@/components/formDialog'
 import { plainTextToHtml } from '@/components/richTextEditor/richTextHtml'
 import { useUserStore } from '@/stores/modules/user'
 import { useDictStore } from '@/stores/modules/dict'
+import { renderDictionaryTag } from '@/utils/dictionary'
 import { addNotice, deleteNotice, fetchNoticeDetail, fetchNoticePage, updateNotice } from './api'
 import type { NoticeDetail, NoticeFilters, NoticeSummary } from './types'
 const NoticeForm = defineAsyncComponent(() => import('../form.vue'))
@@ -26,23 +27,20 @@ export function useNotice() {
     .filter(option => option.value === 1 || option.value === 2))
   const statuses = computed(() => dictionary.getDictNumberOptions('sys_notice_status'))
 
-  function tag(type: string, value: number) {
-    const item = dictionary.getDictData(type, value)
-    return h(NTag, { type: item.listClass, size: 'small', bordered: false }, () => item.label)
-  }
-
   const columns = computed<DataTableColumns<NoticeSummary>>(() => {
     const result: DataTableColumns<NoticeSummary> = [
       { title: '标题', key: 'title', ellipsis: { tooltip: true } },
       {
         title: '类型',
         key: 'noticeType',
-        render: (row) => tag('sys_notice_type', row.noticeType),
+        render: (row) =>
+          renderDictionaryTag(dictionary.getDictData('sys_notice_type', row.noticeType), 'small'),
       },
       {
         title: '状态',
         key: 'status',
-        render: (row) => tag('sys_notice_status', row.status),
+        render: (row) =>
+          renderDictionaryTag(dictionary.getDictData('sys_notice_status', row.status), 'small'),
       },
       {
         title: '发布时间',

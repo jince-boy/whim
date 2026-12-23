@@ -1,25 +1,18 @@
 <script setup lang="ts">
 import AppIcon from '@/components/appIcon/AppIcon.vue'
-import { useUserStore } from '@/stores/modules/user'
-import { formatFileSize } from '@/views/system/file/utils'
 import type { InstalledPlugin } from '../hooks/types'
-import { usePluginDetail } from '../hooks/usePluginDetail'
+import { getPluginRiskNotice, usePluginDetail } from '../hooks/usePluginDetail'
 import PluginIdentity from './PluginIdentity.vue'
 import PluginStatus from './PluginStatus.vue'
 import PluginDatabase from './PluginDatabase.vue'
+import PluginInstallationInfo from './PluginInstallationInfo.vue'
 
 const id = defineModel<InstalledPlugin['id'] | null>({ required: true })
-const props = defineProps<{ workspaceRoutes: ReadonlySet<string> }>()
-const emit = defineEmits<{
-  configured: []
-  uninstall: [plugin: InstalledPlugin]
-  open: [plugin: InstalledPlugin]
-}>()
-const user = useUserStore()
+const emit = defineEmits<{ configured: [] }>()
 const {
-  detail, loading, detailError, section, canActivate, canConfigure, canGrant, needsRiskConsent,
-  selectedGrants, riskAccepted, replaceAccepted, missingGrants, databaseWrites, activationIssues, enableDisabled,
-  saving, configError, loadDetail, capabilityLabel, enablePlugin, confirmDisable,
+  detail, loading, detailError, section, canGrant, needsRiskConsent,
+  selectedGrants, riskAccepted, missingGrants, databaseWrites, activationIssues, grantDisabledReason,
+  saving, configError, loadDetail, capabilityLabel, savePluginGrants, copyDigest,
 } = usePluginDetail(id, emit)
 </script>
 
@@ -27,22 +20,22 @@ const {
   <n-modal
     :show="id !== null"
     preset="card"
-    style="width: min(730px, calc(100vw - 28px)); height: min(660px, calc(100dvh - 32px)); border-radius: 14px"
+    style="width: min(730px, calc(100vw - 28px)); height: min(660px, calc(100dvh - 32px)); border-radius: 14px; --detail-gutter: min(4vw, 22px)"
     aria-label="插件详情"
     :bordered="false"
     :segmented="{ footer: true }"
     :closable="!saving"
     :mask-closable="!saving"
     :close-on-esc="!saving"
-    header-style="padding: 22px 22px 10px"
-    content-style="min-height: 0; padding: 0 22px; display: flex; flex-direction: column"
-    footer-style="padding: 14px 22px"
+    header-style="padding: 22px var(--detail-gutter) 10px"
+    content-style="min-height: 0; padding: 0; display: flex; flex-direction: column"
+    footer-style="padding: 14px var(--detail-gutter)"
     @update:show="id = null"
   >
     <template #header>
       <n-el v-if="detail" class="heading">
         <PluginIdentity :plugin="detail.installation" />
-        <PluginStatus :enabled="detail.installation.enabled" />
+        <PluginStatus class="status" :enabled="detail.installation.enabled" />
       </n-el>
       <span v-else>插件详情</span>
     </template>
@@ -53,7 +46,7 @@ const {
       <template #footer><n-button secondary @click="loadDetail">重试</n-button></template>
     </n-result>
     <n-el v-else-if="detail" class="detail-body">
-      <n-tabs v-model:value="section" type="line" size="small" role="tablist" aria-label="插件详情栏目">
+      <n-tabs v-model:value="section" class="detail-tabs" type="line" size="small" role="tablist" aria-label="插件详情栏目">
         <n-tab name="grants" role="tab" tabindex="0" :aria-selected="section === 'grants'"
           @keydown.enter.space.prevent="section = 'grants'">{{ canGrant ? '权限设置' : '权限清单' }}</n-tab>
         <n-tab name="operations" role="tab" tabindex="0" :aria-selected="section === 'operations'"
@@ -63,30 +56,23 @@ const {
       </n-tabs>
       <n-scrollbar :key="section" style="min-height: 0; flex: 1">
         <div v-if="section === 'grants'" class="panel">
-          <n-flex v-if="detail.manifest.runtime === 'java'" align="center">
-            <n-tag size="small" :bordered="false" :type="detail.processId ? 'success' : detail.installation.enabled ? 'error' : 'default'">
-              {{ detail.processId ? '运行中 · PID ' + detail.processId : detail.installation.enabled ? '进程未就绪' : '未启用' }}
-            </n-tag>
-            <n-text depth="3">Java · {{ Object.keys(detail.manifest.pages ?? {}).length }} 个页面 · {{ Object.keys(detail.manifest.migrations ?? {}).length }} 项迁移</n-text>
-            <n-button text type="primary" :disabled="saving" @click="loadDetail">重新检查</n-button>
+          <n-flex v-if="detail.manifest.runtime === 'java'" align="center" :size="[10, 6]">
+            <n-text depth="3" class="runtime-summary">
+              <AppIcon name="cpu" /> Java · {{ Object.keys(detail.manifest.pages ?? {}).length }} 个页面 · {{ Object.keys(detail.manifest.migrations ?? {}).length }} 项迁移
+            </n-text>
+            <n-text v-if="detail.processId" depth="3">PID {{ detail.processId }}</n-text>
+            <n-text v-else-if="detail.installation.enabled" type="error">进程未就绪</n-text>
+            <n-button text type="primary" class="refresh" :disabled="saving" @click="loadDetail">
+              <template #icon><AppIcon name="refresh-cw" /></template>重新检查
+            </n-button>
           </n-flex>
           <n-alert v-if="detail.runtimeError" type="error" title="上次运行异常">{{ detail.runtimeError }}</n-alert>
           <n-alert v-if="detail.retainedVersion" :type="detail.previousDigest ? 'warning' : 'info'" title="发现上次卸载时保留的数据">
             启用后将接回 {{ detail.retainedVersion }} 版的业务表和附件。原权限不会自动恢复。
-            <div v-if="detail.previousDigest" class="consent">
-              <n-checkbox v-model:checked="replaceAccepted" :disabled="saving || !canGrant">
-                安装包已变化，我确认允许当前版本接管原数据
-              </n-checkbox>
-            </div>
           </n-alert>
-          <n-alert v-else-if="detail.previousDigest" type="warning" title="切换活动版本">
-            当前版本 {{ detail.activeVersion }} 将在新版本就绪后停用。迁移期间本插件的请求可能短暂等待，已打开的页面需要重新加载。
+          <n-alert v-else-if="detail.previousDigest" type="info" title="其他版本正在运行">
+            保存权限不会切换版本。当前运行版本为 {{ detail.activeVersion }}。
             <div v-if="detail.activeGrants?.length">原授权：{{ detail.activeGrants.map(capabilityLabel).join('、') }}</div>
-            <div class="consent">
-              <n-checkbox v-model:checked="replaceAccepted" :disabled="saving || !canGrant">
-                确认从 {{ detail.activeVersion }} 切换到 {{ detail.installation.version }}
-              </n-checkbox>
-            </div>
           </n-alert>
           <n-alert v-if="activationIssues.length || detail.databaseIssue"
             :type="activationIssues.length ? 'warning' : 'info'">
@@ -100,9 +86,25 @@ const {
             </n-button>
           </n-alert>
 
+          <n-alert v-if="needsRiskConsent" type="warning" title="第三方插件未经官方核验" class="risk-notice">
+            <template #icon><AppIcon name="shield-alert" /></template>
+            {{ getPluginRiskNotice(detail) }}
+            <div v-if="canGrant" class="consent">
+              <n-checkbox v-model:checked="riskAccepted" :disabled="saving">
+                我已了解风险，同意运行此安装包
+              </n-checkbox>
+            </div>
+          </n-alert>
           <n-checkbox-group v-if="Object.keys(detail.manifest.capabilities).length"
             v-model:value="selectedGrants" :disabled="saving">
             <div class="grants">
+              <n-flex v-if="canGrant" align="center" justify="space-between" :size="6">
+                <strong>申请权限</strong>
+                <span role="status">
+                  <n-text v-if="missingGrants" type="warning">还需勾选 {{ missingGrants }} 项必需权限</n-text>
+                  <n-text v-else depth="3">已选择 {{ selectedGrants.length }} 项</n-text>
+                </span>
+              </n-flex>
               <div v-for="(cap, code) in detail.manifest.capabilities" :key="code" class="grant"
                 :class="{ selected: selectedGrants.includes(code) }" :title="code">
                 <n-checkbox v-if="canGrant" :value="code" class="grant-choice">
@@ -113,25 +115,16 @@ const {
                   <span class="grant-label">{{ capabilityLabel(code) }}</span>
                   <span class="reason">{{ cap.reason }}</span>
                 </div>
-                <n-tag size="small" :bordered="false" :type="cap.required ? 'info' : 'default'">
-                  {{ cap.required ? '必需' : '可选' }}
+                <n-tag v-if="cap.required" size="small" :bordered="false"
+                  :type="canGrant && !selectedGrants.includes(code) ? 'warning' : 'info'">
+                  必需
                 </n-tag>
+                <n-tag v-else size="small" :bordered="false">可选</n-tag>
               </div>
             </div>
           </n-checkbox-group>
           <n-empty v-else description="未申请权限" />
           <PluginDatabase v-if="detail.manifest.database" :manifest="detail.manifest" :writes="databaseWrites" />
-          <n-alert v-if="needsRiskConsent" type="warning" title="第三方插件未通过官方核验">
-            <template v-if="detail.manifest.capabilities['plugin.frontend']">
-              插件脚本会直接在后台运行，可读取页面内容和浏览器存储，并以当前登录用户的身份发起请求。请只启用可信来源的插件。
-            </template>
-            <template v-else>请先核对来源和权限范围，确认仅对当前安装包生效。</template>
-            <div v-if="canGrant" class="consent">
-              <n-checkbox v-model:checked="riskAccepted" :disabled="saving">
-                我已了解风险，同意运行此版本的插件
-              </n-checkbox>
-            </div>
-          </n-alert>
         </div>
         <div v-else-if="section === 'operations'" class="panel">
           <n-list v-if="Object.keys(detail.manifest.operations).length">
@@ -151,48 +144,26 @@ const {
           <n-empty v-else description="未声明操作" />
         </div>
         <div v-else class="panel">
-          <n-descriptions :column="2" label-placement="top" size="small">
-            <n-descriptions-item label="安装时间">{{ detail.installation.createTime }}</n-descriptions-item>
-            <n-descriptions-item label="包大小">{{ formatFileSize(detail.installation.packageSize) }}</n-descriptions-item>
-            <n-descriptions-item label="已授权能力">{{ detail.installation.grantedCapabilityCount }} 项</n-descriptions-item>
-            <n-descriptions-item label="来源">
-              {{ detail.installation.official ? '官方 GitHub 仓库已核验' : '未核验为官方包' }}
-            </n-descriptions-item>
-            <n-descriptions-item label="SHA-256" :span="2"><code>{{ detail.installation.sha256 }}</code></n-descriptions-item>
-            <n-descriptions-item v-for="(digest, file) in detail.manifest.migrations" :key="file" :label="String(file)" :span="2">
-              <code>{{ digest }}</code>
-            </n-descriptions-item>
-          </n-descriptions>
+          <PluginInstallationInfo :installation="detail.installation" :migrations="detail.manifest.migrations" @copy="copyDigest" />
         </div>
       </n-scrollbar>
     </n-el>
     <template v-if="detail" #footer>
       <n-el>
         <n-alert v-if="configError" type="error" class="save-error">{{ configError }}</n-alert>
-        <n-flex justify="space-between" align="center">
-          <n-flex :size="8">
-            <n-button v-if="user.hasPermission('system:plugin:uninstall')" type="error"
-              secondary :disabled="saving" @click="emit('uninstall', detail.installation)">
-              <template #icon><AppIcon name="trash-2" /></template>卸载
-            </n-button>
-            <n-button v-if="canConfigure && detail.installation.enabled" type="warning"
-              secondary :disabled="saving" @click="confirmDisable">停用</n-button>
-          </n-flex>
-          <n-flex :size="8" align="center">
-            <n-button v-if="canActivate && detail.installation.enabled && props.workspaceRoutes.has('/plugins/' + detail.installation.pluginId)" type="info"
-              secondary :disabled="saving" @click="emit('open', detail.installation)">
-              <template #icon><AppIcon name="external-link" /></template>打开插件
-            </n-button>
-            <template v-if="canGrant && section === 'grants'">
-              <n-text v-if="missingGrants" type="warning">还有 {{ missingGrants }} 项必需权限</n-text>
-              <n-text v-else-if="needsRiskConsent && !riskAccepted" type="warning">请确认第三方插件风险</n-text>
-              <n-button type="primary" class="whim-button--with-icon" :loading="saving" :disabled="enableDisabled" @click="enablePlugin">
-                <template #icon><AppIcon :name="detail.installation.enabled ? 'check' : 'power'" /></template>
-                {{ detail.retainedVersion ? '启用并恢复数据' : detail.previousDigest ? '切换版本' : detail.installation.enabled ? '保存授权' : '启用插件' }}
-              </n-button>
+        <n-flex justify="end" align="center">
+          <n-button :disabled="saving" @click="id = null">{{ canGrant && section === 'grants' ? '取消' : '关闭' }}</n-button>
+          <n-tooltip v-if="canGrant && section === 'grants'" :disabled="!grantDisabledReason" :to="false" placement="top-end">
+            <template #trigger>
+              <span class="submit-action">
+                <n-button type="primary" class="whim-button--with-icon" :loading="saving" :disabled="!!grantDisabledReason"
+                  :aria-description="grantDisabledReason" @click="savePluginGrants">
+                  <template #icon><AppIcon name="check" /></template>保存授权
+                </n-button>
+              </span>
             </template>
-            <n-button v-else :disabled="saving" @click="id = null">关闭</n-button>
-          </n-flex>
+            {{ grantDisabledReason }}
+          </n-tooltip>
         </n-flex>
       </n-el>
     </template>
@@ -207,11 +178,19 @@ const {
   margin-right: 12px;
 }
 
+.status {
+  margin-inline-start: auto;
+}
+
 .loading-state {
   display: grid;
   flex: 1;
   min-height: 0;
   place-items: center;
+}
+
+.detail-tabs, .load-error {
+  padding-inline: var(--detail-gutter);
 }
 
 .load-error {
@@ -236,7 +215,15 @@ const {
 }
 
 .panel {
-  padding: 16px 2px 20px;
+  padding: 16px calc(var(--detail-gutter) + 2px) 20px;
+}
+
+.refresh {
+  margin-inline-start: auto;
+}
+
+.risk-notice {
+  border-radius: 8px;
 }
 
 .grants {
@@ -282,7 +269,19 @@ const {
   margin-bottom: 12px;
 }
 
-code {
-  user-select: all;
+.submit-action {
+  display: flex;
+}
+
+@media (max-width: 500px) {
+  .runtime-summary {
+    order: 1;
+    width: 100%;
+  }
+
+  .heading {
+    gap: 6px;
+    margin-right: 6px;
+  }
 }
 </style>

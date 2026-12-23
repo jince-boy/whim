@@ -1,10 +1,12 @@
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import type { FormInst, TreeSelectOption } from 'naive-ui'
+import { useDictStore } from '@/stores/modules/dict'
 import { MenuType, type MenuFormProps, type MenuSave, type MenuItem } from './types'
 import { createMenuRules } from './rule'
 
 /** 维护独立草稿，父级选择与类型联动遵循后端的层级和内置菜单约束。 */
 export function useMenuForm(props: MenuFormProps) {
+  const dictionary = useDictStore()
   const formRef = useTemplateRef<FormInst>('formRef')
   const defaults: MenuSave = {
     parentId: '0',
@@ -38,8 +40,7 @@ export function useMenuForm(props: MenuFormProps) {
       : undefined
   })
   const parentOptions = computed<TreeSelectOption[]>(() => {
-    const disabledLabel =
-      props.dictionaryOptions.statuses.find((item) => item.value === 1)?.label ?? '1'
+    const disabledLabel = dictionary.getDictData('sys_common_status', 1).label
     /** 排除自身和后代，启用节点不能挂在停用分支下。 */
     function filter(nodes: MenuItem[], disabledAncestor = false): TreeSelectOption[] {
       return nodes.flatMap((node) => {

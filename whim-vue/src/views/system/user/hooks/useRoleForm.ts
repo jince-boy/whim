@@ -1,7 +1,8 @@
 import { computed, h, ref, useTemplateRef, watch } from 'vue'
-import { NTag, NText, type DataTableColumns, type FormInst } from 'naive-ui'
+import { NText, type DataTableColumns, type FormInst } from 'naive-ui'
 import { useDataTable } from '@/components/dataTable'
 import { useDictStore } from '@/stores/modules/dict'
+import { renderDictionaryTag } from '@/utils/dictionary'
 import { roleRules } from './rule'
 import type { RoleFormModel, RoleFormProps, UserRoleFilter, UserRoleOption } from './types'
 
@@ -29,10 +30,8 @@ export function useRoleForm(props: RoleFormProps) {
       title: '状态',
       key: 'status',
       align: 'center',
-      render: (row) => {
-        const status = dictionary.getDictData('sys_common_status', row.status)
-        return h(NTag, { bordered: false, type: status.listClass }, () => status.label)
-      },
+      render: (row) =>
+        renderDictionaryTag(dictionary.getDictData('sys_common_status', row.status)),
     },
   ]
   const [registerTable, table] = useDataTable<UserRoleOption, UserRoleFilter>({

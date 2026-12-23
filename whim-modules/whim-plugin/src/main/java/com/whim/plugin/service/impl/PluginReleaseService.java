@@ -114,6 +114,7 @@ public class PluginReleaseService {
             if (switching) {
                 installations.lambdaUpdate().eq(InstalledPlugin::getId, current.getId())
                         .set(InstalledPlugin::getActivePluginId, null).set(InstalledPlugin::getEnabled, false)
+                        .set(InstalledPlugin::getSavedGrants, current.getRuntimeGrants())
                         .set(InstalledPlugin::getRuntimeGrants, "[]").set(InstalledPlugin::getGrantedCapabilityCount, 0)
                         .set(InstalledPlugin::getRuntimePage, null).update(new InstalledPlugin());
             }
@@ -129,6 +130,7 @@ public class PluginReleaseService {
             // 同一摘要再次启用也轮换授权标识，旧标签页不能跨停用边界提交。
             boolean updated = installations.lambdaUpdate().eq(InstalledPlugin::getId, plugin.getId())
                     .set(InstalledPlugin::getActivePluginId, pluginId).set(InstalledPlugin::getEnabled, true)
+                    .set(InstalledPlugin::getSavedGrants, null)
                     .set(InstalledPlugin::getRuntimeGrants, mapper.writeValueAsString(change.getGrants()))
                     .set(InstalledPlugin::getGrantedCapabilityCount, change.getGrants().size())
                     .set(InstalledPlugin::getRuntimePage, IdUtils.uuid32())
@@ -140,7 +142,7 @@ public class PluginReleaseService {
             if (!updated) {
                 throw new ServiceException("提交插件启用记录失败");
             }
-            menus.updatePluginMenus(pluginId, mapper.readTree(plugin.getManifest()), true);
+            menus.updatePluginMenus(plugin, mapper.readTree(plugin.getManifest()), true);
             publishAfterCommit(archive, current == null ? null : current.getSha256());
         } catch (IOException exception) {
             rememberFailure(plugin, "安装包读取或运行器启动失败");

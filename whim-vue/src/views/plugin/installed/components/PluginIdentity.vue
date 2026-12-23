@@ -1,17 +1,23 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
 import AppIcon from '@/components/appIcon/AppIcon.vue'
 import type { InstalledPlugin, MarketPlugin } from '../hooks/types'
 
 const props = defineProps<{
   plugin: InstalledPlugin | MarketPlugin
+  compact?: boolean
 }>()
+
+const failedLogo = ref<string>()
+const logo = computed(() => props.plugin.logo !== failedLogo.value ? props.plugin.logo : undefined)
+const initials = computed(() => Array.from(props.plugin.name.trim())[0]?.toUpperCase() || '?')
 </script>
 
 <template>
-  <div class="identity">
-    <div class="package-icon" aria-hidden="true">
-      <AppIcon name="package" :size="28" :stroke-width="1.7" />
-    </div>
+  <div class="identity" :class="{ compact: props.compact }">
+    <img v-if="logo" class="plugin-logo" :src="logo" alt="" decoding="async" loading="lazy"
+      referrerpolicy="no-referrer" @error="failedLogo = logo" />
+    <span v-else class="plugin-logo placeholder" aria-hidden="true">{{ initials }}</span>
     <div class="identity-text">
       <div class="title-line">
         <span class="plugin-name"><n-ellipsis>{{ props.plugin.name }}</n-ellipsis></span>
@@ -44,18 +50,23 @@ const props = defineProps<{
   font-weight: var(--font-weight);
 }
 
-.package-icon {
-  display: grid;
-  place-items: center;
+.plugin-logo {
+  display: block;
+  object-fit: contain;
   flex: none;
   width: 52px;
   height: 52px;
   border-radius: 14px;
-  color: #fff;
-  background:
-    linear-gradient(135deg, #ffffff30, transparent 56%),
-    linear-gradient(145deg, #18bb8c, #008466);
-  box-shadow: inset 0 1px 1px #ffffff45, inset 0 -2px 4px #003b3420;
+}
+
+.placeholder {
+  display: grid;
+  place-items: center;
+  color: var(--primary-color);
+  background: color-mix(in srgb, var(--primary-color) 12%, transparent);
+  font-size: 22px;
+  font-weight: var(--font-weight-strong);
+  line-height: 1;
 }
 
 .identity-text, .plugin-name {
@@ -82,12 +93,28 @@ const props = defineProps<{
   min-width: 0;
 }
 
+.compact {
+  gap: 10px;
+}
+
+.compact .plugin-logo {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  font-size: 18px;
+}
+
+.compact .source {
+  margin-top: 1px;
+  font-size: 13px;
+}
+
 @media (max-width: 480px) {
   .identity {
     gap: 8px;
   }
 
-  .package-icon {
+  .plugin-logo {
     width: 40px;
     height: 40px;
     border-radius: 11px;

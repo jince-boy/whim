@@ -1,8 +1,9 @@
 import { computed, h } from 'vue'
-import { NSpace, NTag, type DataTableColumns } from 'naive-ui'
+import { NSpace, type DataTableColumns } from 'naive-ui'
 import { TableAction, useDataTable } from '@/components/dataTable'
 import { useFormDialog } from '@/components/formDialog'
 import { useDictStore } from '@/stores/modules/dict'
+import { renderDictionaryTag } from '@/utils/dictionary'
 import { usePermissionStore } from '@/stores/modules/permission'
 import { useUserStore } from '@/stores/modules/user'
 import HomePageForm from '../form.vue'
@@ -40,10 +41,8 @@ export function useHomePage() {
       {
         title: '状态',
         key: 'status',
-        render: (row) => {
-          const status = dictionary.getDictData('sys_common_status', row.status)
-          return h(NTag, { type: status.listClass, bordered: false }, () => status.label)
-        },
+        render: (row) =>
+          renderDictionaryTag(dictionary.getDictData('sys_common_status', row.status)),
       },
     ]
     if (can('update') || can('delete')) {

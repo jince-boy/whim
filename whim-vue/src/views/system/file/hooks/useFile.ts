@@ -1,16 +1,17 @@
 import { computed, h, ref } from 'vue'
-import dayjs from 'dayjs'
 import { NSpace, NTag, type DataTableColumns } from 'naive-ui'
 import { TableAction, useDataTable } from '@/components/dataTable'
 import { useFormDialog } from '@/components/formDialog'
 import { useUserStore } from '@/stores/modules/user'
 import { useDictStore } from '@/stores/modules/dict'
+import { formatDateRange, getDateRangeParams } from '@/utils/dateTime'
+import { renderDictionaryTag } from '@/utils/dictionary'
+import { formatFileSize } from '@/utils/file'
 import { message } from '@/plugins'
 import StorageForm from '../form.vue'
 import FileThumbnail from '../components/FileThumbnail.vue'
 import * as api from './api'
 import { useFileUpload } from './useFileUpload'
-import { formatFileSize as formatSize } from '../utils'
 import type { FileItem, FileQuery, StorageItem } from './types'
 
 /** 文件及存储配置共用一个页面，各操作遵循独立功能权限。 */
@@ -50,7 +51,7 @@ export function useFile() {
     { title: '文件名称', key: 'fileName', ellipsis: { tooltip: true } },
     { title: '原文件名称', key: 'originalName', ellipsis: { tooltip: true } },
     { title: '文件后缀', key: 'fileSuffix', render: (row) => row.fileSuffix || '—' },
-    { title: '大小', key: 'fileSize', render: (row) => formatSize(row.fileSize) },
+    { title: '大小', key: 'fileSize', render: (row) => formatFileSize(row.fileSize) },
     { title: '文件类型', key: 'contentType', ellipsis: { tooltip: true } },
     {
       title: '上传途径',
@@ -59,17 +60,14 @@ export function useFile() {
       render: (row) => {
         if (!row.uploadSource) return '—'
         const item = dictionary.getDictData('sys_file_upload_source', row.uploadSource)
-        return h(NTag, { size: 'small', bordered: false, type: item.listClass }, () => item.label)
+        return renderDictionaryTag(item, 'small')
       },
     },
     { title: '存储配置', key: 'storageName', ellipsis: { tooltip: true } },
     {
       title: '存储类型',
       key: 'platform',
-      render: (row) => {
-        const item = platformLabel(row.platform)
-        return h(NTag, { size: 'small', bordered: false, type: item.listClass }, () => item.label)
-      },
+      render: (row) => renderDictionaryTag(platformLabel(row.platform), 'small'),
     },
     {
       title: '上传人',
@@ -118,8 +116,7 @@ export function useFile() {
         fileName: query.fileName.trim(),
         originalName: query.originalName.trim(),
         fileSuffix: query.fileSuffix.trim(),
-        startTime: dateRange ? dayjs(dateRange[0]).format('YYYY-MM-DD HH:mm:ss') : undefined,
-        endTime: dateRange ? dayjs(dateRange[1]).format('YYYY-MM-DD HH:mm:ss') : undefined,
+        ...getDateRangeParams(dateRange),
       }),
     immediate: canView.value,
     search: {
@@ -161,10 +158,7 @@ export function useFile() {
         {
           key: 'dateRange',
           label: '上传时间',
-          format: (values) =>
-            values.dateRange
-              ?.map((time) => dayjs(time).format('YYYY-MM-DD HH:mm:ss'))
-              .join(' 至 ') ?? '',
+          format: (values) => formatDateRange(values.dateRange),
         },
       ],
     },
@@ -388,7 +382,7 @@ export function useFile() {
     deleting,
     downloadingId,
     selectedFiles,
-    formatSize,
+    formatSize: formatFileSize,
     addStorage,
     removeSelectedFiles,
   }

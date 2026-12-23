@@ -58,6 +58,7 @@ public class PluginRuntimeService {
     private final PluginDatabasePolicy policy;
     private final PluginDatabaseGateway gateway;
     private final PluginCatalogService catalog;
+    private final PluginRiskConsentService riskConsents;
     private final AuthenticationContext authentication;
     private final JsonMapper mapper;
     private final PluginAttachmentStore attachments;
@@ -66,49 +67,69 @@ public class PluginRuntimeService {
     private final PluginOrganizationService organization;
 
     /**
-     * 在同一事务中启停版本、变更管理员同意的能力并登记角色操作。
+     * 在同一事务中保存权限或切换插件状态，运行授权和风险确认一同提交。
      *
      * @param change 安装记录、目标状态和所选能力
      */
     @Lock4j(name = "system:organization")
     @Transactional(rollbackFor = Exception.class)
     public void configurePlugin(PluginActivationDTO change) {
+        if (change.isStatusOnly() && change.isGrantsOnly()) {
+            throw new IllegalArgumentException("切换状态与保存权限不能同时操作");
+        }
         // 在取得安装行写锁前读取官方清单。停用和已明确确认的第三方包无需等待外部仓库。
         String accepted = change.getAcceptedRiskSha256();
-        Map<String, String> digests = change.getEnabled() && accepted == null ? catalog.getOfficialDigests() : Map.of();
+        boolean disabling = !change.isGrantsOnly() && !change.getEnabled();
+        Map<String, String> digests = !disabling && accepted == null ? catalog.getOfficialDigests() : Map.of();
         InstalledPlugin plugin = installations.lambdaQuery().eq(InstalledPlugin::getId, change.getId())
                 .last("FOR UPDATE").one();
         if (plugin == null) {
             throw new IllegalArgumentException("安装记录不存在");
         }
+        // 列表开关不能重启正在运行的版本，也不能把并发修改前的权限重新写回。
+        if (change.isStatusOnly()) {
+            if (change.getEnabled().equals(plugin.getEnabled())) {
+                return;
+            }
+            if (change.getEnabled()) {
+                Set<String> saved = plugin.getSavedGrants() == null ? Set.of()
+                        : mapper.readTree(plugin.getSavedGrants()).valueStream()
+                                .map(JsonNode::asString).collect(Collectors.toUnmodifiableSet());
+                if (!saved.equals(change.getGrants())) {
+                    throw new IllegalArgumentException("插件权限已变化，请刷新后再启用");
+                }
+            }
+        }
+        // 管理窗口不负责启停。检查时持有安装行写锁，防止过期表单恢复已停用的版本。
+        if (change.isGrantsOnly() && !change.getEnabled().equals(plugin.getEnabled())) {
+            throw new IllegalArgumentException("插件状态已变化，请刷新详情后重新保存权限");
+        }
         JsonNode manifest = mapper.readTree(plugin.getManifest());
         boolean javaPackage = "java".equals(plugin.getPackageKind());
-        if (!change.getEnabled()) {
+        if (disabling) {
             if (!plugin.getEnabled()) {
                 return;
             }
             installations.lambdaUpdate().eq(InstalledPlugin::getId, plugin.getId())
                     .set(InstalledPlugin::getEnabled, false).set(InstalledPlugin::getActivePluginId, null)
                     .set(InstalledPlugin::getRuntimePage, null)
+                    .set(InstalledPlugin::getSavedGrants, plugin.getRuntimeGrants())
                     .set(InstalledPlugin::getRuntimeGrants, "[]").set(InstalledPlugin::getGrantedCapabilityCount, 0)
                     .update(new InstalledPlugin());
             if (javaPackage) {
                 releases.stopAfterCommit(plugin);
-                menus.updatePluginMenus(plugin.getPluginId(), manifest, false);
+                menus.updatePluginMenus(plugin, manifest, false);
                 return;
             }
             worker.stopAfterCommit(plugin.getId());
             if (manifest.has("frontendEntry") || manifest.path("manifestVersion").asInt(0) == 2) {
-                menus.updatePluginMenus(plugin.getPluginId(), manifest, false);
+                menus.updatePluginMenus(plugin, manifest, false);
             }
             return;
         }
-        // 安装只能保存归档。首次授予任何宿主能力前，由有配置权限的操作者确认当前这一份归档。
-        if (accepted != null && !accepted.equals(plugin.getSha256())) {
-            throw new AccessDeniedException("确认的安装包与当前版本不一致，请刷新详情后重新确认");
-        }
-        if (accepted == null && !plugin.matchesOfficialPackage(digests)) {
-            throw new AccessDeniedException("未核验为官方插件，请刷新详情并确认第三方插件运行风险");
+        // 已有确认仅对同一操作者、同一次安装和同一份归档有效，不替代逐项能力校验。
+        if (accepted != null || !plugin.matchesOfficialPackage(digests)) {
+            riskConsents.confirmPluginRisk(plugin, accepted);
         }
         if (!javaPackage) {
             policy.validateManifest(manifest);
@@ -124,17 +145,27 @@ public class PluginRuntimeService {
                 || !plugin.getVersion().equals(manifest.get("version").asString())) {
             throw new AccessDeniedException("插件标识或版本与安装包不一致");
         }
+        if (!javaPackage && grants.contains("plugin.storage")) {
+            gateway.verifyTables(plugin.getSha256(), manifest);
+        }
+        // 停用期间只保存下次启用的选择，不启动代码、迁移业务表或注册菜单。
+        if (change.isGrantsOnly() && !plugin.getEnabled()) {
+            if (!installations.lambdaUpdate().eq(InstalledPlugin::getId, plugin.getId())
+                    .set(InstalledPlugin::getSavedGrants, mapper.writeValueAsString(grants))
+                    .update(new InstalledPlugin())) {
+                throw new ServiceException("保存插件权限设置失败");
+            }
+            return;
+        }
         if (javaPackage) {
             releases.activate(plugin, change);
             return;
-        }
-        if (grants.contains("plugin.storage")) {
-            gateway.verifyTables(plugin.getSha256(), manifest);
         }
         worker.preparePlugin(plugin, manifest);
         try {
             installations.lambdaUpdate().eq(InstalledPlugin::getId, plugin.getId())
                     .set(InstalledPlugin::getActivePluginId, plugin.getPluginId()).set(InstalledPlugin::getEnabled, true)
+                    .set(InstalledPlugin::getSavedGrants, null)
                     .set(InstalledPlugin::getRuntimeGrants, mapper.writeValueAsString(grants))
                     .set(InstalledPlugin::getGrantedCapabilityCount, grants.size())
                     // 保存授权时的清单快照，任何清单变更均需重新核验安装包和审批。
@@ -143,7 +174,7 @@ public class PluginRuntimeService {
         } catch (DuplicateKeyException exception) {
             throw new IllegalArgumentException("请先停用该插件的其他版本", exception);
         }
-        menus.updatePluginMenus(plugin.getPluginId(), manifest, true);
+        menus.updatePluginMenus(plugin, manifest, true);
     }
 
     /**
@@ -183,7 +214,7 @@ public class PluginRuntimeService {
         if (!hasOtherVersion) {
             menus.deletePluginMenus(plugin.getPluginId());
         } else if (plugin.getEnabled()) {
-            menus.updatePluginMenus(plugin.getPluginId(), mapper.readTree(plugin.getManifest()), false);
+            menus.updatePluginMenus(plugin, mapper.readTree(plugin.getManifest()), false);
         }
         if ("java".equals(plugin.getPackageKind())) {
             releases.stopAfterCommit(plugin);
@@ -199,6 +230,8 @@ public class PluginRuntimeService {
                 .set(plugin.ownsBusinessTables(), InstalledPlugin::getDataState, purge ? "purging" : "retained")
                 .set(InstalledPlugin::getActivePluginId, null).set(InstalledPlugin::getEnabled, false)
                 .set(InstalledPlugin::getRuntimePage, null)
+                .set(InstalledPlugin::getLogoPng, null)
+                .set(InstalledPlugin::getSavedGrants, null)
                 .set(InstalledPlugin::getRuntimeGrants, null).set(InstalledPlugin::getGrantedCapabilityCount, 0)
                 .update(new InstalledPlugin());
         if (!installations.removeById(id)) {

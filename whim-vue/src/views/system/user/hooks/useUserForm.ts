@@ -3,6 +3,7 @@ import type { FormInst, SelectOption } from 'naive-ui'
 import { useDictStore } from '@/stores/modules/dict'
 import { useUserStore } from '@/stores/modules/user'
 import { useAvatarImages } from '@/hooks/useAvatarImages'
+import { getAvatarFileError } from '@/utils/file'
 import { useDeptOptions } from '@/views/system/dept/hooks/useDeptOptions'
 import { fetchPostPage } from '@/views/system/post/hooks/api'
 import type { PostItem } from '@/views/system/post/hooks/types'
@@ -58,12 +59,9 @@ export function useUserForm(props: UserFormProps) {
     const file = input.files?.[0]
     input.value = ''
     if (!file) return
-    if (!['image/jpeg', 'image/png', 'image/gif'].includes(file.type)) {
-      message.error('头像仅支持JPG、PNG或GIF图片')
-      return
-    }
-    if (!file.size || file.size > 5 * 1024 * 1024) {
-      message.error('头像图片不能为空且不能超过5MB')
+    const error = getAvatarFileError(file)
+    if (error) {
+      message.error(error)
       return
     }
     avatarCropFile.value = file

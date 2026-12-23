@@ -71,6 +71,13 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-jar-plugin</artifactId>
                 <executions>
+                    <!-- Shade 会替换主包，增量打包时必须从本模块的编译产物重新生成原始 JAR。 -->
+                    <execution>
+                        <id>default-jar</id>
+                        <configuration>
+                            <forceCreation>true</forceCreation>
+                        </configuration>
+                    </execution>
                     <execution>
                         <id>package-worker-framework</id>
                         <phase>package</phase>
@@ -106,13 +113,43 @@
                                     <excludes>
                                         <exclude>module-info.class</exclude>
                                         <exclude>META-INF/versions/**/module-info.class</exclude>
+                                        <!-- 启动清单由下方的 ManifestResourceTransformer 统一生成。 -->
+                                        <exclude>META-INF/MANIFEST.MF</exclude>
                                         <exclude>META-INF/*.SF</exclude>
                                         <exclude>META-INF/*.RSA</exclude>
                                         <exclude>META-INF/*.DSA</exclude>
                                     </excludes>
                                 </filter>
+                                <!-- 两版 jackson-core 的许可证内容相同，保留 Jackson 3 中的完整副本。 -->
+                                <filter>
+                                    <artifact>com.fasterxml.jackson.core:jackson-core</artifact>
+                                    <excludes>
+                                        <exclude>META-INF/LICENSE</exclude>
+                                        <exclude>META-INF/FastDoubleParser-LICENSE</exclude>
+                                        <exclude>META-INF/FastDoubleParser-ThirdParty-LICENSE</exclude>
+                                        <exclude>META-INF/Schubfach-LICENSE</exclude>
+                                    </excludes>
+                                </filter>
+                                <!-- 同版本的 jackson-core 已包含 annotations 和 databind 的许可及声明全文。 -->
+                                <filter>
+                                    <artifact>com.fasterxml.jackson.core:jackson-annotations</artifact>
+                                    <excludes>
+                                        <exclude>META-INF/LICENSE</exclude>
+                                        <exclude>META-INF/NOTICE</exclude>
+                                    </excludes>
+                                </filter>
+                                <filter>
+                                    <artifact>*:jackson-databind</artifact>
+                                    <excludes>
+                                        <exclude>META-INF/LICENSE</exclude>
+                                        <exclude>META-INF/NOTICE</exclude>
+                                    </excludes>
+                                </filter>
                             </filters>
                             <transformers combine.self="override">
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.AppendingTransformer">
+                                    <resource>META-INF/NOTICE</resource>
+                                </transformer>
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
                                     <mainClass>com.whim.plugin.worker.PluginWorker</mainClass>
                                     <manifestEntries>
