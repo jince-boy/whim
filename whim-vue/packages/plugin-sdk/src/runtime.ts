@@ -19,7 +19,7 @@ import {
 } from 'naive-ui'
 import { RequestMethod, type ApiResponse } from '@/api/contract'
 import { currentContext, currentMessage, useThemeStore } from './context'
-import { type PluginBridge, type PluginMount } from './protocol'
+import { type PluginBridge, type PluginMount, type PluginNotice } from './protocol'
 import './style.css'
 
 export interface PluginAppOptions {
@@ -53,7 +53,19 @@ export async function request<T = unknown>(
   return active.request(method, url, params ?? data ?? {}, file, signal) as Promise<ApiResponse<T>>
 }
 
-/** 导出原生页面入口，在宿主提供的 DOM 中创建独立 Vue 应用并复用后台文档的弹层。 */
+/** 只将纯文本通知交给宿主展示，禁止跨文档传递渲染函数。 */
+export function notifyHost(level: PluginNotice, content: string) {
+  if (!active) throw new Error('插件页面尚未挂载')
+  active.notify(level, content)
+}
+
+/** 由宿主标明插件来源并显示纯文本确认框，业务提交仍由调用方执行。 */
+export async function confirmWithHost(content: string): Promise<boolean> {
+  if (!active) throw new Error('插件页面尚未挂载')
+  return active.confirm(content)
+}
+
+/** 在沙箱文档中创建 Vue 应用，表单、焦点和校验始终由本页面管理。 */
 export function definePluginApp(options: PluginAppOptions): PluginMount {
   return (container, bridge) => {
     const { context } = bridge

@@ -24,7 +24,7 @@ public final class PluginDevelopment {
         digest = System.getProperty("whim.development.trustedDigest", "");
         debug = Boolean.getBoolean("whim.development.debugOwnCode");
         if (!digest.matches("[a-f0-9]{64}") || !"127.0.0.1".equals(environment.getProperty("server.address"))
-                || !"http://localhost:5173".equals(environment.getProperty("whim.plugin.admin-origin"))) {
+                || !"http://localhost:5173".equals(System.getProperty("whim.development.adminOrigin"))) {
             throw new IllegalArgumentException("开发模式仅允许回环监听、指定本机管理端和一个已确认的本地工程摘要");
         }
     }

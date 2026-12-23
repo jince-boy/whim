@@ -32,6 +32,7 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class PluginReleasePolicy {
     private static final String DATABASE_REASON = "启用时执行本版本的表结构迁移，运行期间可读写该插件的专属业务表";
+    private static final String FRONTEND_REASON = "在隔离工作区显示插件页面，可处理输入内容、所选文件和已授权操作的结果";
     private final PluginRuntimeProperties properties;
     private final JsonMapper mapper = JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
             DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY, DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
@@ -82,10 +83,10 @@ public class PluginReleasePolicy {
         if (!migrations.isEmpty()) {
             capabilities.putObject("plugin.database").put("required", true).put("reason", DATABASE_REASON);
         }
-        // 由宿主生成必需授权，安装包不能删除或改写原生代码的风险提示。
+        // 由宿主生成必需授权，安装包不能删除或改写页面的数据使用提示。
         if (!archive.getPages().isEmpty()) {
             capabilities.putObject("plugin.frontend").put("required", true)
-                    .put("reason", "页面脚本与后台共享文档和登录环境，可读取页面和浏览器存储，并以登录用户身份发起请求");
+                    .put("reason", FRONTEND_REASON);
         }
         if (capabilities.size() > 32) {
             throw new IllegalArgumentException("插件申请的能力超过上限");
@@ -151,13 +152,18 @@ public class PluginReleasePolicy {
     }
 
     /**
-     * 兼容旧版宿主自动写入的数据库能力说明，其他清单字段仍须完整匹配原包。
+     * 兼容旧版宿主写入的能力说明，其他清单字段仍须完整匹配原包。
      *
      * @param plugin 已安装的 Java 插件
      * @return 可用于展示和验包的安装清单
      */
     public JsonNode getInstalledManifest(InstalledPlugin plugin) {
         JsonNode manifest = mapper.readTree(plugin.getManifest());
+        JsonNode frontend = manifest.path("capabilities").path("plugin.frontend");
+        if (frontend instanceof ObjectNode capability
+                && "页面脚本与后台共享文档和登录环境，可读取页面和浏览器存储，并以登录用户身份发起请求".equals(capability.path("reason").asString(""))) {
+            capability.put("reason", FRONTEND_REASON);
+        }
         JsonNode database = manifest.path("capabilities").path("plugin.database");
         if (!manifest.path("migrations").isEmpty() && database instanceof ObjectNode capability
                 && "读写本插件的独立数据库并执行已审查的结构迁移".equals(capability.path("reason").asString(""))) {

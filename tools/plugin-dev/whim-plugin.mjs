@@ -168,9 +168,9 @@ function serve() {
   }
   const parameters = host ? [
     '-Dwhim.development.trustedDigest=' + digest(archive()),
+    '-Dwhim.development.adminOrigin=http://localhost:5173',
     '-Dwhim.development.debugOwnCode=' + args.includes('--debug-own-code'),
     '-jar', resolve(jar), '--spring.profiles.active=dev,pluginLocal', '--server.address=127.0.0.1', '--server.port=' + hostPort,
-    '--whim.plugin.admin-origin=http://localhost:5173', '--whim.plugin.site-origin=http://{digest}.localhost:8090',
   ] : ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', '5174', '--strictPort']
   if (host && args.includes('--debug-own-code')) console.warn('仅调试你信任的自有代码，进程使用本机开发者权限，IDE 地址 127.0.0.1:5005')
   const child = spawn(host ? java : process.execPath, parameters, {
@@ -232,7 +232,7 @@ try {
         requireValue(existsSync('frontend/dist/style.css') &&
           Object.values(json(registration).pages).every(page =>
             existsSync('frontend/dist/' + page.entry.slice('frontend/'.length))),
-        '未生成原生页面入口或样式，请检查插件前端 SDK 和 Vite 配置')
+        '未生成插件页面入口或样式，请检查插件前端 SDK 和 Vite 配置')
         maven('package')
         const path = archive()
         const hash = digest(path)

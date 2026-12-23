@@ -21,12 +21,6 @@ management:
     health:
       show-details: always
 
-whim:
-  plugin:
-    # 本地后台直接挂载原生页面，按归档摘要从对应资源域名加载模块和样式。
-    admin-origin: ${WHIM_PLUGIN_ADMIN_ORIGIN:http://localhost:3000}
-    site-origin: ${WHIM_PLUGIN_SITE_ORIGIN:http://{digest}.localhost:${whim.plugin.site-port}}
-
 decorator:
   datasource:
     p6spy:

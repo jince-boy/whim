@@ -37,9 +37,13 @@ export interface PluginAccess {
 
 export type PluginContext = PluginIdentity & PluginAccess
 
-/** 宿主仅提供当前页面的业务请求入口，组件和路由由插件自己管理。 */
+export type PluginNotice = 'success' | 'info' | 'warning' | 'error'
+
+/** 宿主只接受已授权操作和纯文本通知，组件和路由由插件自己管理。 */
 export interface PluginBridge {
   context: PluginContext
+  notify: (level: PluginNotice, content: string) => void
+  confirm: (content: string) => Promise<boolean>
   request: (
     method: RequestMethod,
     path: string,
@@ -69,19 +73,6 @@ export function isOperation(value: PluginOperation): boolean {
   return (
     Object.values(RequestMethod).includes(value.method as RequestMethod) &&
     /^(?:\/[a-z][a-zA-Z0-9]{0,63}){1,16}$/.test(value.path)
-  )
-}
-
-export function isOrigin(origin: string, digest: string): boolean {
-  const url = new URL(origin)
-  if (origin === 'http://127.0.0.1:5174')
-    return ['localhost', '127.0.0.1'].includes(location.hostname)
-  return (
-    url.origin === origin &&
-    url.origin !== location.origin &&
-    url.hostname.startsWith(digest.slice(0, 40) + '.') &&
-    (url.protocol === 'https:' ||
-      (url.protocol === 'http:' && url.hostname.endsWith('.localhost')))
   )
 }
 

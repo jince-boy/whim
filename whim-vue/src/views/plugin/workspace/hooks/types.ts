@@ -1,12 +1,12 @@
 import type { PluginRegistration } from '../../../../../packages/plugin-sdk/src/protocol'
 
 export interface JavaWorkspace {
-  pageFormat: 'whim.java'
+  pageFormat: 'whim.sandbox'
   name: string
   version: string
   revision: string
   activation: string
-  origin: string
+  resourceBase: string
   registration: PluginRegistration
 }
 

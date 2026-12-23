@@ -102,9 +102,6 @@ public class PluginReleaseService {
         }
         try {
             JavaPluginPackage archive = getArchive(plugin, change.getGrants());
-            if (!archive.getPages().isEmpty()) {
-                site.prepare(plugin.getSha256());
-            }
             // 请求与升级持有同一行锁。此时原进程的管道已经空闲，后台线程无权独立连接数据库。
             JavaGrant grant = startPlugin(archive, change.getGrants(), owner);
             String identity = grant.getDatabase() == null ? null : migrations.getIdentity(grant.getDatabase());
@@ -372,9 +369,6 @@ public class PluginReleaseService {
                                 || hasDatabase && !plugin.getPluginId().equals(plugin.getDataOwner())) {
                             throw new ServiceException("插件业务表授权或归属已变更");
                         }
-                        if (!archive.getPages().isEmpty()) {
-                            site.prepare(plugin.getSha256());
-                        }
                         startPlugin(archive, grants, hasDatabase ? plugin : null);
                         installations.lambdaUpdate().eq(InstalledPlugin::getId, item.getId())
                                 .set(InstalledPlugin::getRuntimePage, IdUtils.uuid32())
@@ -437,10 +431,11 @@ public class PluginReleaseService {
         Map<String, Object> workspace = new LinkedHashMap<>();
         workspace.put("name", plugin.getName());
         workspace.put("version", plugin.getVersion());
-        workspace.put("pageFormat", "whim.java");
+        // 旧管理端不能将沙箱资源当作后台原生模块导入。
+        workspace.put("pageFormat", "whim.sandbox");
         workspace.put("revision", plugin.getSha256());
         workspace.put("activation", plugin.getRuntimePage());
-        workspace.put("origin", headless ? "" : site.getOrigin(plugin.getSha256()));
+        workspace.put("resourceBase", headless ? "" : site.getResourceBase(plugin.getSha256()));
         workspace.put("registration", Map.of("pages", pages, "operations", operations));
         return workspace;
     }

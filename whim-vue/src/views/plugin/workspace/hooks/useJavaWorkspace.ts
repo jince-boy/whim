@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
-import { darkTheme } from 'naive-ui'
+import { darkTheme, useDialog } from 'naive-ui'
 import { useAuthStore } from '@/stores/modules/auth'
 import { useThemeStore } from '@/stores/modules/theme'
 import { message } from '@/plugins'
@@ -12,6 +12,7 @@ import type { JavaWorkspace } from './types'
 export function useJavaWorkspace(props: { pluginId: string; workspace: JavaWorkspace }) {
   const theme = useThemeStore()
   const auth = useAuthStore()
+  const dialog = useDialog()
   const container = useTemplateRef<HTMLElement>('container')
   const choices = computed(() => Object.entries(props.workspace.registration.pages)
     .map(([key, page]) => ({ value: key, label: page.title || key })))
@@ -52,8 +53,8 @@ export function useJavaWorkspace(props: { pluginId: string; workspace: JavaWorks
     try {
       const { data, code } = await fetchWorkspace(props.pluginId, controller.signal)
       if (controller.signal.aborted) return
-      if (code !== 200 || data.pageFormat !== 'whim.java' || data.activation !== props.workspace.activation ||
-        data.origin !== props.workspace.origin || data.revision !== props.workspace.revision ||
+      if (code !== 200 || data.pageFormat !== 'whim.sandbox' || data.activation !== props.workspace.activation ||
+        data.resourceBase !== props.workspace.resourceBase || data.revision !== props.workspace.revision ||
         JSON.stringify(data.registration) !== JSON.stringify(props.workspace.registration)) {
         close('插件版本或授权已变更，请重新打开页面')
         return
@@ -94,7 +95,29 @@ export function useJavaWorkspace(props: { pluginId: string; workspace: JavaWorks
         page: selected,
         onReady: () => { loading.value = false },
         digest: workspace.revision,
-        origin: workspace.origin,
+        apiBase: import.meta.env.VITE_API_BASE_URL,
+        resourceBase: workspace.resourceBase,
+        title: workspace.name,
+        notify: (level, content) => message[level](workspace.name + ' · ' + content),
+        confirm: (content, signal) => new Promise<boolean>((resolve) => {
+          // 使用宿主固定标题和按钮，所有取消路径（包括切换版本）均返回未确认。
+          const prompt = dialog.warning({
+            title: '插件确认 · ' + workspace.name,
+            content,
+            positiveText: '确定',
+            negativeText: '取消',
+            onPositiveClick: () => { resolve(true) },
+            onAfterLeave: () => {
+              signal.removeEventListener('abort', cancel)
+              resolve(false)
+            },
+          })
+          function cancel() {
+            prompt.destroy()
+            resolve(false)
+          }
+          signal.addEventListener('abort', cancel, { once: true })
+        }),
         registration: workspace.registration,
         access: access.value,
         onError: cause => close(cause.message),

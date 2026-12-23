@@ -23,9 +23,6 @@ services:
       TZ: Asia/Shanghai
       SPRING_PROFILES_ACTIVE: prod
       SERVER_PORT: "8089"
-      WHIM_PLUGIN_ADMIN_ORIGIN: "${WHIM_PLUGIN_ADMIN_ORIGIN:-}"
-      WHIM_PLUGIN_SITE_ORIGIN: "${WHIM_PLUGIN_SITE_ORIGIN:-}"
-      WHIM_PLUGIN_SITE_BIND: "0.0.0.0"
       WHIM_PLUGIN_GRANT_DIRECTORY: /app/plugin-grants
       WHIM_TRUSTED_PROXY_ADDRESSES: "${WHIM_TRUSTED_PROXY_ADDRESSES:-${IP_PROXY_PREFIX:-172.30.89}.2/32}"
       SERVER_SHUTDOWN: graceful
@@ -83,8 +80,6 @@ services:
     ports:
       # 宿主机使用 9192；同网络的前端仍通过 whim-api:8089 访问后端。
       - "9192:8089"
-      # 原生插件模块和样式由宿主机上的资源域名代理转发。
-      - "127.0.0.1:${WHIM_PLUGIN_SITE_PORT:-9193}:8090"
     volumes:
       - type: bind
         source: /opt/whim/backend/plugin-grants

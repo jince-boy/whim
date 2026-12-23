@@ -17,7 +17,6 @@ import com.whim.plugin.runtime.PluginWorkerLauncher;
 import com.whim.plugin.runtime.JavaPluginPackage;
 import com.whim.plugin.runtime.JavaPluginRunner;
 import com.whim.plugin.runtime.PluginReleasePolicy;
-import com.whim.plugin.runtime.PluginSite;
 import com.whim.plugin.service.IInstalledPluginService;
 import com.whim.plugin.support.PluginPackageReader;
 import lombok.RequiredArgsConstructor;
@@ -59,7 +58,6 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
     private final PluginWorkerLauncher workerLauncher;
     private final PluginReleasePolicy releases;
     private final JavaPluginRunner javaRunner;
-    private final PluginSite site;
     private final PluginCatalogService catalog;
     private final PluginRiskConsentService riskConsents;
     private final PlatformTransactionManager transactionManager;
@@ -127,18 +125,11 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
             }
             // 保留旧安装记录与业务数据，用户可直接切换到新版本。
             if (!manifest.path("pages").isEmpty() && !manifest.path("capabilities").has("plugin.frontend")) {
-                issues.add("此版本使用旧页面入口，请安装原生页面版本后切换，原业务数据会在升级时迁移");
+                issues.add("此版本使用旧页面入口，请安装 Vue 页面版本后切换，原业务数据会在升级时迁移");
             }
             String issue = workerLauncher.getWorkerIssue();
             if (issue != null) {
                 issues.add(issue);
-            }
-            try {
-                if (!manifest.path("pages").isEmpty()) {
-                    site.getOrigin(plugin.getSha256());
-                }
-            } catch (IllegalArgumentException exception) {
-                issues.add(exception.getMessage());
             }
         } else if (manifest.path("manifestVersion").asInt(0) != 2) {
             issues.add("旧版安装包包含可执行入口，已禁止运行。安装记录和业务数据仍保留。");

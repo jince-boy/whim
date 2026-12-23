@@ -12,7 +12,7 @@
     "package": "npm run build && mvn -B -ntp -f ../pom.xml clean package"
   },
   "dependencies": {
-    "@whim/plugin-sdk": "file:whim-plugin-sdk-0.6.0-dev.0.tgz",
+    "@whim/plugin-sdk": "file:whim-plugin-sdk-0.6.0-dev.1.tgz",
     "naive-ui": "2.45.3",
     "pinia": "4.0.3",
     "vue": "3.5.43",

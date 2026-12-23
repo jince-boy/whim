@@ -4,7 +4,7 @@
 
 ## 构建
 
-先按[后端 SDK 说明](../../../whim-framework/whim-plugin-sdk/README.md)安装包含前端组装规则的最新开发版依赖，再按[前端 SDK 说明](../../../whim-vue/packages/plugin-sdk/README.md)把 `whim-plugin-sdk-0.6.0-dev.0.tgz` 放在 `frontend/` 下。使用 JDK 25 和 Node 26，在本目录执行以下命令。
+先按[后端 SDK 说明](../../../whim-framework/whim-plugin-sdk/README.md)安装包含前端组装规则的最新开发版依赖，再按[前端 SDK 说明](../../../whim-vue/packages/plugin-sdk/README.md)把 `whim-plugin-sdk-0.6.0-dev.1.tgz` 放在 `frontend/` 下。使用 JDK 25 和 Node 26，在本目录执行以下命令。
 
 ```sh
 cd frontend
@@ -12,11 +12,11 @@ npm ci --ignore-scripts
 npm run package
 ```
 
-`npm run package` 先执行 Vue 类型检查和 Vite 构建，然后从上级 Maven 工程生成 `target/device-loan-0.1.1.zip`。包内包含入口清单、[页面及操作注册表](src/main/plugin/registration.json)、业务 JAR、`frontend/index.js`、`frontend/style.css` 和[业务表迁移](src/main/plugin/database/migration/V1__device_loan.sql)。在线启用由 Whim 自动分配专属表前缀和权限，禁止用宿主账号手工执行插件 SQL。单独执行 Maven 只会收集已有的 `frontend/dist`。替换同版本开发包后，先用 `npm install ./whim-plugin-sdk-0.6.0-dev.0.tgz --ignore-scripts` 更新锁文件。
+`npm run package` 先执行 Vue 类型检查和 Vite 构建，然后从上级 Maven 工程生成 `target/device-loan-0.1.1.zip`。包内包含入口清单、[页面及操作注册表](src/main/plugin/registration.json)、业务 JAR、`frontend/index.js`、`frontend/style.css` 和[业务表迁移](src/main/plugin/database/migration/V1__device_loan.sql)。在线启用由 Whim 自动分配专属表前缀和权限，禁止用宿主账号手工执行插件 SQL。单独执行 Maven 只会收集已有的 `frontend/dist`。替换同版本开发包后，先用 `npm install ./whim-plugin-sdk-0.6.0-dev.1.tgz --ignore-scripts` 更新锁文件。
 
 ## 页面与请求
 
-[设备台账](frontend/src/views/devices/index.vue) 按授权展示分页、可领用数量、[新增表单](frontend/src/views/devices/form.vue)和领用确认。部门树从插件后端的 `OrganizationService` 获取。[页面逻辑](frontend/src/views/devices/hooks/useDevice.ts) 使用 `useDataTable`、`TableAction` 和 `useFormDialog`。[请求函数](frontend/src/views/devices/hooks/api.ts) 调用注册表中的五个操作。按[在线管理部署说明](../../../docs/插件在线管理.md) 配置资源地址和授权后，在已安装插件页面上传 ZIP 并启用。Vue 页面在管理后台原生挂载，只有信任该包时才授予 `plugin.frontend`。
+[设备台账](frontend/src/views/devices/index.vue) 按授权展示分页、可领用数量、[新增表单](frontend/src/views/devices/form.vue)和领用确认。部门树从插件后端的 `OrganizationService` 获取。[页面逻辑](frontend/src/views/devices/hooks/useDevice.ts) 使用 `useDataTable`、`TableAction` 和 `useFormDialog`。[请求函数](frontend/src/views/devices/hooks/api.ts) 调用注册表中的五个操作。按[在线管理部署说明](../../../docs/插件在线管理.md) 完成部署后，在已安装插件页面上传 ZIP 并启用。Vue 页面在隔离 iframe 中运行，只有信任该包时才授予 `plugin.frontend`。
 
 ## 业务与权限
 
@@ -38,4 +38,4 @@ $digest = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
 & "$env:JAVA_HOME/bin/java.exe" -jar $env:WHIM_BACKEND_JAR --plugin-runner $zip $digest --grants $env:WHIM_PLUGIN_GRANTS available requests/available.json
 ```
 
-命令行没有 Whim 登录会话，只适用于本地运行。`available` 可读取库内总数，`page`、`departments`、`add` 和 `borrow` 使用项目权限注解，需要宿主真实登录身份。线上管理网关对所有操作都执行权限校验。在线启用时勾选原生前端、插件业务表和读取组织部门权限，按提示确认风险。
+命令行没有 Whim 登录会话，只适用于本地运行。`available` 可读取库内总数，`page`、`departments`、`add` 和 `borrow` 使用项目权限注解，需要宿主真实登录身份。线上管理网关对所有操作都执行权限校验。在线启用时勾选隔离页面、插件业务表和读取组织部门权限，按提示确认风险。

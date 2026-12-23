@@ -22,10 +22,6 @@ public class PluginRuntimeProperties {
     private Map<String, JavaGrant> javaGrants = Map.of();
     /** 可选的原有独立库配置目录。 */
     private String grantDirectory;
-    private String adminOrigin;
-    private String siteOrigin;
-    private String siteBind = "127.0.0.1";
-    private int sitePort = 8090;
 
     /**
      * @author Jince

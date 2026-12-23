@@ -11,7 +11,7 @@
     "build": "npm run type-check && vite build"
   },
   "dependencies": {
-    "@whim/plugin-sdk": "0.6.0-dev.0",
+    "@whim/plugin-sdk": "0.6.0-dev.1",
     "naive-ui": "2.45.3",
     "pinia": "4.0.3",
     "vue": "3.5.43",
