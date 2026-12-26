@@ -1,7 +1,20 @@
+import {
+  computed,
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  ref,
+  useTemplateRef,
+  watch,
+} from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/modules/auth'
 import { message } from '@/plugins'
-import { authenticatorCodePattern, recoveryCodePattern } from '@/utils/authenticator'
+import {
+  authenticatorCodePattern,
+  getEnrollmentUri,
+  recoveryCodePattern,
+} from '@/utils/authentication'
 import { disableTwoFactor, enableTwoFactor, getTwoFactorStatus, startTwoFactorSetup } from './api'
 import type { TwoFactorSettingsDraft } from './types'
 
@@ -20,19 +33,30 @@ export function useTwoFactorSettings(username: () => string) {
     if (enabled.value === null) return loading.value ? '正在查询验证状态…' : '未能获取验证状态'
     return enabled.value ? '已开启，登录时需要输入验证器动态码' : '未开启，可使用手机验证器保护账号'
   })
-  const uri = computed(() => dialog.value?.setup
-    ? `otpauth://totp/Whim:${encodeURIComponent(username())}?secret=${dialog.value.setup.secret}&issuer=Whim&algorithm=SHA1&digits=6&period=30`
-    : '')
+  const uri = computed(() =>
+    dialog.value?.setup ? getEnrollmentUri(username(), dialog.value.setup.secret) : '',
+  )
   const canSubmit = computed(() => {
     const draft = dialog.value
     if (!draft) return false
     if (draft.setup) return draft.savedRecovery && authenticatorCodePattern.test(draft.code)
-    return !!draft.password && (!draft.disabling || authenticatorCodePattern.test(draft.code) || recoveryCodePattern.test(draft.code))
+    return (
+      !!draft.password &&
+      (!draft.disabling ||
+        authenticatorCodePattern.test(draft.code) ||
+        recoveryCodePattern.test(draft.code))
+    )
   })
 
   function open() {
     if (enabled.value === null || loading.value) return
-    dialog.value = { disabling: enabled.value, password: '', code: '', savedRecovery: false, submitting: false }
+    dialog.value = {
+      disabling: enabled.value,
+      password: '',
+      code: '',
+      savedRecovery: false,
+      submitting: false,
+    }
   }
 
   function close() {
@@ -112,10 +136,14 @@ export function useTwoFactorSettings(username: () => string) {
     close()
   }
 
-  watch(() => auth.getToken, () => {
-    resetView()
-    void refresh()
-  }, { immediate: true })
+  watch(
+    () => auth.getToken,
+    () => {
+      resetView()
+      void refresh()
+    },
+    { immediate: true },
+  )
   onActivated(() => {
     active = true
     void refresh()
@@ -125,5 +153,17 @@ export function useTwoFactorSettings(username: () => string) {
     resetView()
   })
   onBeforeUnmount(resetView)
-  return { enabled, loading, statusDescription, dialog, uri, canSubmit, open, close, refresh, submit, copyRecoveryCode }
+  return {
+    enabled,
+    loading,
+    statusDescription,
+    dialog,
+    uri,
+    canSubmit,
+    open,
+    close,
+    refresh,
+    submit,
+    copyRecoveryCode,
+  }
 }

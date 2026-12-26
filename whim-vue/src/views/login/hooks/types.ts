@@ -1,13 +1,13 @@
+import type { TwoFactorSetup } from '@/views/profile/hooks/types'
+import type { CaptchaAnswer, CaptchaChallenge } from '@/components/behaviorCaptcha/hooks/types'
+
 export interface LoginRequest {
   username: string
   password: string
-  uuid?: string
-  captchaCode?: string
+  captcha?: CaptchaAnswer
 }
 
-export interface LoginForm extends LoginRequest {
-  uuid: string
-  captchaCode: string
+export interface LoginForm extends Pick<LoginRequest, 'username' | 'password'> {
   rememberMe: boolean
 }
 
@@ -17,26 +17,32 @@ export interface LoginResult {
   expiresIn: number
 }
 
-export type CaptchaResult = {
-  enabled: false
-} | {
-  enabled: true
-  uuid: string
-  image: string
-  expiresIn: number
-}
+export type CaptchaResult =
+  | {
+      enabled: false
+      puzzle?: null
+    }
+  | {
+      enabled: true
+      puzzle: CaptchaChallenge
+    }
 
-/** 密码通过后可能需要提交验证器动态码。 */
+/** 待完成的步骤由服务端签发的挑战决定。 */
 export interface LoginChallenge {
   challengeId: string
+  challengeExpiresIn: number
+  passwordChangeRequired?: true
+  setup?: TwoFactorSetup
 }
 
-export interface VerifyLoginRequest {
-  challengeId: string
-  code: string
-}
+export type VerifyLoginRequest = { challengeId: string } & (
+  { code: string } | { newPassword: string }
+)
 
-/** 使用恢复码会解除旧绑定，并要求重新密码登录。 */
-export interface LoginRecovery {
-  recovered: true
-}
+/** 改密、找回和绑定完成后均需重新登录，这三种结果不含访问令牌。 */
+export type VerificationResult =
+  | LoginResult
+  | LoginChallenge
+  | { recovered: true }
+  | { passwordChanged: true }
+  | { enrolled: true }

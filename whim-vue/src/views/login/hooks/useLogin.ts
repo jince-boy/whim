@@ -1,17 +1,32 @@
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from 'vue'
+import { isAxiosError } from 'axios'
+import type { CaptchaAnswer, CaptchaChallenge } from '@/components/behaviorCaptcha/hooks/types'
 import type { FormInst } from 'naive-ui'
-import type { LoginForm } from '@/views/login/hooks/types.ts'
+import type { LoginForm, LoginChallenge } from './types'
 import { login, verifyLogin, fetchCaptcha } from './api'
-import { useAuthStore } from '@/stores/modules/auth.ts'
+import { useAuthStore } from '@/stores/modules/auth'
 import { useRoute, useRouter } from 'vue-router'
 import { message } from '@/plugins'
-import { useIcon } from '@/components/appIcon/hooks/useIcon.ts'
-import { authenticatorCodePattern, recoveryCodePattern } from '@/utils/authenticator'
+import { useIcon } from '@/components/appIcon/hooks/useIcon'
+import {
+  authenticatorCodePattern,
+  getEnrollmentUri,
+  recoveryCodePattern,
+  validatePassword,
+} from '@/utils/authentication'
 
-const CHALLENGE_LIFETIME_MS = 3 * 60 * 1000
 const { createIcon } = useIcon()
 const userIcon = createIcon('user')
 const passwordIcon = createIcon('lock-keyhole')
-const captchaIcon = createIcon('shield-check')
 
 /** 管理登录表单、验证码及登录后的跳转。 */
 export function useLogin() {
@@ -23,34 +38,73 @@ export function useLogin() {
   const form = reactive<LoginForm>({
     username: '',
     password: '',
-    uuid: '',
-    captchaCode: '',
     rememberMe: true,
   })
-  const challengeId = ref('')
+  const pageController = new AbortController()
+  const puzzle = shallowRef<CaptchaChallenge>()
+  let puzzleExpiresAt = 0
+  const puzzleExpired = ref(false)
+  watch(puzzle, (current, _, onCleanup) => {
+    puzzleExpired.value = false
+    if (!current) return
+    // 仅标记过期，换图、关闭或离开页面时一起释放定时器。
+    const timer = setTimeout(() => {
+      puzzleExpired.value = true
+    }, puzzleExpiresAt - Date.now())
+    onCleanup(() => clearTimeout(timer))
+  })
+
+  // 登录步骤由一次服务端响应决定，切换时不保留上一份密钥或改密标记。
+  const challenge = shallowRef<LoginChallenge>()
+  const challengeId = computed(() => challenge.value?.challengeId)
+  const changingPassword = computed(() => !!challenge.value?.passwordChangeRequired)
+  const newPassword = ref('')
+  const confirmPassword = ref('')
+  const setup = computed(() => challenge.value?.setup)
+  const savedRecovery = ref(false)
+  const enrollmentUri = computed(() =>
+    setup.value ? getEnrollmentUri(form.username, setup.value.secret) : '',
+  )
+  const passwordWarning = computed(() => {
+    const validation = validatePassword(newPassword.value)
+    if (validation !== true) return validation.message
+    return newPassword.value === confirmPassword.value ? '' : '两次输入的密码不一致'
+  })
   const secondCode = ref('')
   const recovering = ref(false)
   let challengeExpiresAt = 0
   let challengeTimer: ReturnType<typeof setTimeout> | undefined
-  const validSecondCode = computed(() => recovering.value
-    ? recoveryCodePattern.test(secondCode.value)
-    : authenticatorCodePattern.test(secondCode.value))
+  const validSecondCode = computed(() => {
+    if (changingPassword.value) return !passwordWarning.value
+    if (setup.value && !savedRecovery.value) return false
+    return recovering.value
+      ? recoveryCodePattern.test(secondCode.value)
+      : authenticatorCodePattern.test(secondCode.value)
+  })
 
-  /** 重新获取图片验证码，清理已经消费或过期的挑战。 */
-  function restartLogin() {
+  /** 离开挑战步骤后立即清除新密码、验证器密钥与恢复码。 */
+  function clearChallenge() {
     clearTimeout(challengeTimer)
     challengeExpiresAt = 0
-    challengeId.value = ''
+    challenge.value = undefined
     secondCode.value = ''
     recovering.value = false
-    void getCaptcha()
+    newPassword.value = ''
+    confirmPassword.value = ''
+    savedRecovery.value = false
   }
 
   /** 后台标签页可能延迟定时器，提交和重新可见时共用同一到期判断。 */
   function expireChallenge() {
-    if (pageController.signal.aborted || !challengeId.value || spinShow.value || Date.now() < challengeExpiresAt) return false
-    restartLogin()
-    message.info('两步验证已过期，请重新登录')
+    if (
+      pageController.signal.aborted ||
+      !challengeId.value ||
+      spinShow.value ||
+      Date.now() < challengeExpiresAt
+    )
+      return false
+    clearChallenge()
+    message.info('登录验证已过期，请重新登录')
     return true
   }
 
@@ -60,66 +114,93 @@ export function useLogin() {
     secondCode.value = ''
   }
 
-  const captcha = ref('')
-  const captchaEnabled = ref(true)
-  const captchaLoading = ref(false)
-  const pageController = new AbortController()
-  let captchaExpiresAt = 0
-  let captchaTimer: ReturnType<typeof setTimeout> | undefined
+  /** 登录前按需取图。仅后端明确关闭验证码时，当前登录才可以直接提交。 */
+  async function loadPuzzle() {
+    const requestedAt = Date.now()
+    const result = await fetchCaptcha(pageController.signal)
+    if (pageController.signal.aborted) return 'cancelled'
+    if (result.code !== 200) {
+      message.error(result.message)
+      puzzle.value = undefined
+      return 'cancelled'
+    }
+    if (result.data.enabled === false) {
+      puzzle.value = undefined
+      return 'disabled'
+    }
+    puzzleExpiresAt = requestedAt + result.data.puzzle.expiresIn * 1000
+    puzzle.value = result.data.puzzle
+    return 'ready'
+  }
 
-  /** 校验并提交登录，失败后更新已被后端消费的验证码。 */
-  const handleLogin = async () => {
+  /** 手动换图或作答失败时只获取新挑战，不能自动重发密码。 */
+  async function refreshPuzzle() {
+    if (spinShow.value || !puzzle.value) return
+    spinShow.value = true
+    try {
+      await loadPuzzle()
+    } catch {
+      // 请求错误由公共拦截器提示，原图可能已经消费，返回登录表单。
+      puzzle.value = undefined
+    } finally {
+      spinShow.value = false
+    }
+  }
+
+  function closePuzzle(show: boolean) {
+    if (!show && !spinShow.value) puzzle.value = undefined
+  }
+
+  /** 首次提交先校验表单，完成验证后把轨迹与账号密码一并加密提交。 */
+  const handleLogin = async (answer?: CaptchaAnswer) => {
     if (spinShow.value || expireChallenge()) return
-    if (challengeId.value) {
-      if (!validSecondCode.value) return
-    } else if (captchaLoading.value || (captchaEnabled.value && !form.uuid) || !formRef.value) {
+    if (answer?.id !== puzzle.value?.id) return
+    const id = challengeId.value
+    if (id ? !validSecondCode.value : !formRef.value) return
+    if (answer && Date.now() >= puzzleExpiresAt) {
+      message.info('验证已过期，请重新验证')
+      await refreshPuzzle()
       return
     }
     spinShow.value = true
-    try {
-      if (!challengeId.value) await formRef.value?.validate()
-    } catch {
-      spinShow.value = false
-      return
-    }
     let loginToken: string | undefined
     try {
-      // 后台标签页的定时器可能延迟，提交前按实际时间再次检查有效期。
-      if (!challengeId.value && captchaEnabled.value && Date.now() >= captchaExpiresAt) {
-        await getCaptcha()
-        if (form.uuid) message.warning('验证码已自动刷新，请重新输入')
-        return
+      if (!id && !answer) {
+        try {
+          await formRef.value?.validate()
+        } catch {
+          return
+        }
+        if ((await loadPuzzle()) !== 'disabled') return
       }
       const requestedAt = Date.now()
-      clearTimeout(captchaTimer)
-      const res = challengeId.value
-        ? await verifyLogin({ challengeId: challengeId.value, code: secondCode.value }, pageController.signal)
-        : await login({
-            username: form.username,
-            password: form.password,
-            ...(captchaEnabled.value ? { uuid: form.uuid, captchaCode: form.captchaCode } : {}),
-          }, pageController.signal)
-      if (pageController.signal.aborted) return
+      const signal = pageController.signal
+      const res = id
+        ? await verifyLogin(
+            changingPassword.value
+              ? { challengeId: id, newPassword: newPassword.value }
+              : { challengeId: id, code: secondCode.value },
+            signal,
+          )
+        : await login({ username: form.username, password: form.password, captcha: answer }, signal)
+      if (signal.aborted) return
+      puzzle.value = undefined
       if (res.code !== 200) {
         message.error(res.message)
-        if (!challengeId.value) await getCaptcha()
         return
       }
+      clearChallenge()
+      form.password = ''
       if ('challengeId' in res.data) {
-        challengeId.value = res.data.challengeId
-        form.password = ''
-        form.captchaCode = ''
-        challengeExpiresAt = requestedAt + CHALLENGE_LIFETIME_MS
+        challenge.value = res.data
+        challengeExpiresAt = requestedAt + res.data.challengeExpiresIn * 1000
         challengeTimer = setTimeout(expireChallenge, challengeExpiresAt - Date.now())
         return
       }
-      if ('recovered' in res.data) {
+      if (!('accessToken' in res.data)) {
         message.success(res.message)
-        restartLogin()
         return
       }
-      clearTimeout(challengeTimer)
-      challengeId.value = ''
       loginToken = res.data.accessToken
       authStore.login(res.data, form.rememberMe, form.username)
       let target = '/'
@@ -140,109 +221,66 @@ export function useLogin() {
           authStore.logout()
           message.error('登录初始化未完成，请重新登录')
         }
-        // 用户信息初始化失败时，重新获取已被登录请求消费的验证码。
-        await getCaptcha()
         return
       }
       message.success(res.message)
-    } catch {
+    } catch (error) {
       if (pageController.signal.aborted && !loginToken) return
       // 路由加载失败也必须撤销本次登录，防止停在登录页却保留半完成的会话。
       if (loginToken && authStore.getToken === loginToken) {
         authStore.logout()
         message.error('登录后页面加载失败，请重试')
       }
-      // 请求错误由公共拦截器提示；未完成登录时刷新一次性验证码。
       if (challengeId.value) secondCode.value = ''
-      else if (!authStore.isLogin) await getCaptcha()
+      // 仅验证作答失败时换图。账号密码错误、封禁、限流等均回到登录表单。
+      if (
+        answer &&
+        isAxiosError(error) &&
+        error.response?.status === 400 &&
+        !error.response.data?.data
+      ) {
+        spinShow.value = false
+        await refreshPuzzle()
+      } else {
+        puzzle.value = undefined
+      }
     } finally {
       spinShow.value = false
       expireChallenge()
     }
   }
-  /** 预加载验证码后替换图片，刷新期间保留旧图并禁止提交。 */
-  const getCaptcha = async () => {
-    if (challengeId.value || captchaLoading.value || pageController.signal.aborted) return
-    clearTimeout(captchaTimer)
-    captchaExpiresAt = 0
-    captchaLoading.value = true
-    captchaEnabled.value = true
-    form.uuid = ''
-    form.captchaCode = ''
-    const requestedAt = Date.now()
-    try {
-      const res = await fetchCaptcha(pageController.signal)
-      if (pageController.signal.aborted) return
-      if (res.code !== 200) {
-        captcha.value = ''
-        message.error(res.message)
-        return
-      }
-      if (res.data.enabled === false) {
-        captchaEnabled.value = false
-        captcha.value = ''
-        return
-      }
-      const imageSource = res.data.image.startsWith('data:')
-        ? res.data.image
-        : `data:image/gif;base64,${res.data.image}`
-      const image = new Image()
-      image.src = imageSource
-      try {
-        await image.decode()
-      } catch {
-        if (pageController.signal.aborted) return
-        captcha.value = ''
-        message.error('验证码图片加载失败，请点击重试')
-        return
-      }
-      if (pageController.signal.aborted) return
-      captchaExpiresAt = requestedAt + res.data.expiresIn * 1000
-      if (Date.now() >= captchaExpiresAt) {
-        captcha.value = ''
-        // 请求或图片解码耗时超过有效期时，稍后自动重取，避免连续发送请求。
-        captchaTimer = setTimeout(getCaptcha, 1000)
-        return
-      }
-      captcha.value = imageSource
-      form.uuid = res.data.uuid
-      captchaTimer = setTimeout(getCaptcha, captchaExpiresAt - Date.now())
-    } catch {
-      // 公共请求封装已提示错误，显示重试入口并阻止无效提交。
-      captcha.value = ''
-    } finally {
-      captchaLoading.value = false
-    }
+  function handleVisibility() {
+    if (document.visibilityState === 'visible') expireChallenge()
   }
-  /** 返回标签页时补充检查有效期，避免后台定时器延迟导致旧验证码仍可提交。 */
-  const handleVisibility = () => {
-    if (document.visibilityState !== 'visible' || spinShow.value || expireChallenge()) return
-    if (!challengeId.value && form.uuid && Date.now() >= captchaExpiresAt) {
-      void getCaptcha()
-    }
-  }
-  onMounted(() => {
-    void getCaptcha()
-    document.addEventListener('visibilitychange', handleVisibility)
-  })
-  // 离开页面时释放到期定时器，并取消尚未完成的验证码请求。
+  onMounted(() => document.addEventListener('visibilitychange', handleVisibility))
   onBeforeUnmount(() => {
-    clearTimeout(captchaTimer)
-    clearTimeout(challengeTimer)
+    clearChallenge()
+    form.password = ''
     pageController.abort()
     document.removeEventListener('visibilitychange', handleVisibility)
   })
   return {
     form,
-    challengeId, secondCode, recovering, validSecondCode, restartLogin, changeVerificationMode,
-    captcha,
-    captchaEnabled,
+    changingPassword,
+    newPassword,
+    confirmPassword,
+    passwordWarning,
+    setup,
+    savedRecovery,
+    enrollmentUri,
+    challengeId,
+    secondCode,
+    recovering,
+    validSecondCode,
+    restartLogin: clearChallenge,
+    changeVerificationMode,
+    puzzle,
+    puzzleExpired,
+    closePuzzle,
+    refreshPuzzle,
     userIcon,
     passwordIcon,
-    captchaIcon,
     handleLogin,
-    getCaptcha,
     spinShow,
-    captchaLoading,
   }
 }

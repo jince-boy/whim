@@ -2,6 +2,7 @@
 import { useLogin } from '@/views/login/hooks/useLogin.ts'
 import { loginRules } from '@/views/login/hooks/rule.ts'
 import systemSetting from '@/config/SystemSetting.ts'
+import BehaviorCaptcha from '@/components/behaviorCaptcha/BehaviorCaptcha.vue'
 import SiteLogo from '@/components/siteLogo/SiteLogo.vue'
 import { useThemeVars } from 'naive-ui'
 import { useThemeStore } from '@/stores/modules/theme'
@@ -14,16 +15,14 @@ const themeVars = useThemeVars()
 const themeStore = useThemeStore()
 const {
   form,
+  changingPassword, newPassword, confirmPassword, passwordWarning,
+  setup, savedRecovery, enrollmentUri,
   challengeId, secondCode, recovering, validSecondCode, restartLogin, changeVerificationMode,
-  captcha,
-  captchaEnabled,
+  puzzle, puzzleExpired, closePuzzle, refreshPuzzle,
   userIcon,
   passwordIcon,
-  captchaIcon,
   handleLogin,
-  getCaptcha,
   spinShow,
-  captchaLoading,
 } = useLogin()
 </script>
 
@@ -47,7 +46,28 @@ const {
         <div class="login-panel">
           <n-card class="login-box">
             <h2>{{ systemSetting.title }}</h2>
-            <n-form v-if="challengeId" :disabled="spinShow" @submit.prevent="handleLogin">
+            <n-form v-if="changingPassword" :disabled="spinShow" @submit.prevent="handleLogin()">
+              <n-p>首次登录，请先设置新密码。保存后临时密码立即失效。</n-p>
+              <n-form-item label="新密码">
+                <n-input v-model:value="newPassword" type="password" show-password-on="mousedown" :maxlength="72"
+                  :input-props="{ autocomplete: 'new-password' }" />
+              </n-form-item>
+              <n-form-item label="确认新密码" :feedback="passwordWarning">
+                <n-input v-model:value="confirmPassword" type="password" :maxlength="72"
+                  :input-props="{ autocomplete: 'new-password' }" />
+              </n-form-item>
+              <n-button block type="primary" attr-type="submit" :disabled="!validSecondCode" :loading="spinShow">设置密码</n-button>
+              <n-button text class="verification-actions" :disabled="spinShow" @click="restartLogin">返回密码登录</n-button>
+            </n-form>
+            <n-form v-else-if="challengeId" :disabled="spinShow" @submit.prevent="handleLogin()">
+              <div v-if="setup" class="required-enrollment">
+                <n-p>超级管理员须先绑定验证器。请使用手机验证器扫码或输入下方密钥。</n-p>
+                <n-qr-code :value="enrollmentUri" :size="125" :padding="10" />
+                <code>{{ setup.secret }}</code>
+                <n-p>请单独保存一次性恢复码，手机丢失时可用于找回账号。</n-p>
+                <code>{{ setup.recoveryCode }}</code>
+                <n-checkbox v-model:checked="savedRecovery">我已保存恢复码</n-checkbox>
+              </div>
               <n-form-item :label="recovering ? '一次性恢复码' : '验证器动态码'">
                 <n-input v-model:value="secondCode" :key="recovering ? 'recovery' : 'otp'" autofocus
                   :maxlength="recovering ? 32 : 6" :placeholder="recovering ? '输入绑定时保存的32位恢复码' : '输入手机验证器中的6位数字'"
@@ -55,14 +75,14 @@ const {
               </n-form-item>
               <n-p v-if="recovering">使用恢复码可解除旧验证器并退出所有设备。如果恢复码也已遗失，请联系超级管理员重置两步验证。</n-p>
               <n-button block attr-type="submit" :type="recovering ? 'warning' : 'primary'" :disabled="!validSecondCode" :loading="spinShow">
-                {{ recovering ? '使用恢复码解除绑定' : '验证并登录' }}
+                {{ setup ? '确认绑定' : recovering ? '使用恢复码解除绑定' : '验证并登录' }}
               </n-button>
               <n-space justify="space-between" class="verification-actions">
                 <n-button text :disabled="spinShow" @click="restartLogin">返回密码登录</n-button>
-                <n-button text :disabled="spinShow" @click="changeVerificationMode">{{ recovering ? '使用动态码' : '手机丢失？' }}</n-button>
+                <n-button v-if="!setup" text :disabled="spinShow" @click="changeVerificationMode">{{ recovering ? '使用动态码' : '手机丢失？' }}</n-button>
               </n-space>
             </n-form>
-            <n-form v-else ref="formRef" :label-width="80" :model="form" :rules="loginRules" size="medium" :show-label="false" :disabled="spinShow" @submit.prevent="handleLogin">
+            <n-form v-else ref="formRef" :label-width="80" :model="form" :rules="loginRules" size="medium" :show-label="false" :disabled="spinShow" @submit.prevent="handleLogin()">
               <n-form-item path="username">
                 <n-input v-model:value="form.username" placeholder="用户名" :maxlength="32" :input-props="{ autocomplete: 'username', 'aria-label': '用户名' }">
                   <template #prefix>
@@ -77,47 +97,11 @@ const {
                   </template>
                 </n-input>
               </n-form-item>
-              <n-form-item v-if="captchaEnabled" label="验证码" path="captchaCode">
-                <n-space class="captcha-row" :wrap="false" :wrap-item="false" :size="12" align="center">
-                  <n-input class="captcha-input" v-model:value="form.captchaCode" placeholder="验证码" :maxlength="4" :input-props="{ autocomplete: 'off', 'aria-label': '验证码', spellcheck: false }">
-                    <template #prefix>
-                      <n-icon :component="captchaIcon" />
-                    </template>
-                  </n-input>
-                  <button type="button" class="captcha" aria-label="刷新验证码" :aria-busy="captchaLoading" :disabled="captchaLoading || spinShow" @click="getCaptcha">
-                    <n-image
-                      v-if="captcha"
-                      :src="captcha"
-                      width="100"
-                      height="34"
-                      alt="验证码"
-                      preview-disabled
-                      class="captcha-image"
-                      :class="{
-                        'captcha-image-loading': captchaLoading,
-                        'captcha-image-dark': themeStore.getTheme.name === 'dark',
-                      }"
-                    >
-                      <template #placeholder>
-                        <n-skeleton width="100px" height="34px" />
-                      </template>
-                      <template #error>
-                        <span class="captcha-retry">点击重试</span>
-                      </template>
-                    </n-image>
-                    <n-skeleton v-else-if="captchaLoading" width="100px" height="34px" />
-                    <span v-else class="captcha-retry" aria-live="polite"> 点击重试 </span>
-                    <span v-if="captcha && captchaLoading" class="captcha-loading" aria-hidden="true">
-                      <n-spin :size="16" />
-                    </span>
-                  </button>
-                </n-space>
-              </n-form-item>
               <n-form-item>
                 <n-checkbox v-model:checked="form.rememberMe">保持登录</n-checkbox>
               </n-form-item>
               <n-form-item :show-feedback="false">
-                <n-button block type="primary" attr-type="submit" :loading="spinShow" :disabled="captchaLoading || (captchaEnabled && !form.uuid)">登录</n-button>
+                <n-button block type="primary" attr-type="submit" :loading="spinShow">登录</n-button>
               </n-form-item>
             </n-form>
           </n-card>
@@ -127,6 +111,26 @@ const {
       <footer class="login-footer">
         <span class="copyright">{{ systemSetting.copyright }}</span>
       </footer>
+      <n-modal
+        :show="!!puzzle"
+        preset="card"
+        title="安全验证"
+        style="width: min(388px, 94vw)"
+        :closable="!spinShow"
+        :mask-closable="!spinShow"
+        :close-on-esc="!spinShow"
+        @update:show="closePuzzle"
+      >
+        <BehaviorCaptcha
+          v-if="puzzle"
+          :key="puzzle.id"
+          :puzzle="puzzle"
+          :busy="spinShow"
+          :expired="puzzleExpired"
+          @refresh="refreshPuzzle"
+          @submit="handleLogin"
+        />
+      </n-modal>
     </div>
   </n-config-provider>
 </template>
@@ -323,7 +327,7 @@ const {
 
 .login-box {
   max-width: 400px;
-  min-height: 389.59px;
+  min-height: 348px;
   border: 1px solid var(--login-border);
   border-radius: 20px;
   background: color-mix(in srgb, var(--login-surface) 93%, transparent);
@@ -331,77 +335,29 @@ const {
     0 24px 64px -24px color-mix(in srgb, var(--login-shadow) 19%, transparent),
     0 4px 16px color-mix(in srgb, var(--login-shadow) 2%, transparent);
 
+  :deep(.n-card-content) {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+
   :deep(.n-input__placeholder) {
     line-height: 1.6;
   }
 
   h2 {
-    margin: 12px auto;
+    margin: 0 0 20px;
     text-align: center;
   }
 
-  .captcha-row {
-    width: 100%;
-  }
+  .required-enrollment {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    margin-bottom: 16px;
 
-  .captcha-input {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .captcha {
-    position: relative;
-    display: inline-flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    width: 100px;
-    height: 34px;
-    padding: 0;
-    overflow: hidden;
-    border: 0;
-    border-radius: 4px;
-    background: var(--login-background);
-    vertical-align: middle;
-    cursor: pointer;
-
-    &:disabled {
-      cursor: default;
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--login-primary);
-      outline-offset: 2px;
-    }
-  }
-
-  .captcha-image {
-    display: block;
-    width: 100px;
-    height: 34px;
-
-    // GIF 自带白底，反相后用滤色混合透出按钮底色，并提亮动画中较淡的笔画。
-    &.captcha-image-dark :deep(img) {
-      filter: invert(1) hue-rotate(180deg) brightness(1.8);
-      mix-blend-mode: screen;
-    }
-
-    &.captcha-image-loading {
-      opacity: 0.4;
-    }
-  }
-
-  .captcha-loading {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .captcha-retry {
-    color: var(--login-text-muted);
-    font-size: 12px;
+    p { margin: 0; }
+    code { overflow-wrap: anywhere; user-select: all; }
   }
 }
 

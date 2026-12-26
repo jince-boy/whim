@@ -13,6 +13,7 @@ export {}
 declare module 'vue' {
   export interface GlobalComponents {
     AppIcon: typeof import('./src/components/appIcon/AppIcon.vue')['default']
+    BehaviorCaptcha: typeof import('./src/components/behaviorCaptcha/BehaviorCaptcha.vue')['default']
     DataTable: typeof import('./src/components/dataTable/DataTable.vue')['default']
     IconPicker: typeof import('./src/components/iconPicker/IconPicker.vue')['default']
     ImageCropper: typeof import('./src/components/imageCropper/ImageCropper.vue')['default']
@@ -81,7 +82,6 @@ declare module 'vue' {
     NResult: typeof import('naive-ui')['NResult']
     NScrollbar: typeof import('naive-ui')['NScrollbar']
     NSelect: typeof import('naive-ui')['NSelect']
-    NSkeleton: typeof import('naive-ui')['NSkeleton']
     NSpace: typeof import('naive-ui')['NSpace']
     NSpin: typeof import('naive-ui')['NSpin']
     NStatistic: typeof import('naive-ui')['NStatistic']

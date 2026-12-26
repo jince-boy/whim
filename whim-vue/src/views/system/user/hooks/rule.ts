@@ -1,4 +1,5 @@
 import type { FormRules } from 'naive-ui'
+import { validatePassword } from '@/utils/authentication'
 
 /** 用户管理和个人信息共用的资料字段约束。 */
 export const profileRules: FormRules = {
@@ -27,13 +28,7 @@ export function createPasswordRules(getPassword: () => string): FormRules {
       { required: true, message: '请输入密码', trigger: 'blur' },
       {
         trigger: ['blur', 'input'],
-        validator: (_, value: string) =>
-          !value ||
-          (value.length >= 8 &&
-            value.length <= 72 &&
-            !/\s/u.test(value) &&
-            new TextEncoder().encode(value).length <= 72) ||
-          new Error('密码需为8～72个字符，不含空白，且UTF-8长度不超过72字节'),
+        validator: (_, value: string) => !value || validatePassword(value),
       },
     ],
     confirmPassword: [
@@ -73,7 +68,12 @@ export function createUserRules(isEdit: () => boolean, getPassword: () => string
 }
 
 export const twoFactorResetRules: FormRules = {
-  currentPassword: { required: true, whitespace: true, message: '请输入你的当前密码', trigger: 'blur' },
+  currentPassword: {
+    required: true,
+    whitespace: true,
+    message: '请输入你的当前密码',
+    trigger: 'blur',
+  },
 }
 
 export const roleRules: FormRules = {

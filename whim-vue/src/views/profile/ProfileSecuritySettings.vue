@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useId } from 'vue'
 import AppIcon from '@/components/appIcon/AppIcon.vue'
 import ProfileSecurityRow from './ProfileSecurityRow.vue'
 import { useTwoFactorSettings } from './hooks/useTwoFactorSettings'

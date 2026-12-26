@@ -1,4 +1,5 @@
 import type { FormRules } from 'naive-ui'
+import { validatePassword } from '@/utils/authentication'
 
 export const loginRules: FormRules = {
   username: [
@@ -7,10 +8,9 @@ export const loginRules: FormRules = {
   ],
   password: [
     { required: true, message: '请输入密码', trigger: 'blur' },
-    { min: 8, max: 72, message: '密码长度在8到72个字符', trigger: 'blur' },
-  ],
-  captchaCode: [
-    { required: true, message: '请输入验证码', trigger: 'blur' },
-    { pattern: /^[A-Za-z0-9]{4}$/, message: '请输入4位字母或数字验证码', trigger: 'blur' },
+    {
+      trigger: 'blur',
+      validator: (_, value: string) => !value || validatePassword(value),
+    },
   ],
 }
