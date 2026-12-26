@@ -26,6 +26,7 @@ public class InstalledPlugin extends BaseEntity {
     private String sha256;
     private Long packageSize;
     private String manifest;
+    private String settingsJson;
     private Boolean enabled;
     private Integer grantedCapabilityCount;
     private String activePluginId;
@@ -43,12 +44,21 @@ public class InstalledPlugin extends BaseEntity {
     private Long deleted;
 
     /**
+     * 仅允许当前打包格式的版本进入授权和启动流程。
+     *
+     * @return 是否可由当前宿主加载
+     */
+    public boolean isSupportedPackage() {
+        return "java".equals(packageKind);
+    }
+
+    /**
      * 判断当前版本是否拥有由宿主直接管理的同库插件业务表。
      *
      * @return 是否可在卸载时选择数据处理方式
      */
     public boolean ownsBusinessTables() {
-        return "java".equals(packageKind) && pluginId.equals(dataOwner)
+        return isSupportedPackage() && pluginId.equals(dataOwner)
                 && tablePrefix != null && databaseIdentity != null;
     }
 

@@ -13,7 +13,7 @@ import lombok.EqualsAndHashCode;
  */
 @Data
 @EqualsAndHashCode(callSuper = true)
-@AutoMapper(target = SysPermission.class, reverseConvertGenerate = false)
+@AutoMapper(target = SysPermission.class)
 public class SysMenuUpdateDTO extends SysMenuSaveDTO {
     /** 目标菜单ID。 */
     @NotNull(message = "菜单ID不能为空")

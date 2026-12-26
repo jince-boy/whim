@@ -44,6 +44,12 @@ public class SysPermission extends BaseEntity implements Serializable {
     @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String perms;
 
+    /** 插件登记的菜单归属，禁止通过菜单表单修改。 */
+    private String pluginId;
+
+    /** 上次登记的默认展示属性，用于保留管理员的个性化选择。 */
+    private String pluginDefaults;
+
     /** 内置定义不能改变授权语义；内置首页和核心管理节点不能删除。 */
     private Integer builtIn;
 
