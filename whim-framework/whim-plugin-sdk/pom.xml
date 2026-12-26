@@ -46,10 +46,6 @@
         </dependency>
         <dependency>
             <groupId>com.whim</groupId>
-            <artifactId>whim-plugin-contract</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.whim</groupId>
             <artifactId>whim-redis</artifactId>
         </dependency>
         <dependency>

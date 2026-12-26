@@ -1,7 +1,7 @@
 package com.whim.controller.plugin;
 
 import com.whim.plugin.model.dto.PluginRouteDTO;
-import com.whim.plugin.service.impl.PluginRuntimeService;
+import com.whim.plugin.service.IPluginRuntimeService;
 import com.whim.satoken.annotation.SystemCheckLogin;
 import com.whim.web.model.Result;
 import jakarta.servlet.http.HttpServletRequest;
@@ -28,7 +28,7 @@ import java.util.Map;
 @RequestMapping("/system/pluginApi/{pluginId}")
 @RequiredArgsConstructor
 public class PluginApiController {
-    private final PluginRuntimeService runtime;
+    private final IPluginRuntimeService runtime;
     private final JsonMapper mapper;
 
     /**

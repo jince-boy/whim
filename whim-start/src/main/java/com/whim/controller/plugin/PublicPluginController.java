@@ -1,9 +1,7 @@
 package com.whim.controller.plugin;
 
 import cn.dev33.satoken.annotation.SaIgnore;
-import com.whim.plugin.model.entity.PluginAttachment;
-import com.whim.plugin.runtime.PluginSite;
-import com.whim.plugin.service.impl.PluginRuntimeService;
+import com.whim.plugin.service.IPluginRuntimeService;
 import com.whim.web.model.Result;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -29,8 +27,7 @@ import java.util.Map;
 @RequestMapping("/pluginPublic")
 @RequiredArgsConstructor
 public class PublicPluginController {
-    private final PluginRuntimeService runtime;
-    private final PluginSite site;
+    private final IPluginRuntimeService runtime;
 
     /**
      * 读取已发布版本的公开静态资源，供同源工作区加载模块和样式。
@@ -45,7 +42,7 @@ public class PublicPluginController {
     public ResponseEntity<byte[]> getPluginAsset(@PathVariable String digest, @PathVariable String path,
             @RequestHeader(value = "Sec-Fetch-Dest", required = false) String destination) {
         // 禁止以宿主文档或持久化后台脚本的身份加载插件资源。资源不对其他站点开放。
-        byte[] content = site.getAsset(digest, path);
+        byte[] content = runtime.getPluginAsset(digest, path);
         if (content == null || "serviceworker".equals(destination) || "document".equals(destination)
                 || "iframe".equals(destination)) {
             return ResponseEntity.notFound().build();
@@ -97,12 +94,10 @@ public class PublicPluginController {
     @GetMapping("/download")
     public Result<Void> downloadPluginFile(@RequestParam Map<String, String> parameters, HttpServletResponse response) {
         response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
-        PluginAttachment attachment = runtime.getPublicAttachment(parameters);
-        if (attachment == null) {
+        if (!runtime.downloadPublicAttachment(parameters, response)) {
             response.setStatus(HttpStatus.NOT_FOUND.value());
             return Result.error(HttpStatus.NOT_FOUND, "暂无可下载的版本");
         }
-        runtime.downloadAttachment(attachment, response);
         return null;
     }
 }

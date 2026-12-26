@@ -19,7 +19,7 @@ public class InstalledPluginVO {
     private String version;
     private String name;
     private String icon;
-    /** 插件包内图片生成的 PNG 缩略图，旧版官方包可使用同一归档的市场图片。 */
+    /** 插件包内图片生成的 PNG 缩略图。 */
     private String logo;
     private String sha256;
     /** 官方仓库已核对标识、版本和完整归档摘要。 */

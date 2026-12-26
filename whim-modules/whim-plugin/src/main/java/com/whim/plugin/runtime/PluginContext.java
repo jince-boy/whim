@@ -1,16 +1,21 @@
 package com.whim.plugin.runtime;
 
-import com.baomidou.mybatisplus.core.metadata.TableInfo;
-import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.whim.core.auth.model.UserInfo;
 import com.whim.core.exception.AccessDeniedException;
 import com.whim.core.exception.DataAccessDeniedException;
 import com.whim.core.exception.ServiceException;
 import com.whim.core.exception.UnauthenticatedException;
 import com.whim.json.module.BigNumberJacksonModule;
-import com.whim.plugin.config.PluginRuntimeProperties.Database;
-import com.whim.plugin.config.PluginRuntimeProperties.JavaGrant;
+import com.whim.json.utils.JsonUtils;
+import com.whim.plugin.database.PluginTableDatabase;
+import com.whim.plugin.runtime.archive.JavaPluginPackage;
+import com.whim.plugin.runtime.execution.PluginAutomation;
+import com.whim.plugin.runtime.execution.PluginBindings;
+import com.whim.plugin.runtime.execution.PluginExecution;
+import com.whim.plugin.runtime.host.PluginHostServices;
+import com.whim.plugin.sdk.PluginDeadline;
 import com.whim.plugin.sdk.PluginLifecycle;
+import com.whim.plugin.sdk.PluginResourceRegistry;
 import com.whim.plugin.sdk.WhimPluginApplication;
 import com.whim.plugin.sdk.runtime.HostTransport;
 import com.whim.plugin.sdk.runtime.PluginAuthentication;
@@ -22,12 +27,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.CachedIntrospectionResults;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.support.GenericApplicationContext;
+import org.springframework.core.ResolvableType;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.dao.DataAccessException;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.TransactionException;
+import org.springframework.util.ClassUtils;
 import org.springframework.util.FileSystemUtils;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -52,6 +56,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 /**
@@ -63,16 +68,22 @@ import java.util.stream.Stream;
 @RequiredArgsConstructor
 final class PluginContext implements AutoCloseable {
     final String digest;
+    PluginBindings bindings;
     private final JsonNode operations;
-    private final JavaGrant grant;
+    final Set<String> grants;
+    final String tablePrefix;
     private final PluginHostServices host;
-    private final JdbcTemplate jdbc;
+    private final PluginTableDatabase tables;
+    private final PluginAutomation automation;
     private final Map<String, HandlerMethod> handlers = new HashMap<>();
     private final GenericApplicationContext services = new GenericApplicationContext();
     private final AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
     private final JsonMapper mapper = JsonMapper.builder().addModule(new BigNumberJacksonModule())
             .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
     private final List<PluginLifecycle> listeners = new ArrayList<>();
+    private final List<AutoCloseable> resources = new ArrayList<>();
+    private final AtomicInteger failures = new AtomicInteger();
+    private boolean closed;
     private URLClassLoader loader;
     private Path directory;
     private Validator validator;
@@ -98,7 +109,7 @@ final class PluginContext implements AutoCloseable {
                 libraries.add(path.toUri().toURL());
             }
         }
-        loader = new URLClassLoader(libraries.toArray(URL[]::new), PluginContext.class.getClassLoader());
+        loader = new PluginClassLoader(libraries.toArray(URL[]::new));
         Thread thread = Thread.currentThread();
         ClassLoader original = thread.getContextClassLoader();
         try {
@@ -110,7 +121,7 @@ final class PluginContext implements AutoCloseable {
             }
             // 不把宿主整个 BeanFactory 当作父容器，防止同类型 Mapper、登录上下文或路由互相覆盖。
             HostTransport transport = (service, input) -> {
-                if (host == null || !PluginAuthentication.hasIdentity() || !grant.getServices().contains(service)) {
+                if (host == null || !PluginAuthentication.hasIdentity() || !grants.contains(service)) {
                     throw new AccessDeniedException("当前插件操作未获准调用此宿主服务");
                 }
                 return mapper.valueToTree(host.invoke(service, mapper.valueToTree(input), digest));
@@ -118,37 +129,27 @@ final class PluginContext implements AutoCloseable {
             services.setClassLoader(loader);
             PluginHostClients.register(services.getBeanFactory(), transport);
             services.getBeanFactory().registerSingleton("pluginJsonMapper", mapper);
+            // 让插件自己的静态工具绑定本次映射器，子容器不得覆盖宿主的全局 JSON 配置。
+            services.registerBean("jsonUtilsInitializer", loader.loadClass(JsonUtils.Initializer.class.getName()), mapper);
+            services.getBeanFactory().registerSingleton("pluginDeadline", (PluginDeadline) PluginExecution::checkRequestDeadline);
+            services.getBeanFactory().registerSingleton("pluginResourceRegistry", (PluginResourceRegistry) this::registerResource);
+            bindings = new PluginBindings(digest, grants, archive.getManifest(), loader, automation);
+            bindings.registerServices(services);
             services.refresh();
             context.setClassLoader(loader);
             context.setParent(services);
             context.register(entry);
-            Database database = grant.getDatabase();
-            if (inspect && archive.getResources().keySet().stream().anyMatch(path -> path.startsWith("database/migration/"))) {
-                // 离线检查只解析 Bean、Mapper 和路由。数据源不配置连接地址，任何启动期 SQL 均会失败。
-                DriverManagerDataSource disconnected = new DriverManagerDataSource();
-                context.getBeanFactory().registerSingleton("dataSource", disconnected);
-                context.getBeanFactory().registerSingleton("transactionManager", new JdbcTransactionManager(disconnected));
-                context.registerBean(PluginPersistence.class, () -> new PluginPersistence("", main));
-            } else if (database != null) {
-                String prefix = database.getTablePrefix();
-                if (prefix != null) {
-                    // 共享连接池和事务资源，绝不把宿主数据源作为插件拥有的可销毁 Bean。
-                    context.getBeanFactory().registerSingleton("dataSource", jdbc.getDataSource());
-                    context.getBeanFactory().registerSingleton("transactionManager", new JdbcTransactionManager(jdbc.getDataSource()));
-                } else {
-                    // 已部署的独立库保持原连接。开发命令也只允许显式提供的独立库。
-                    DriverManagerDataSource source = new DriverManagerDataSource("jdbc:mysql://" + database.getHost()
-                            + ":" + database.getPort() + "/" + database.getSchema()
-                            + "?sslMode=VERIFY_IDENTITY&connectTimeout=5000&socketTimeout=15000&allowMultiQueries=false"
-                            + "&allowLoadLocalInfile=false&connectionTimeZone=UTC", database.getUsername(), database.getPassword());
-                    context.getBeanFactory().registerSingleton("dataSource", source);
-                    context.getBeanFactory().registerSingleton("transactionManager", new JdbcTransactionManager(source));
-                }
-                context.registerBean(PluginPersistence.class, () -> new PluginPersistence(prefix == null ? "" : prefix, main));
+            // 没有授权业务表的插件不注册数据源、事务管理器或 Mapper。
+            if (tablePrefix != null) {
+                PluginPersistence.register(context, tablePrefix, main, tables);
             }
+            // 父容器刷新会重置 Spring 的泛型缓存。所有 Bean 共享 Object.getClass() 的返回类型，
+            // 先按宿主类型解析，避免其他容器的属性描述长期持有第一个插件的 Mapper 扫描器。
+            ResolvableType.forMethodReturnType(ClassUtils.getMethod(Object.class, "getClass"));
             context.refresh();
             validator = context.getBean("pluginValidator", Validator.class);
             registerControllers();
+            bindings.bindExtensions(context);
             if (inspect) {
                 return;
             }
@@ -213,7 +214,7 @@ final class PluginContext implements AutoCloseable {
      * @return 普通业务结果
      */
     JsonNode invoke(String pluginId, String operation, JsonNode input, boolean anonymous) {
-        if (!operations.has(operation) || anonymous && (!grant.getServices().contains("plugin.public")
+        if (!operations.has(operation) || anonymous && (!grants.contains("plugin.public")
                 || !operations.get(operation).path("transport").asString("").startsWith("public"))) {
             throw new AccessDeniedException("插件操作未登记或未公开");
         }
@@ -221,14 +222,26 @@ final class PluginContext implements AutoCloseable {
         ClassLoader original = thread.getContextClassLoader();
         try {
             thread.setContextClassLoader(loader);
-            if (anonymous || host == null) {
-                return invokeController(operation, input);
+            PluginExecution.checkRequestDeadline();
+            JsonNode result;
+            if (anonymous) {
+                result = invokeController(operation, input);
+            } else {
+                UserInfo identity = host.getIdentity(pluginId, operation);
+                result = PluginAuthentication.invoke(identity, () -> invokeController(operation, input));
             }
-            UserInfo identity = host.getIdentity(pluginId, operation);
-            return PluginAuthentication.invoke(identity, () -> invokeController(operation, input));
-        } catch (DataAccessException | TransactionException exception) {
-            throw new ServiceException("插件数据库操作失败，请核对业务状态", exception);
-        } catch (ReflectiveOperationException exception) {
+            failures.set(0);
+            return result;
+        } catch (DataAccessException | TransactionException | ReflectiveOperationException | LinkageError exception) {
+            // 仅统计运行故障，参数、业务拒绝和权限校验不触发告警。
+            int count = failures.incrementAndGet();
+            if (count == 1 || count % 5 == 0) {
+                log.error("插件运行故障，插件={}，摘要={}，操作={}，连续次数={}，异常类型={}",
+                        pluginId, digest, operation, count, exception.getClass().getSimpleName());
+            }
+            if (exception instanceof DataAccessException || exception instanceof TransactionException) {
+                throw new ServiceException("插件数据库操作失败，请核对业务状态", exception);
+            }
             throw new ServiceException("插件控制器执行失败", exception);
         } finally {
             thread.setContextClassLoader(original);
@@ -288,6 +301,8 @@ final class PluginContext implements AutoCloseable {
             if (cause instanceof TransactionException failure) {
                 throw failure;
             }
+            // 保留协作式超时的宿主错误语义，不能把超时包装成请求参数错误。
+            PluginExecution.checkRequestDeadline();
             if (cause instanceof UnauthenticatedException || cause instanceof AccessDeniedException
                     || cause instanceof DataAccessDeniedException || cause instanceof ServiceException
                     || cause instanceof IllegalArgumentException) {
@@ -314,42 +329,68 @@ final class PluginContext implements AutoCloseable {
     }
 
     /**
-     * 先关闭业务 Bean，再释放类型缓存、私有依赖与本次加载产生的临时目录。
+     * 仅在当前实例还可接收资源时登记，防止异步任务在回收后留下新引用。
+     *
+     * @param resource 本实例拥有的可关闭资源
+     */
+    private synchronized void registerResource(AutoCloseable resource) {
+        if (closed || resource == null) {
+            throw new IllegalStateException("插件已关闭或资源为空");
+        }
+        resources.add(resource);
+    }
+
+    /**
+     * 隔离每项清理错误，防止单个回调失败导致其他资源无法释放。
+     *
+     * @param description 资源类别
+     * @param resource 待释放资源
+     */
+    private void release(String description, AutoCloseable resource) {
+        try {
+            resource.close();
+        } catch (Exception | LinkageError | AssertionError exception) {
+            log.warn("插件资源回收异常，摘要={}，资源={}", digest, description, exception);
+        }
+    }
+
+    /**
+     * 停止受管资源，再清理 Spring、映射缓存、私有依赖和临时文件。
      */
     @Override
     public void close() {
+        synchronized (this) {
+            if (closed) {
+                return;
+            }
+            closed = true;
+        }
         Thread thread = Thread.currentThread();
         ClassLoader original = thread.getContextClassLoader();
         try {
             if (loader != null) {
                 thread.setContextClassLoader(loader);
             }
+            for (AutoCloseable resource : resources.reversed()) {
+                release("登记资源", resource);
+            }
+            resources.clear();
             for (PluginLifecycle listener : listeners.reversed()) {
-                try {
-                    listener.onDisable();
-                } catch (RuntimeException exception) {
-                    log.warn("插件停用回调失败，摘要={}", digest, exception);
-                }
+                release("停用回调", listener::onDisable);
             }
             listeners.clear();
             handlers.clear();
-            context.close();
+            release("业务上下文", context);
+            release("服务上下文", services);
         } finally {
             thread.setContextClassLoader(original);
-            services.close();
-            try {
-                if (loader != null) {
-                    // 仅释放本次加载的实体，不能清空同名新版本或宿主的全局映射。
-                    TableInfoHelper.getTableInfos().stream().map(TableInfo::getEntityType)
-                            .filter(type -> type.getClassLoader() == loader).forEach(TableInfoHelper::remove);
-                    CachedIntrospectionResults.clearClassLoader(loader);
-                    loader.close();
-                }
-                if (directory != null) {
-                    FileSystemUtils.deleteRecursively(directory);
-                }
-            } catch (IOException exception) {
-                log.warn("插件临时资源清理失败，摘要={}", digest, exception);
+            if (loader != null) {
+                // 同名新版本使用另一类加载器，不能全局清空映射和反射缓存。
+                release("反射缓存", () -> CachedIntrospectionResults.clearClassLoader(loader));
+                release("私有依赖", loader);
+            }
+            if (directory != null) {
+                release("临时目录", () -> FileSystemUtils.deleteRecursively(directory));
             }
         }
     }

@@ -23,7 +23,6 @@ services:
       TZ: Asia/Shanghai
       SPRING_PROFILES_ACTIVE: prod
       SERVER_PORT: "8089"
-      WHIM_PLUGIN_GRANT_DIRECTORY: /app/plugin-grants
       WHIM_INITIAL_PASSWORD_DIRECTORY: /app/data/keys
       WHIM_BAN_SNAPSHOT_SECONDS: "${WHIM_BAN_SNAPSHOT_SECONDS:-30}"
       WHIM_LOGIN_CHALLENGE_SECONDS: "${WHIM_LOGIN_CHALLENGE_SECONDS:-180}"
@@ -89,12 +88,6 @@ services:
       # 宿主机使用 9192；同网络的前端仍通过 whim-api:8089 访问后端。
       - "9192:8089"
     volumes:
-      - type: bind
-        source: /opt/whim/backend/plugin-grants
-        target: /app/plugin-grants
-        read_only: true
-        bind:
-          create_host_path: true
       - type: bind
         source: /opt/whim/backend/pluginFiles
         target: /app/data/pluginFiles

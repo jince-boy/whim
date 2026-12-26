@@ -57,11 +57,6 @@
     <dependencyManagement>
         <dependencies>
             <dependency>
-                <groupId>com.networknt</groupId>
-                <artifactId>json-schema-validator</artifactId>
-                <version>3.0.9</version>
-            </dependency>
-            <dependency>
                 <groupId>com.github.oshi</groupId>
                 <artifactId>oshi-core-ffm</artifactId>
                 <version>${oshi.version}</version>
@@ -279,11 +274,6 @@
                 <version>${revision}</version>
             </dependency>
             <!-- 宿主与开发工程共享同一套插件契约和 SDK。 -->
-            <dependency>
-                <groupId>com.whim</groupId>
-                <artifactId>whim-plugin-contract</artifactId>
-                <version>${revision}</version>
-            </dependency>
             <dependency>
                 <groupId>com.whim</groupId>
                 <artifactId>whim-plugin-sdk</artifactId>

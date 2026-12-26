@@ -6,6 +6,7 @@ import com.whim.json.deserializer.TrimStringDeserializer;
 import com.whim.json.module.BigNumberJacksonModule;
 import com.whim.json.utils.JsonUtils;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -58,12 +59,13 @@ public class JacksonConfig {
     }
 
     /**
-     * 在 Spring 启动时，把 Spring 管理的 JsonMapper 塞进 JsonUtils 这个静态工具类里
+     * 为未提供专用初始化器的容器绑定公共 JSON 映射器。
      *
      * @param jsonMapper Spring 管理的 JsonMapper
      * @return JsonUtils.Initializer
      */
     @Bean
+    @ConditionalOnMissingBean(name = "jsonUtilsInitializer")
     public JsonUtils.Initializer jsonUtilsInitializer(JsonMapper jsonMapper) {
         return new JsonUtils.Initializer(jsonMapper);
     }

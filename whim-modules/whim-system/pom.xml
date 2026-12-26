@@ -18,10 +18,6 @@
             <groupId>commons-io</groupId>
             <artifactId>commons-io</artifactId>
         </dependency>
-        <dependency>
-            <groupId>com.whim</groupId>
-            <artifactId>whim-plugin-contract</artifactId>
-        </dependency>
         <!-- 慢 SQL 使用 MVC 已匹配的路由模板和控制器方法定位请求来源 -->
         <dependency>
             <groupId>org.springframework</groupId>

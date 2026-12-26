@@ -16,7 +16,6 @@
 
     <modules>
         <module>whim-core</module>
-        <module>whim-plugin-contract</module>
         <module>whim-plugin-sdk</module>
         <module>whim-plugin-parent</module>
         <module>whim-excel</module>

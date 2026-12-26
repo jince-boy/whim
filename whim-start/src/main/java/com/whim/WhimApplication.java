@@ -1,6 +1,6 @@
 package com.whim;
 
-import com.whim.plugin.runtime.PluginRunnerCommand;
+import com.whim.plugin.runtime.development.PluginRunnerCommand;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;

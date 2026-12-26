@@ -1,12 +1,13 @@
 package com.whim.plugin.database;
 
-import com.whim.plugin.runtime.JavaPluginPackage;
+import com.whim.plugin.runtime.archive.JavaPluginPackage;
 import lombok.Getter;
 import net.sf.jsqlparser.JSQLParserException;
 import net.sf.jsqlparser.parser.CCJSqlParserUtil;
 import net.sf.jsqlparser.schema.Table;
 import net.sf.jsqlparser.statement.Statement;
 import net.sf.jsqlparser.statement.alter.Alter;
+import net.sf.jsqlparser.statement.alter.AlterExpression;
 import net.sf.jsqlparser.statement.alter.AlterOperation;
 import net.sf.jsqlparser.statement.create.index.CreateIndex;
 import net.sf.jsqlparser.statement.create.table.CreateTable;
@@ -19,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -29,6 +31,7 @@ import java.util.Set;
  */
 @Getter
 final class PluginTablePlan {
+    private final List<CreateIndex> uniqueIndexes = new ArrayList<>();
     private final Set<String> tables = new LinkedHashSet<>();
     private final Set<String> previousTables = new LinkedHashSet<>();
     private final Map<Integer, List<String>> statements = new java.util.LinkedHashMap<>();
@@ -63,12 +66,25 @@ final class PluginTablePlan {
                             }
                         }
                     } else if (statement instanceof CreateIndex index) {
-                        bind(index.getTable(), prefix, false);
+                        String table = bind(index.getTable(), prefix, false);
+                        if (!existing && previousTables.contains(table) && "UNIQUE".equalsIgnoreCase(index.getIndex().getType())) {
+                            // 只预检普通完整字段。前缀、表达式及排序扩展无法用相同的等值语义核对。
+                            if (index.getIndex().getColumns() == null || index.getIndex().getColumns().isEmpty()
+                                    || index.getIndex().getColumns().stream().anyMatch(column ->
+                                    !column.getColumnName().matches("[a-z][a-z0-9_]{0,63}")
+                                            || column.getParams() != null && !column.getParams().isEmpty())) {
+                                throw new IllegalArgumentException("在线升级仅允许在普通完整字段上创建唯一索引");
+                            }
+                            uniqueIndexes.add(index);
+                        }
                     } else if (statement instanceof Insert insert && insert.getSelect() instanceof Values) {
                         bind(insert.getTable(), prefix, false);
                     } else if (statement instanceof Alter alter && alter.getAlterExpressions().stream()
                             .allMatch(expression -> expression.getOperation() == AlterOperation.ADD)) {
-                        bind(alter.getTable(), prefix, false);
+                        String table = bind(alter.getTable(), prefix, false);
+                        if (!existing && previousTables.contains(table)) {
+                            validateAddition(alter);
+                        }
                     } else {
                         throw new IllegalArgumentException("同库插件仅支持普通建表、建索引、追加字段和插入初始值");
                     }
@@ -80,6 +96,32 @@ final class PluginTablePlan {
         }
         if (tables.isEmpty()) {
             throw new IllegalArgumentException("插件申请了数据库权限，请在迁移脚本中声明业务表");
+        }
+    }
+
+    /**
+     * 升级期间只允许旧版写入时可省略的普通新列，禁止借 ADD 引入未核对的约束。
+     *
+     * @param alter 已绑定原有业务表的变更
+     */
+    private void validateAddition(Alter alter) {
+        for (AlterExpression expression : alter.getAlterExpressions()) {
+            if (expression.getColDataTypeList() == null || expression.getColDataTypeList().isEmpty()
+                    || expression.getIndex() != null || expression.getConstraintName() != null) {
+                throw new IllegalArgumentException("在线升级只能追加普通字段，唯一约束请单独声明 CREATE UNIQUE INDEX");
+            }
+            for (AlterExpression.ColumnDataType column : expression.getColDataTypeList()) {
+                if (column.getColumnSpecs() == null) {
+                    continue;
+                }
+                List<String> specs = column.getColumnSpecs().stream().map(value -> value.toUpperCase(Locale.ROOT)).toList();
+                int defaultIndex = specs.indexOf("DEFAULT");
+                if (specs.stream().anyMatch(Set.of("PRIMARY", "UNIQUE", "CHECK", "REFERENCES", "AUTO_INCREMENT")::contains)
+                        || specs.contains("NOT") && (defaultIndex < 0 || defaultIndex + 1 >= specs.size()
+                        || "NULL".equals(specs.get(defaultIndex + 1)))) {
+                    throw new IllegalArgumentException("升级新增字段必须允许旧版本省略写入，非空字段需提供有效默认值");
+                }
+            }
         }
     }
 

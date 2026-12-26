@@ -18,10 +18,6 @@
             <artifactId>flyway-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>com.squareup.okhttp3</groupId>
-            <artifactId>okhttp-jvm</artifactId>
-        </dependency>
-        <dependency>
             <groupId>com.whim</groupId>
             <artifactId>whim-json</artifactId>
         </dependency>
@@ -50,10 +46,6 @@
             <groupId>com.whim</groupId>
             <artifactId>whim-mybatisplus</artifactId>
         </dependency>
-        <dependency>
-            <groupId>com.networknt</groupId>
-            <artifactId>json-schema-validator</artifactId>
-        </dependency>
         <!-- 插件类加载器共用宿主的框架、SDK 和契约类型。 -->
         <dependency>
             <groupId>com.whim</groupId>
@@ -62,33 +54,16 @@
     </dependencies>
 
     <build>
-        <plugins>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-resources-plugin</artifactId>
-                <executions>
-                    <!-- 保留 IDE 的常规资源复制，增量编译结束后再确保宿主审批文件随模块打包。 -->
-                    <execution>
-                        <id>sync-plugin-database-policy</id>
-                        <phase>process-classes</phase>
-                        <goals>
-                            <goal>copy-resources</goal>
-                        </goals>
-                        <configuration>
-                            <outputDirectory>${project.build.outputDirectory}</outputDirectory>
-                            <resources>
-                                <resource>
-                                    <directory>${project.basedir}/src/main/resources</directory>
-                                    <filtering>false</filtering>
-                                    <includes>
-                                        <include>whim/plugin-database-policy.json</include>
-                                    </includes>
-                                </resource>
-                            </resources>
-                        </configuration>
-                    </execution>
-                </executions>
-            </plugin>
-        </plugins>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+                <excludes><exclude>whim/plugin-platform.json</exclude></excludes>
+            </resource>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>true</filtering>
+                <includes><include>whim/plugin-platform.json</include></includes>
+            </resource>
+        </resources>
     </build>
 </project>

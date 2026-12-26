@@ -178,11 +178,13 @@ whim:
     challenge-seconds: ${WHIM_LOGIN_CHALLENGE_SECONDS:180}
     require-admin-two-factor: false
   plugin:
-    # 插件资源使用现有 Web 端口。授权目录仅用于兼容原独立库。
-    grant-directory: ${WHIM_PLUGIN_GRANT_DIRECTORY:}
-    # 仅登记后端已审核过静态数据库操作的 API 4 安装包 SHA-256；空列表禁止插件访问数据库。
-    database-digests:
-      - 945abb3b16ebdd5e86e85258210954597022fc4726d736629fb9331a2a19753b
+    # 进入业务事务前按插件限制并发。业务请求协作式超时，生命周期回调超时请求中断。
+    runtime:
+      max-concurrent-requests: 32
+      request-timeout: 30s
+      startup-timeout: 60s
+      shutdown-timeout: 15s
+    # limits 下可按真实插件标识单独覆盖以上各项。
     # 公开市场仓库，默认分支根目录提供 catalog.json 和版本化插件 ZIP。
     market-repository: https://github.com/jince-boy/whim-plugin.git
   monitor:

@@ -24,6 +24,7 @@ public class PluginOperationDTO {
     private String revision;
     @Pattern(regexp = "[a-z][A-Za-z0-9]{0,63}")
     private String page;
+    @NotBlank(message = "缺少插件启用标识")
     @Pattern(regexp = "[a-f0-9]{32}")
     private String activation;
     private JsonNode input;
