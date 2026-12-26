@@ -6,6 +6,9 @@ import java.lang.classfile.Attributes;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.MethodModel;
+import java.lang.classfile.FieldModel;
+import java.lang.classfile.attribute.SignatureAttribute;
+import java.lang.reflect.AccessFlag;
 import java.lang.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -30,15 +33,46 @@ public final class PluginRoutes {
      */
     public static void main(String[] arguments) throws IOException {
         List<String> routes = new ArrayList<>();
+        List<String> models = new ArrayList<>();
         try (Stream<Path> sources = Files.walk(Path.of(arguments[0]))) {
             for (Path file : sources.filter(path -> path.toString().endsWith(".class")).sorted().toList()) {
                 ClassModel type = ClassFile.of().parse(file);
+                collectFields(type, models);
                 if (getAnnotations(type).stream().anyMatch(item -> item.className().equalsString(SPRING + "RestController;"))) {
                     collectRoutes(type, routes);
                 }
             }
         }
         Files.write(Path.of(arguments[1]), routes);
+        Files.write(Path.of(arguments[1]).resolveSibling("models.tsv"), models);
+    }
+
+    /**
+     * 记录当前工程类型和字段签名，不初始化类或执行插件代码。
+     *
+     * @param type 编译后的类
+     * @param models 类型描述输出
+     */
+    private static void collectFields(ClassModel type, List<String> models) {
+        String name = type.thisClass().asInternalName();
+        String parent = type.superclass().map(item -> item.asInternalName()).orElse("");
+        models.add(name + "\tclass\t" + parent);
+        for (FieldModel field : type.fields()) {
+            if (field.flags().has(AccessFlag.ENUM)) {
+                models.add(name + "\tenum\t" + field.fieldName().stringValue());
+                continue;
+            }
+            List<String> annotations = getAnnotations(field).stream().map(item -> item.className().stringValue()).toList();
+            if (field.flags().has(AccessFlag.STATIC) || field.flags().has(AccessFlag.SYNTHETIC)
+                    || field.flags().has(AccessFlag.TRANSIENT) || annotations.contains("Lcom/fasterxml/jackson/annotation/JsonIgnore;")) {
+                continue;
+            }
+            String signature = field.findAttribute(Attributes.signature()).map(SignatureAttribute::signature)
+                    .orElse(field.fieldType()).stringValue();
+            boolean required = annotations.stream().anyMatch(value ->
+                    value.matches("Ljakarta/validation/constraints/(NotNull|NotEmpty|NotBlank);"));
+            models.add(name + "\tfield\t" + field.fieldName().stringValue() + "\t" + signature + "\t" + required);
+        }
     }
 
     /**
@@ -80,7 +114,9 @@ public final class PluginRoutes {
             }
             if (!verb.isEmpty()) {
                 routes.add(controller.thisClass().asSymbol().displayName() + "." + method.methodName().stringValue()
-                        + "\t" + verb + "\t" + path + "\t" + permission);
+                        + "\t" + verb + "\t" + path + "\t" + permission + "\t"
+                        + method.findAttribute(Attributes.signature()).map(SignatureAttribute::signature)
+                        .orElse(method.methodType()).stringValue());
             }
         }
     }

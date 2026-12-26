@@ -1,8 +1,10 @@
 {
+  "generateClient": true,
+  "navigation": {},
   "pages": {
-    "home": { "title": "金额换算", "entry": "frontend/index.js", "permission": "convert", "operations": ["convert"] }
+    "home": { "title": "__PLUGIN_ID__", "entry": "frontend/index.js", "permission": "view", "operations": ["view"] }
   },
   "operations": {
-    "convert": { "title": "金额换算", "handler": "AmountController.convertAmount" }
+    "view": { "title": "访问页面" }
   }
 }

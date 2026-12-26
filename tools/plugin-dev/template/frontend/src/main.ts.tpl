@@ -1,5 +1,8 @@
 import { definePluginApp } from '@whim/plugin-sdk'
 import '@whim/plugin-sdk/style.css'
-import Home from './views/home/index.vue'
+import type { Component } from 'vue'
 
-export default definePluginApp({ pluginId: '__PLUGIN_ID__', page: 'home', root: Home })
+const views = import.meta.glob<Component>('./views/*/index.vue', { eager: true, import: 'default' })
+const pages = Object.fromEntries(Object.entries(views).map(([path, component]) => [path.split('/')[2]!, component]))
+
+export default definePluginApp({ pluginId: '__PLUGIN_ID__', pages })

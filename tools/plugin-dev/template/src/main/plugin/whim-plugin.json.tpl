@@ -1,7 +1,8 @@
 {
   "pluginId": "__PLUGIN_ID__",
-  "name": "金额换算",
+  "name": "__PLUGIN_ID__",
   "version": "${project.version}",
-  "backendEntry": "example.whim.plugin.PluginApplication",
+  "compatibility": { "apiVersion": "__API_VERSION__" },
+  "backendEntry": "__PACKAGE__.PluginApplication",
   "capabilities": {}
 }

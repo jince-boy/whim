@@ -1,70 +1,141 @@
-# Whim 独立插件开发工具
+# Whim 插件开发
 
-开发包包含命令行工具、Maven 和 Vue 模板、Whim 的 Maven 工件、前端 SDK、管理端静态文件与配套后端。使用 JDK 25、Maven 3.9、Node.js 26 和 npm。首次需要从自己配置的源解析第三方依赖。宿主和插件各自需要的 MySQL、Redis 及存储服务由开发者提供。只在可信本机工程中运行开发命令。
+本指南从创建工程讲到打包交付。安装和授权见[插件在线管理](../../docs/插件在线管理.md)，运行机制和相关文档见[插件系统设计](../../docs/插件系统开发规划.md)。
 
-## 新建和构建
+## 第一次运行
 
-在开发包的上级目录运行以下命令。Windows 可用相同的 Node 命令。独立工程不依赖 Whim 源码。开发包会将自有 Maven 工件复制到工程的 `.whim/repository`，不改全局配置。IDE 也应使用这个仓库。命令行工具单独从 npm 包安装时，需另行提供 Maven 仓库或先安装后端 SDK。首次构建要下载第三方依赖，离线模式仅适用于已填充的对应仓库。
+拉取 Whim 源码。使用 JDK 25 或更高版本、Maven 3.9+、Node.js 26、npm 和 `whim-vue/package.json` 指定的 pnpm。在仓库根目录执行下列命令。`<名称>` 表示插件目录名，使用小写字母开头，支持小驼峰或短横线分词。Windows PowerShell 也可以把 `node whim` 写成 `.\whim`。
 
 ```sh
-node whim-kit/whim-plugin.mjs doctor
-node whim-kit/whim-plugin.mjs init invoice-tools invoiceTools
-cd invoice-tools
-node ../whim-kit/whim-plugin.mjs install
-node ../whim-kit/whim-plugin.mjs build
-node ../whim-kit/whim-plugin.mjs check
-node ../whim-kit/whim-plugin.mjs verify ../whim-kit/whim-start.jar
+node whim doctor
+node whim create <名称>
 ```
 
-`init` 不覆盖已有目录。第三个参数可指定其他前端 SDK 的 tgz 路径。`install` 读取锁文件，`sync` 编译控制器并生成 `src/main/plugin/registration.json`，`check` 检查登记是否过期并执行 Vue 类型检查。`build` 自动同步路由、检查类型、构建页面和 JAR，输出 `target/*.zip` 与同名 `.sha256`。依赖已缓存时可追加 `--offline`。`verify <宿主.jar> --inspect` 在宿主 JVM 内检查入口、Bean 和控制器映射。去掉 `--inspect` 将启动插件并执行就绪检查。命令不提供登录态，受保护业务须到真实工作区验证。
+创建命令会生成空白页面、Spring 入口、页面访问权限和项目说明。插件工程在 `plugins/<名称>/`，新模块登记到 `plugins/pom.xml`。项目不会扫描已有 ZIP 或将示例目录加入 Maven。已存在的同名目录和同标识插件不会被覆盖。
 
-前端模板在 `src/main.ts` 默认导出 `definePluginApp(...)`。生产构建生成 `frontend/index.js` 和 `frontend/style.css`，在管理端原生挂载。迁移旧工程时请同步更新前端 SDK、页面入口和版本号，再执行 `build`。
+**不用发布 Whim SDK。** Java 工程继承 [plugins/pom.xml](../../plugins/pom.xml)，通过 Maven 直接引用仓库里的 [Java SDK](../../whim-framework/whim-plugin-sdk/README.md)。前端以 `file:` 依赖关联 [Vue SDK](../../whim-vue/packages/plugin-sdk/README.md)，工具先在本地生成该包导出的 JS、样式和类型声明。Maven、pnpm 和 npm 仍需解析第三方依赖。首次构建需要可用的依赖源，缓存齐全时可追加 `--offline`。
 
-`plugin.project.json` 声明页面入口、访问权限、操作标题及 `Controller.方法名`。工具用 JDK Class-File API 读取编译后的 `@RestController`、类级 `@RequestMapping`、方法的 `@GetMapping` 等单路径映射。普通操作要求 `@SystemCheckPermission("plugin:插件标识:操作码")`，每个操作最多接收一个请求对象。权限、页面、路由重复或缺失时停止打包。宿主会再次核对归档，启动时再用 Spring 实际映射检查。
+## 在 IDEA 中开发
+
+1. 打开 **Whim 仓库根目录**，以 Maven 项目导入根 `pom.xml`。为项目和 Maven 选用 JDK 25 或更高版本。使用默认 `dev` 配置，单独启用 `prod` 会排除本地开发插件。
+2. 创建插件后，在 Maven 工具窗口执行 **Reload All Maven Projects**。在 `whim-local-plugins` 下找到新模块，确认 `src/main/java` 是源码目录。可从 `PluginApplication` 的 `@WhimPluginApplication` 跳到仓库里的 Java SDK。
+3. 前端项目在插件的 `frontend/`。使用 IDEA 的 Node.js、JavaScript/TypeScript 和 Vue 支持。选择 Node.js 26，类型声明由本地 SDK 构建产生。新克隆已有插件或首次安装中断时，执行 `node whim sync <名称>` 恢复依赖和配置。
+4. CLI 在根目录的 `.run/` 中为每个插件生成独立的「开发」「调试启动」「打包」运行配置。它们使用该插件的 npm 脚本，共享同一套命令。已有同名配置会保留。没有启用 npm 运行支持时，可以直接用 IDEA 终端。
+
+**断点调试**。填写下节的联调配置，先用 Run 运行「插件 · 名称 · 调试启动」。等宿主启动后，用 Debug 运行共享的「插件 JVM 调试」，连接 `127.0.0.1:5005`。安装并启用本次构建后，从页面发起实际请求即可进入对应业务方法。仅在本机调试自己的可信代码。无需给插件增加 `main` 方法。
+
+## 本机联调
+
+创建工程时自动将配置样例复制到 `plugins/<名称>/.whim/dev.env`。填写自己的开发环境，已有系统环境变量优先。配置文件不提交到 Git。
+
+| 配置项 | 说明 |
+| --- | --- |
+| `MYSQL_DB`、`MYSQL_USER`、`MYSQL_PASSWORD` | 预先创建的独立开发库及其账号，启动时会执行 Flyway。口令含 `#` 时请加引号 |
+| `REDIS_DB` | 独立开发用的空闲逻辑库编号 |
+| `MYSQL_HOST`、`MYSQL_PORT`、`REDIS_HOST`、`REDIS_PORT` | 默认连接本机 3306 和 6379 |
+| `WHIM_DEV_PORT` | 后端默认 8089，已占用时可改为空闲端口 |
+
+```sh
+node whim dev <名称>
+```
+
+工具检查端口和数据库服务的连通性，从源码构建宿主、管理端和插件，验包后同时启动三个服务。打开 `http://localhost:5173`，用开发环境账号登录。首次使用需在插件管理页本地安装终端显示的 ZIP，确认来源和风险、授权并启用。普通用户还需要角色权限。当前开发宿主只为本次指定工程并已核验契约的插件加载 `http://127.0.0.1:5174/` 上的 Vue 源码。
+
+保存 Vue 文件后，Vite 会更新当前页面。保存 `src/main` 中的 Java 源码或资源后，CLI 合并连续修改并重新编译。宿主核对 ZIP 摘要、插件标识、版本和完整运行清单。契约相同且原安装仍然启用时，宿主按原授权启动候选实例，提交后更换类加载器，已打开的工作区需要刷新。构建或启动失败时，原实例继续处理请求。临时构建不会写回已安装的 ZIP。
+
+改动页面、操作、能力、任务、依赖或迁移等契约时，发布新版本并重新确认。仅需复用上次 ZIP 启动时追加 `--reuse`。本地热重载仅由源码工作区的 `dev` 命令打开，限定 `dev,pluginLocal` 和回环地址。按 Ctrl+C 退出联调。
+
+## 开发第一个操作
+
+初始页面没有示例业务。宿主要求页面至少关联一项可授权操作，因此骨架保留 `view` 作为访问权限。可以按业务替换，同时维护页面授权和控制器映射。
+
+| 文件 | 开发者维护的内容 |
+| --- | --- |
+| `pom.xml` | 插件版本、自己的 Java 依赖 |
+| `src/main/plugin/whim-plugin.json` | 插件标识、名称、入口、API 兼容范围及宿主能力申请 |
+| `src/main/java/` | 使用 Spring 控制器、Service 和 Mapper 编写业务。普通操作标注 `@SystemCheckPermission("plugin:插件标识:操作码")` |
+| `plugin.project.json` | 声明页面、操作码和标题。页面的 `permission` 必须引用该页 `operations` 中的一项 |
+| `frontend/src/views/home/index.vue` | 页面实现，使用 SDK 组件及生成的请求方法 |
+
+每个控制器方法声明唯一的 Spring 映射，最多接收一个请求对象。普通操作默认按完整权限码匹配，也可以显式填写 `handler`。公开接口必须明确指定处理方法、传输方式和所需能力，不能登记到后台页面。
+
+运行 `node whim sync <名称>` 后，工具更新 `src/main/plugin/registration.json`。开启 `generateClient` 时，还会生成 `frontend/src/whim.generated.ts`。调用方法按操作码命名，GET 使用 `params`，写操作使用 `data`，必传附件的操作要求 `file`。公开操作不生成后台调用。工具使用 JDK Class-File API 读取方法签名及当前工程 DTO、VO 字段。生成器识别校验注解、集合、枚举及常用泛型，解开 `Result<T>`，大整数对应 `number | string`。外部类型和无法解析的泛型降级为 `unknown`。自定义序列化、别名和复杂泛型需由作者核对，可手动封装或显式指定返回类型。不要直接编辑生成文件。
+
+## 菜单与页面
+
+在仓库根目录运行 `node whim page <名称> <页面标识>`，给标准骨架添加空白页面。页面标识以小写字母开头，只含字母数字，最长 44 位。命令创建 `frontend/src/views/<页面标识>/index.vue` 和独立的 Java 权限入口，登记页面与操作，再同步注册表和请求方法。标题、父目录和排序可在 `plugin.project.json` 调整。已有页面、控制器和自定义前端入口不会被覆盖。已经安装的插件新增页面后，需要提高版本并重新安装授权。
+
+新工程的 `plugin.project.json` 包含 `navigation`。保留空对象时，每个页面作为独立顶级菜单，以 `/plugins/<插件标识>/<页面标识>` 进入。可通过 `navigation.mount` 指定宿主已启用目录的路由名称。`navigation.directories` 按标识声明目录，目录与页面都支持 `title`、`icon`、`sort` 和 `parent`。`parent` 引用本插件内的目录标识，省略时使用挂载点。最多各 32 个目录和页面，不能循环引用。
+
+每个页面的 `permission` 必须独立并包含在该页 `operations` 中。共享操作只登记一次按钮。角色按权限码显式授权，停用再启用保留菜单主键和授权，升级保留管理员改过的层级和展示属性。新骨架由 `frontend/src/main.ts` 自动收集 `views/*/index.vue`。自定义前端入口时，在 `definePluginApp` 的 `pages` 映射里按页面标识登记 Vue 组件。
+
+纯后端插件设置 `pages` 和 `navigation` 为空对象，保留至少一项受保护的操作。构建跳过页面产物，按钮挂在插件管理页下，不创建空白工作区菜单。
+
+## 配置与后台能力
+
+在 `src/main/plugin/whim-plugin.json` 声明需要的扩展。各项都是以小驼峰名称为键的对象，每类最多 32 项。除依赖外，每项均须提供 `title`。任务、订阅和服务的键与插件 Spring Bean 名称一致。宿主验包后自动列出需要管理员批准的能力。
+
+| 声明 | 含义 | Java SDK |
+| --- | --- | --- |
+| `settings` | 每项声明 `type` 和 `default`。支持 `string`、`integer` 和 `boolean`。文本至多 1024 字符，整数使用 32 位有符号范围，整体最多 32 KiB。只保存非敏感值 | 注入 `PluginSettings`，调用 `get` 读取当前安装版本的最新值 |
+| `jobs` | `cron` 使用 Spring 六段表达式，按宿主时区触发。跨节点按调度秒去重，运行中跳过重叠触发，停机期间不补跑 | 实现 `PluginJob.run` |
+| `dependencies` | 键为依赖插件的标识。`minVersion` 和 `maxVersion` 是包含边界的三段版本。`services` 是允许请求的服务名数组 | 注入 `PluginBridge`，调用 `request` |
+| `services` | 声明可供已授权依赖方调用的专用服务 | 实现 `PluginEndpoint.invoke` |
+| `publishes` | 按名称声明允许发布的事件 | 在受保护的业务事务内使用 `PluginBridge.publish` |
+| `subscriptions` | `pluginId` 指向已声明的依赖，`event` 对应其发布名称 | 实现 `PluginEventHandler.receive` |
+
+传输正文使用不超过 64 KiB 的 JSON 对象。任务和插件间回调不继承登录用户的权限。事件在当前事务成功提交后投递到本机仍在运行的订阅实例，连续投递最多 16 层，不保证持久送达或自动重试。关键业务需在插件业务表内自行保证幂等和补偿。启用前先启用依赖插件。停用、卸载和切换版本前需满足依赖方的版本、事件和服务约束。
+
+## 命令清单
+
+| 根目录命令 | 用途 |
+| --- | --- |
+| `node whim help` | 查看命令和选项 |
+| `node whim doctor` | 核对工具链、宿主版本和仓库内的 SDK |
+| `node whim create <名称>` | 生成空白工程，登记 Maven 模块，准备依赖和 IDEA 配置 |
+| `node whim page <名称> <页面标识>` | 添加空白页面、独立入口权限和操作，自动同步工程 |
+| `node whim list` | 列出已登记的本地插件目录、标识和名称 |
+| `node whim sync <名称>` | 恢复依赖与缺失的运行配置，编译并同步注册表和请求方法 |
+| `node whim check <名称>` | 检查生成文件是否过期，执行 Vue 类型检查 |
+| `node whim dev <名称>` | 同时启动三个服务，可追加 `--debug-own-code` 或 `--reuse` |
+| `node whim build <名称>` | 构建插件，使用同一源码版本的宿主检查清单、权限、图片和 Spring 装配 |
+
+只构建和验包不需要启动数据库。验包会加载 Java 类，只在可信工程中执行。产物为 `plugins/<名称>/target/` 下的 ZIP 和校验值。第三方作者自行交付，用户通过本地安装确认风险。
+
+## 常见问题
+
+- **IDEA 无法解析 SDK**。确认打开的是仓库根工程，`dev` 已启用，`plugins/pom.xml` 中有本插件，并重新加载 Maven。单独打开插件目录无法获得整个源码工程的模块关系。
+- **前端提示找不到 SDK**。在根目录运行 `node whim sync <名称>`，核对 pnpm、npm 及第三方依赖源。不要把 SDK 文件复制到全局仓库。
+- **看不到调试配置**。核对项目是否启用 Node.js 与 npm 运行支持，运行 `sync` 恢复缺失的配置。使用终端时可以执行 `node whim dev <名称> --debug-own-code`。
+- **页面没有热更新**。核对当前启用的归档摘要和终端中显示的 SHA-256，确认 5173、5174 只由本次联调使用。
+- **团队协作**。建议一并提交插件源码、前端锁文件、生成文件、`plugins/pom.xml` 和对应的 `.run` 配置。不要提交本地口令、依赖缓存和 `.idea`。
+
+## 业务表和迁移
+
+业务表使用宿主连接池。将 SQL 按版本放在插件的 `src/main/plugin/database/migration/` 下，文件名使用 `V1__create_tables.sql` 这样的版本格式。宿主根据脚本自动申请 `plugin.database`，启用时按插件分配表前缀和独立迁移历史。页面同样由宿主自动申请 `plugin.frontend`。这两项无需写入 `capabilities`。
+
+SQL 使用逻辑表名，避免手写宿主分配的前缀。已发布脚本不得删除或修改。升级时只追加版本更高的脚本。回退时仍会校验已执行的迁移，无法通过切换代码撤销已提交的 DDL。
+
+## 版本兼容
+
+新建工程时工具会把当前公共 API 版本写入 `src/main/plugin/whim-plugin.json`。模板中的插件版本跟随业务工程，宿主版本跟随 Whim 根工程。以下内容可放在清单顶层。
+
+```json
+{
+  "compatibility": {
+    "apiVersion": "1.0.0",
+    "minHostVersion": "0.0.1",
+    "maxHostVersion": "1.0.0"
+  }
+}
+```
+
+- `apiVersion` 表示插件所需的最低 API，同一主版本内宿主必须达到该版本。主版本不同不能装配。它和 Maven、npm 工件版本分别管理。
+- 两个宿主边界可分别省略。包含下限，排除上限。每项必须是三段十进制数字字符串，每段最多九位，零以外的数字不能带前导零。
+- 必须声明 `compatibility.apiVersion`。生成注册表、宿主验包、安装、启用和重启恢复都会校验兼容性。升级前在目标宿主源码中重新执行构建和验包。
 
 ## 设置插件图标
 
-替换 [`src/main/plugin/logo.png`](template/src/main/plugin/logo.png) 即可设置插件图片。推荐 256 × 256 像素的正方形 PNG，支持透明背景，文件最大 1 MiB。无需填写 JSON 字段。使用配套的新版 SDK 构建后，ZIP 根目录应包含 `logo.png`、`whim-plugin.json` 和 `registration.json`。已经发布的包需要提高版本号并更新归档摘要。
+添加 `src/main/plugin/logo.png` 即可设置插件图片。推荐 256 × 256 像素的正方形 PNG，支持透明背景，文件最大 1 MiB。无需填写 JSON 字段。使用配套的新版 SDK 构建后，ZIP 根目录应包含 `logo.png`、`whim-plugin.json` 和 `registration.json`。已经发布的包需要提高版本号并更新归档摘要。
 
 安装时，宿主将原图等比缩放到 104 × 104 像素以内，以 PNG 格式保存在本地。已安装卡片和管理弹窗使用该缩略图。缺少图片或图片加载失败时显示插件名称的首字。清单的可选 `icon` 仅指定初次创建后台菜单时的 Lucide 图标名，已有菜单保留管理员的配置。
-
-上架前，将同一张图片放到市场仓库，在对应版本的 `catalog.json` 条目中加入 `"logo": "logos/app-package.png"`。路径相对仓库根目录，最长 180 个字符，不能填写外部网址。用户在下载前即可在市场卡片和安装窗口看到预览图。
-
-## 集成调试
-
-准备独立开发库和 Redis，配置 `MYSQL_DB`、`MYSQL_USER`、`MYSQL_PASSWORD`、`MYSQL_HOST`、`MYSQL_PORT`、`REDIS_HOST`、`REDIS_PORT` 和 `REDIS_DB`。后端会执行 Flyway，上传附件保存在本地。在线启用时默认使用宿主连接池和插件专属表前缀。已有独立库配置可继续使用 `WHIM_PLUGIN_GRANT_DIRECTORY`。
-
-在插件根目录分别打开三个终端，保持以下三个进程运行。Ctrl+C 结束相应进程。若 8089 已占用，在启动宿主和管理端的两个终端中设置相同的 `WHIM_DEV_PORT`，例如在 PowerShell 中执行 `$env:WHIM_DEV_PORT = '23181'`。两者会一起改用该端口。
-
-```sh
-node ../whim-kit/whim-plugin.mjs host
-node ../whim-kit/whim-plugin.mjs admin
-node ../whim-kit/whim-plugin.mjs dev
-```
-
-访问 `http://localhost:5173`，登录真实管理端。本地上传自有第三方 ZIP，确认风险、核对权限并启用。开发宿主只为启动时指定摘要加载 `http://127.0.0.1:5174/src/main.ts`，与管理页面共用文档，支持 Vue 热更新。更改路由、权限或 Java 接口后重新打包并重启开发宿主。官方保留标识只能从配置的官方市场安装，可使用 `verify` 离线检查本地构建。
-
-`host --debug-own-code` 将完整开发宿主的 JDWP 调试端口绑定到 `127.0.0.1:5005`。在 IDEA 创建 Remote JVM Debug，连接该地址即可调试插件和宿主。只在自有开发机对已审核的代码使用，禁止在生产和共享环境启用。
-
-## 离线命令的独立库准备和升级
-
-本地命令的授权文件使用 `{"javaGrants":{"完整摘要":{...}}}`。每一项包含 `services`、`database`、`migrationUsername`、`migrationPassword`。`database` 提供 host、port、schema、username、password。运行账号只有本库的 SELECT、INSERT、UPDATE、DELETE。迁移账号另需 CREATE、ALTER、DROP、INDEX、REFERENCES。宿主与工作进程信任对应的 MySQL TLS CA，主机名须与证书一致。不要将授权、口令、生产配置或私钥放入插件项目或 ZIP。
-
-```sh
-node ../whim-kit/whim-plugin.mjs verify ../whim-kit/whim-start.jar --grants /private/grants.json --prepare
-node ../whim-kit/whim-plugin.mjs verify ../whim-kit/whim-start.jar --grants /private/grants.json --prepare --from /private/old.zip OLD_SHA256
-```
-
-以上分别是初装与升级两种独立用法。两者都要求空白候选库。升级时在同一文件内配置新旧两个摘要，暂停开发源库写入。命令重放历史、复制快照、应用新增迁移，保留原库。可在末尾追加成对的操作名与请求 JSON 文件。已准备的开发库复用时去掉 `--prepare` 和 `--from`。在线启用默认使用宿主库的专属表，不需要此步骤。
-
-## 维护者构建开发包
-
-从 Whim 根目录先构建框架、宿主、前端 SDK 与管理端，以下命令生成全新目录。打包前核实开发配置及工件来源，仅在内部交付配套开发环境。开发包不包含用户的 Maven settings、第三方依赖缓存和数据库口令文件。
-
-```sh
-mvn -B -ntp -pl whim-framework/whim-plugin-parent,whim-start -am -Dmaven.test.skip=true package
-pnpm --dir whim-vue exec vite build --outDir target/production-build
-npm --prefix whim-vue/packages/plugin-sdk run build
-npm pack ./whim-vue/packages/plugin-sdk --pack-destination whim-vue/packages/plugin-sdk/target
-node tools/plugin-dev/create-kit.mjs tools/plugin-dev/target/whim-kit
-```

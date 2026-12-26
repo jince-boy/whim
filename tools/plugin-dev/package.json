@@ -1,8 +1,0 @@
-{
-  "name": "@whim/plugin-dev",
-  "version": "0.7.0-dev.0",
-  "type": "module",
-  "bin": { "whim-plugin": "whim-plugin.mjs" },
-  "engines": { "node": "^26.0.0" },
-  "files": ["whim-plugin.mjs", "PluginRoutes.java", "template"]
-}
