@@ -10,6 +10,7 @@ import { useConfigForm } from './hooks/useConfigForm'
 const props = defineProps<ConfigFormProps>()
 const {
   formRef, formModel, selectableOptions, isSiteSetting, isSiteLogo, logoCropFile,
+  isCaptchaSetting, captchaOptions, selectedCaptchas,
   valueTypeOptions, rules, changeType, newOption, selectImage, clearImage,
 } = useConfigForm(props)
 defineExpose({ formRef, formModel })
@@ -43,7 +44,15 @@ defineExpose({ formRef, formModel })
       </n-dynamic-input>
     </n-form-item>
     <n-form-item label="配置值" path="configValue">
-      <n-radio-group v-if="formModel.valueType === 'RADIO'" v-model:value="formModel.configValue" aria-label="配置值">
+      <n-flex v-if="isCaptchaSetting" vertical>
+        <n-checkbox-group v-model:value="selectedCaptchas" aria-label="登录验证方式">
+          <n-flex>
+            <n-checkbox v-for="item in captchaOptions" :key="item.value" :value="item.value" :label="item.label" />
+          </n-flex>
+        </n-checkbox-group>
+        <n-text depth="3">勾选一种时固定使用该方式，勾选多种时每次随机出题。请至少选择一种。</n-text>
+      </n-flex>
+      <n-radio-group v-else-if="formModel.valueType === 'RADIO'" v-model:value="formModel.configValue" aria-label="配置值">
         <n-space v-if="selectableOptions.length">
           <n-radio v-for="(option, index) in selectableOptions" :key="index" :value="option.value" :label="option.label" />
         </n-space>

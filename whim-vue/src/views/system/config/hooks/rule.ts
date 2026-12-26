@@ -23,7 +23,13 @@ export function isValidConfigJson(value: string): boolean {
   }
 }
 
-export function getConfigRules(valueType: ValueType, selectableOptions: Readonly<Ref<ConfigOption[]>>): FormRules {
+export function getConfigRules(valueType: ValueType, selectableOptions: Readonly<Ref<ConfigOption[]>>, isCaptchaSetting = false): FormRules {
+  if (isCaptchaSetting) {
+    return {
+      ...configRules,
+      configValue: { required: true, message: '请至少勾选一种验证方式', trigger: 'change' },
+    }
+  }
   if (valueType === 'JSON') {
     return {
       ...configRules,

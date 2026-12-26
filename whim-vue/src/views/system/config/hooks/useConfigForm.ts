@@ -21,12 +21,18 @@ export function useConfigForm(props: ConfigFormProps) {
     configValue: item ? getEffectiveConfigValue(item) : '',
     remark: item?.remark ?? '',
   })
+  const isCaptchaSetting = item?.builtIn && item.configKey === 'system.captcha.types'
+  const captchaOptions = computed(() => dictionary.getDictOptions('sys_captcha_type'))
+  const selectedCaptchas = computed<string[]>({
+    get: () => formModel.value.configValue.split(',').filter(Boolean),
+    set: values => { formModel.value.configValue = values.join(',') },
+  })
   const siteField = getSiteSettingField(item)
   const isSiteSetting = !!siteField
   const isSiteLogo = siteField === 'logoFileId'
   const logoCropFile = ref<File | null>(null)
   const selectableOptions = computed(() => formModel.value.valueOptions.filter(option => option.label.trim() && option.value.trim()))
-  const rules = computed(() => getConfigRules(formModel.value.valueType, selectableOptions))
+  const rules = computed(() => getConfigRules(formModel.value.valueType, selectableOptions, isCaptchaSetting))
 
   function newOption(): ConfigOption {
     return { label: '', value: '' }
@@ -62,5 +68,5 @@ export function useConfigForm(props: ConfigFormProps) {
     formModel.value.configValue = ''
   }
 
-  return { formRef, formModel, selectableOptions, isSiteSetting, isSiteLogo, logoCropFile, valueTypeOptions, rules, changeType, newOption, selectImage, clearImage }
+  return { formRef, formModel, isCaptchaSetting, captchaOptions, selectedCaptchas, selectableOptions, isSiteSetting, isSiteLogo, logoCropFile, valueTypeOptions, rules, changeType, newOption, selectImage, clearImage }
 }

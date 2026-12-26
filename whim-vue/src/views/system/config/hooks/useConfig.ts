@@ -5,6 +5,7 @@ import { type DataTable, TableAction, useDataTable } from '@/components/dataTabl
 import type { SearchFormField } from '@/components/searchForm'
 import { useFormDialog } from '@/components/formDialog'
 import { message } from '@/plugins'
+import { useDictStore } from '@/stores/modules/dict'
 import { useUserStore } from '@/stores/modules/user'
 import ConfigForm from '../form.vue'
 import ConfigImage from '../components/ConfigImage.vue'
@@ -52,6 +53,7 @@ export function useConfig() {
 
 /** 为一个配置分类创建表格和编辑操作。 */
 function createConfigTab(builtIn: boolean) {
+  const dictionary = useDictStore()
   const user = useUserStore()
   const { openFormDialog, openDeleteDialog } = useFormDialog()
   const title = builtIn ? '系统配置' : '自定义配置'
@@ -69,6 +71,10 @@ function createConfigTab(builtIn: boolean) {
         title: '配置值', key: 'configValue', ellipsis: { tooltip: true },
         render: (row) => {
           const value = getEffectiveConfigValue(row)
+          if (row.builtIn && row.configKey === 'system.captcha.types') {
+            const names = value.split(',').map(code => dictionary.getDictData('sys_captcha_type', code).label)
+            return (names.length > 1 ? '随机选用 · ' : '') + names.join('、')
+          }
           if (row.valueType === 'IMAGE') {
             return h(ConfigImage, { configId: row.id, fileId: value, siteLogo: getSiteSettingField(row) === 'logoFileId' })
           }
