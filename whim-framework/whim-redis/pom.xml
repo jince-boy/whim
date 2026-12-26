@@ -18,10 +18,10 @@
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
         </dependency>
-        <!-- Spring Boot Jackson -->
+        <!-- JsonJackson3Codec 直接使用 Jackson 3 -->
         <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-jackson</artifactId>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
         </dependency>
         <!--redisson-->
         <dependency>
@@ -34,10 +34,20 @@
             <artifactId>redisson-spring-cache</artifactId>
             <version>${redisson.version}</version>
         </dependency>
-        <!--lock4j 分布式锁-->
+        <!-- Lock4j 的切面使用当前 Spring Boot 版本，排除其传入的 2.x 启动器 -->
         <dependency>
             <groupId>com.baomidou</groupId>
             <artifactId>lock4j-redisson-spring-boot-starter</artifactId>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-aop</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-aspectj</artifactId>
         </dependency>
         <!--caffeine 本地缓存-->
         <dependency>

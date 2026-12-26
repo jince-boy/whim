@@ -13,6 +13,11 @@
     <description>系统业务模块</description>
 
     <dependencies>
+        <!-- 文件管理使用跨平台路径解析提取文件名 -->
+        <dependency>
+            <groupId>commons-io</groupId>
+            <artifactId>commons-io</artifactId>
+        </dependency>
         <dependency>
             <groupId>com.whim</groupId>
             <artifactId>whim-plugin-contract</artifactId>

@@ -53,11 +53,6 @@
            <groupId>org.apache.commons</groupId>
            <artifactId>commons-lang3</artifactId>
        </dependency>
-       <!--commons-io-->
-       <dependency>
-           <groupId>commons-io</groupId>
-           <artifactId>commons-io</artifactId>
-       </dependency>
        <!-- 通用编解码和摘要计算 -->
        <dependency>
            <groupId>commons-codec</groupId>
