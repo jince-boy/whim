@@ -2,6 +2,10 @@
 resolver 127.0.0.11 valid=10s ipv6=off;
 resolver_timeout 5s;
 
+# 每个真实来源共享短时放行结果。仅内部检查使用此缓存，业务响应不进入共享缓存。
+proxy_cache_path /var/cache/nginx/whim-access levels=1:2 keys_zone=whim_access:4m
+                 inactive=1m max_size=32m use_temp_path=off;
+
 upstream whim_backend {
     zone whim_backend 64k;
     server ${BACKEND_ADDRESS} resolve;
@@ -39,6 +43,11 @@ server {
         internal;
         auth_request off;
         proxy_pass http://whim_backend/system/security/ban/checkAccess;
+        proxy_cache whim_access;
+        proxy_cache_key "access:$remote_addr";
+        proxy_cache_valid 204 ${NGINX_ACCESS_CACHE_TTL};
+        proxy_cache_lock on;
+        proxy_cache_use_stale off;
         proxy_method GET;
         proxy_pass_request_body off;
         proxy_pass_request_headers off;
@@ -77,6 +86,10 @@ server {
 
     # 浏览器可以保留文件，但复用前须向站点重新确认 IP 仍有访问权限。
     location /assets/ {
+        # 版本化资源由网关复用文件描述符和元数据；浏览器每次复用前仍需经过来源检查。
+        open_file_cache max=4096 inactive=1m;
+        open_file_cache_valid 30s;
+        etag on;
         try_files $uri =404;
     }
 

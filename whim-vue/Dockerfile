@@ -33,7 +33,8 @@ COPY deploy/nginx/templates/default.conf.template /etc/nginx/templates/default.c
 ENV BACKEND_ADDRESS=whim-api:8089 \
     VITE_API_BASE_URL=/api \
     NGINX_TRUSTED_GATEWAY=unix: \
-    NGINX_ENVSUBST_FILTER="^(BACKEND_ADDRESS|VITE_API_BASE_URL|NGINX_TRUSTED_GATEWAY)$"
+    NGINX_ACCESS_CACHE_TTL=1s \
+    NGINX_ENVSUBST_FILTER="^(BACKEND_ADDRESS|VITE_API_BASE_URL|NGINX_TRUSTED_GATEWAY|NGINX_ACCESS_CACHE_TTL)$"
 
 RUN echo ok > /usr/share/nginx/html/healthz
 
