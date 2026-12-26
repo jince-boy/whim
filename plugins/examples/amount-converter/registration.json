@@ -1,6 +1,0 @@
-{
-  "operations": {
-    "uppercase": { "method": "POST", "path": "/amount/uppercase" },
-    "cent": { "method": "POST", "path": "/amount/cent" }
-  }
-}
