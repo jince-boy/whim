@@ -1,5 +1,6 @@
 package com.whim.system.model.dto.user;
 
+import com.whim.core.utils.BCryptUtils;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -9,8 +10,6 @@ import lombok.Data;
 import lombok.ToString;
 import tools.jackson.databind.annotation.JsonDeserialize;
 import tools.jackson.databind.deser.jdk.StringDeserializer;
-
-import java.nio.charset.StandardCharsets;
 
 /**
  * @author Jince
@@ -38,6 +37,6 @@ public class SysUserPasswordDTO {
      */
     @AssertTrue(message = "密码的UTF-8编码不能超过72字节")
     public boolean isPasswordLengthValid() {
-        return password == null || password.getBytes(StandardCharsets.UTF_8).length <= 72;
+        return BCryptUtils.isPasswordLengthValid(password);
     }
 }

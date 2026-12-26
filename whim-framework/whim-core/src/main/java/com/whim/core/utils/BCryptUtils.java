@@ -5,9 +5,11 @@ import lombok.NoArgsConstructor;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.nio.charset.StandardCharsets;
+
 /**
  * @author Jince
- * @date 2024/10/4 00:46
+ * @date 2024/10/04
  * @description BCrypt 密码工具类，提供密码加密与校验能力。
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -22,6 +24,17 @@ public final class BCryptUtils {
      * 共享的密码编码器实例。
      */
     private static final PasswordEncoder PASSWORD_ENCODER = new BCryptPasswordEncoder(STRENGTH);
+
+    /**
+     * 按 UTF-8 字节数检查 BCrypt 输入上限，是否必填由请求字段单独约束。
+     *
+     * @param rawPassword 待校验的密码
+     * @return 未提交密码或密码不超过 72 字节时返回 true
+     */
+    public static boolean isPasswordLengthValid(String rawPassword) {
+        return rawPassword == null
+                || (rawPassword.length() <= 72 && rawPassword.getBytes(StandardCharsets.UTF_8).length <= 72);
+    }
 
     /**
      * 对明文密码进行 BCrypt 哈希编码。
@@ -43,6 +56,7 @@ public final class BCryptUtils {
     public static boolean matches(String rawPassword, String encodedPassword) {
         return rawPassword != null
                 && encodedPassword != null
+                && isPasswordLengthValid(rawPassword)
                 && PASSWORD_ENCODER.matches(rawPassword, encodedPassword);
     }
 }
