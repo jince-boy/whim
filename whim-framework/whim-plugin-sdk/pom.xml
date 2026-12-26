@@ -18,6 +18,10 @@
         </dependency>
         <dependency>
             <groupId>com.whim</groupId>
+            <artifactId>whim-captcha</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.whim</groupId>
             <artifactId>whim-core</artifactId>
         </dependency>
         <dependency>

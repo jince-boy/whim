@@ -256,6 +256,11 @@
             </dependency>
             <dependency>
                 <groupId>com.whim</groupId>
+                <artifactId>whim-captcha</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.whim</groupId>
                 <artifactId>whim-satoken</artifactId>
                 <version>${revision}</version>
             </dependency>
