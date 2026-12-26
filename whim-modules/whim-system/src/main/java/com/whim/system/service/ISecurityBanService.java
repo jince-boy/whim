@@ -31,7 +31,7 @@ public interface ISecurityBanService extends IService<SysSecurityBan>, IpAccessP
      * 查询各安全事件触发的封禁，用于判定事件当前的处置状态。
      *
      * @param eventIds 触发自动封禁的事件编号
-     * @return 按事件编号索引的封禁期限和解封时间
+     * @return 按事件编号索引的封禁生效时间、原定期限和解封时间
      */
     Map<Long, SysSecurityBan> getSecurityBansByEventIds(List<Long> eventIds);
 
