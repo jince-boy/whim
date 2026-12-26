@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /**
  * @author Jince
@@ -17,7 +18,19 @@ import java.util.function.BooleanSupplier;
 @RequiredArgsConstructor
 public final class PluginAuthentication implements AuthenticationContext {
     private static final ScopedValue<UserInfo> CURRENT = ScopedValue.newInstance();
+    private static final ScopedValue<Boolean> INTERNAL = ScopedValue.newInstance();
     private final HostTransport transport;
+
+    /**
+     * 调用依赖服务时遮蔽来源插件的身份，禁止借用用户权限访问宿主服务。
+     *
+     * @param action 依赖服务
+     * @param <T> 响应类型
+     * @return 服务响应
+     */
+    public static <T> T invokeWithoutIdentity(Supplier<T> action) {
+        return ScopedValue.where(INTERNAL, true).call(action::get);
+    }
 
     /**
      * 供宿主判断当前线程是否处于已认证的插件请求内。
@@ -25,7 +38,7 @@ public final class PluginAuthentication implements AuthenticationContext {
      * @return 当前是否绑定了插件身份
      */
     public static boolean hasIdentity() {
-        return CURRENT.isBound();
+        return CURRENT.isBound() && !INTERNAL.orElse(false);
     }
 
     /**
@@ -49,6 +62,9 @@ public final class PluginAuthentication implements AuthenticationContext {
      */
     @Override
     public UserInfo getCurrentUserInfo() {
+        if (!hasIdentity()) {
+            throw new UnauthenticatedException("当前插件操作需要登录");
+        }
         return CURRENT.orElseThrow(() -> new UnauthenticatedException("当前插件操作需要登录"));
     }
 
@@ -59,7 +75,7 @@ public final class PluginAuthentication implements AuthenticationContext {
      */
     @Override
     public boolean isLogin() {
-        return CURRENT.isBound();
+        return hasIdentity();
     }
 
     /**
