@@ -92,8 +92,10 @@ const { market, keyword, plugins, loadingMarket, marketError, loadMarket } = use
             <n-tag v-if="pagination && !loading && !error" size="small" round :bordered="false">{{ pagination.itemCount }}</n-tag>
           </div>
           <n-alert v-if="error" type="error">
-            {{ error }}
-            <template #action><n-button secondary @click="reload">重试</n-button></template>
+            <n-flex align="center" justify="space-between">
+              <span>{{ error }}</span>
+              <n-button secondary @click="reload">重试</n-button>
+            </n-flex>
           </n-alert>
           <PageLoading v-else-if="loading && !installed.length" />
           <n-spin v-else-if="installed.length" :show="loading" :size="28">
@@ -119,13 +121,13 @@ const { market, keyword, plugins, loadingMarket, marketError, loadMarket } = use
                     <span><AppIcon name="hard-drive" />{{ formatFileSize(plugin.packageSize) }}</span>
                     <span :title="plugin.createTime"><AppIcon name="clock-3" />{{ plugin.createTime.slice(0, 10) }}</span>
                   </div>
-                  <div v-if="canView || canUninstall || (plugin.enabled && workspaceRoutes.has('/plugins/' + plugin.pluginId))" class="actions">
+                  <div v-if="canView || canUninstall || (plugin.enabled && workspaceRoutes.has(plugin.pluginId))" class="actions">
                     <n-button v-if="canUninstall" quaternary size="small" type="error" :disabled="statusId !== undefined"
                       @click="confirmUninstall(plugin)">
                       <template #icon><AppIcon name="trash-2" /></template>卸载
                     </n-button>
                     <n-flex align="center" :size="8" class="card-buttons">
-                      <n-button v-if="plugin.enabled && workspaceRoutes.has('/plugins/' + plugin.pluginId)"
+                      <n-button v-if="plugin.enabled && workspaceRoutes.has(plugin.pluginId)"
                         size="small" type="info" secondary @click="openWorkspace(plugin)">
                         <template #icon><AppIcon name="external-link" /></template>打开
                       </n-button>
@@ -159,8 +161,10 @@ const { market, keyword, plugins, loadingMarket, marketError, loadMarket } = use
             <n-tag v-if="market && !loadingMarket" size="small" round :bordered="false">{{ plugins.length }}</n-tag>
           </div>
           <n-alert v-if="marketError" type="error">
-            {{ marketError }}
-            <template #action><n-button secondary @click="loadMarket">重试</n-button></template>
+            <n-flex align="center" justify="space-between">
+              <span>{{ marketError }}</span>
+              <n-button secondary @click="loadMarket">重试</n-button>
+            </n-flex>
           </n-alert>
           <PageLoading v-else-if="loadingMarket" />
           <div v-else-if="plugins.length" class="catalog">
@@ -189,7 +193,8 @@ const { market, keyword, plugins, loadingMarket, marketError, loadMarket } = use
       </n-card>
 
       <PluginInstallModal v-if="canInstall" v-model="installSource" :to="modalTarget" @installed="handleInstalled" />
-      <PluginDetailModal v-if="canView" v-model="detailId" :to="modalTarget" @configured="refreshPlugins" />
+      <PluginDetailModal v-if="canView" v-model="detailId" :to="modalTarget" @configured="refreshPlugins"
+        @switch-version="(row, name) => changePluginStatus({ ...row, name }, 'version')" />
     </template>
     <n-card v-else :theme-overrides="pageCardThemeOverrides">
       <n-empty class="empty" description="暂无插件列表查看权限" />

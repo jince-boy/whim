@@ -45,32 +45,59 @@ export interface PluginActivation {
 
 export interface PluginDetail {
   riskAccepted: boolean
-  canRestoreGrants?: boolean
   retainedVersion?: string
   activeVersion?: string
   previousDigest?: string
   activeGrants?: string[]
-  processId?: number | string
   runtimeError?: string
   activationIssues: string[]
-  databaseIssue?: string | null
   grants: string[]
   installation: InstalledPlugin
   manifest: {
-    runtime?: 'java'
+    settings?: Record<string, { title: string; type: 'string' | 'integer' | 'boolean'; default: string | number | boolean }>
+    jobs?: Record<string, { title: string; cron: string }>
+    subscriptions?: Record<string, { title: string; pluginId: string; event: string }>
+    services?: Record<string, { title: string }>
+    publishes?: Record<string, { title: string }>
+    dependencies?: Record<string, { minVersion?: string; maxVersion?: string; services?: string[] }>
     pages?: Record<string, { title: string; entry: string }>
     migrations?: Record<string, string>
-    database?: Record<string, {
-      scope: 'owner' | 'role' | 'sequence'
-      operations: Record<string, {
-        select?: string[]
-        insert?: string[]
-        update?: string[]
-        delete?: boolean
-        public?: 'query' | 'download'
-      }>
+    operations: Record<string, {
+      title: string
+      transport?: 'upload' | 'optionalUpload' | 'publicQuery' | 'publicDownload'
+      path: string
+      method: string
     }>
-    operations: Record<string, { title: string; showInMenu?: boolean; action?: string; acceptFile?: boolean; public?: string; path?: string; method?: string }>
-    capabilities: Record<string, { required: boolean; reason: string; url?: string }>
+    capabilities: Record<string, { required: boolean; reason: string }>
   }
 }
+
+export interface PluginPreview {
+  manifest: PluginDetail['manifest'] & Pick<InstalledPlugin, 'pluginId' | 'version' | 'name'>
+  sha256: string
+  author: string
+  description: string
+  compatibility?: { apiVersion: string; minHostVersion?: string; maxHostVersion?: string }
+  migrations: Record<string, string>
+  current?: PluginPreview['manifest']
+}
+
+export interface PluginHistory {
+  versions: (Pick<InstalledPlugin, 'id' | 'version' | 'sha256' | 'enabled'> & {
+    capabilities: PluginDetail['manifest']['capabilities']
+    migrations: Record<string, string>
+    blockedReason?: string
+  })[]
+  operations: {
+    action: string
+    version?: string
+    sha256: string
+    previousDigest?: string
+    stage: string
+    failureReason?: string
+    operatorId?: number | string
+    time: string
+  }[]
+}
+
+export type PluginSettings = Record<string, string | number | boolean>

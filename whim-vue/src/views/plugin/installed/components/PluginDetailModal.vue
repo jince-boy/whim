@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import AppIcon from '@/components/appIcon/AppIcon.vue'
-import type { InstalledPlugin } from '../hooks/types'
-import { getPluginRiskNotice, usePluginDetail } from '../hooks/usePluginDetail'
+import type { InstalledPlugin, PluginHistory } from '../hooks/types'
+import { pluginRiskNotice, usePluginDetail } from '../hooks/usePluginDetail'
 import PluginIdentity from './PluginIdentity.vue'
 import PluginStatus from './PluginStatus.vue'
-import PluginDatabase from './PluginDatabase.vue'
 import PluginInstallationInfo from './PluginInstallationInfo.vue'
 
 const id = defineModel<InstalledPlugin['id'] | null>({ required: true })
-const emit = defineEmits<{ configured: [] }>()
+const emit = defineEmits<{ configured: []; switchVersion: [row: PluginHistory['versions'][number], name: string] }>()
 const {
-  detail, loading, detailError, section, canGrant, needsRiskConsent,
-  selectedGrants, riskAccepted, missingGrants, databaseWrites, activationIssues, grantDisabledReason,
+  settings, settingsError, showSettings, saveSettings,
+  detail, loading, detailError, section, history, historyError, stages, canGrant, needsRiskConsent,
+  selectedGrants, riskAccepted, missingGrants, activationIssues, grantDisabledReason,
   saving, configError, loadDetail, capabilityLabel, savePluginGrants, copyDigest,
 } = usePluginDetail(id, emit)
 </script>
@@ -53,15 +53,17 @@ const {
           @keydown.enter.space.prevent="section = 'operations'">插件功能</n-tab>
         <n-tab name="package" role="tab" tabindex="0" :aria-selected="section === 'package'"
           @keydown.enter.space.prevent="section = 'package'">安装信息</n-tab>
+        <n-tab v-if="showSettings" name="settings" role="tab" tabindex="0" :aria-selected="section === 'settings'"
+          @keydown.enter.space.prevent="section = 'settings'">运行配置</n-tab>
+        <n-tab name="versions" role="tab" tabindex="0" :aria-selected="section === 'versions'"
+          @keydown.enter.space.prevent="section = 'versions'">版本与记录</n-tab>
       </n-tabs>
       <n-scrollbar :key="section" style="min-height: 0; flex: 1">
         <div v-if="section === 'grants'" class="panel">
-          <n-flex v-if="detail.manifest.runtime === 'java'" align="center" :size="[10, 6]">
+          <n-flex align="center" :size="[10, 6]">
             <n-text depth="3" class="runtime-summary">
               <AppIcon name="cpu" /> Java · {{ Object.keys(detail.manifest.pages ?? {}).length }} 个页面 · {{ Object.keys(detail.manifest.migrations ?? {}).length }} 项迁移
             </n-text>
-            <n-text v-if="detail.processId" depth="3">宿主 PID {{ detail.processId }}</n-text>
-            <n-text v-else-if="detail.installation.enabled" type="error">插件未就绪</n-text>
             <n-button text type="primary" class="refresh" :disabled="saving" @click="loadDetail">
               <template #icon><AppIcon name="refresh-cw" /></template>重新检查
             </n-button>
@@ -74,13 +76,8 @@ const {
             保存权限不会切换版本。当前运行版本为 {{ detail.activeVersion }}。
             <div v-if="detail.activeGrants?.length">原授权：{{ detail.activeGrants.map(capabilityLabel).join('、') }}</div>
           </n-alert>
-          <n-alert v-if="activationIssues.length || detail.databaseIssue"
-            :type="activationIssues.length ? 'warning' : 'info'">
+          <n-alert v-if="activationIssues.length" type="warning">
             <div v-for="issue in activationIssues" :key="issue">{{ issue }}</div>
-            <div v-if="detail.databaseIssue && !detail.manifest.capabilities['plugin.storage']?.required">
-              <template v-if="!selectedGrants.includes('plugin.storage')">{{ detail.databaseIssue }}。</template>
-              不勾选数据库访问仍可使用其他功能。
-            </div>
             <n-button secondary :disabled="saving" @click="loadDetail">
               <template #icon><AppIcon name="refresh-cw" /></template>重新检查
             </n-button>
@@ -88,7 +85,7 @@ const {
 
           <n-alert v-if="needsRiskConsent" type="warning" title="本地第三方插件运行风险" class="risk-notice">
             <template #icon><AppIcon name="shield-alert" /></template>
-            {{ getPluginRiskNotice(detail) }}
+            {{ pluginRiskNotice }}
             <div v-if="canGrant" class="consent">
               <n-checkbox v-model:checked="riskAccepted" :disabled="saving">
                 我已了解风险，同意运行此安装包
@@ -124,24 +121,76 @@ const {
             </div>
           </n-checkbox-group>
           <n-empty v-else description="未申请权限" />
-          <PluginDatabase v-if="detail.manifest.database" :manifest="detail.manifest" :writes="databaseWrites" />
+        </div>
+        <div v-else-if="section === 'settings'" class="panel">
+          <n-alert v-if="settingsError" type="error">{{ settingsError }}</n-alert>
+          <template v-if="settings">
+            <n-text depth="3">仅保存到 {{ detail.installation.version }} 版。请勿填写口令或密钥。</n-text>
+            <n-form label-placement="top" :disabled="saving">
+              <n-form-item v-for="(field, key) in detail.manifest.settings" :key="key" :label="field.title">
+                <n-switch v-if="field.type === 'boolean'" :value="Boolean(settings[key])"
+                  @update:value="settings[key] = $event" />
+                <n-input-number v-else-if="field.type === 'integer'" :value="Number(settings[key])" :precision="0"
+                  :min="-2147483648" :max="2147483647" @update:value="settings[key] = $event ?? field.default" />
+                <n-input v-else :value="String(settings[key])" maxlength="1024" @update:value="settings[key] = $event" />
+              </n-form-item>
+            </n-form>
+            <n-flex justify="end"><n-button type="primary" :loading="saving" @click="saveSettings">保存配置</n-button></n-flex>
+          </template>
+          <n-spin v-else-if="!settingsError" />
         </div>
         <div v-else-if="section === 'operations'" class="panel">
+          <n-text v-for="(job, key) in detail.manifest.jobs" :key="key">定时任务 · {{ job.title }} · {{ job.cron }}</n-text>
+          <n-text v-for="(sub, key) in detail.manifest.subscriptions" :key="key">订阅 · {{ sub.title }} · {{ sub.pluginId }} / {{ sub.event }}</n-text>
+          <n-text v-for="(event, key) in detail.manifest.publishes" :key="key">发布 · {{ event.title }} · {{ key }}</n-text>
+          <n-text v-for="(service, key) in detail.manifest.services" :key="key">服务 · {{ service.title }} · {{ key }}</n-text>
+          <n-text v-for="(dep, key) in detail.manifest.dependencies" :key="key">
+            依赖 · {{ key }} · {{ dep.minVersion || '不限' }} 至 {{ dep.maxVersion || '不限' }} {{ dep.services?.join('、') }}
+          </n-text>
           <n-list v-if="Object.keys(detail.manifest.operations).length">
             <n-list-item v-for="(op, code) in detail.manifest.operations" :key="code">
               <n-flex align="center" :size="8">
                 <strong>{{ op.title }}</strong>
                 <n-text v-if="op.method" code>{{ op.method }} {{ op.path }}</n-text>
                 <n-text depth="3">{{ code }}</n-text>
-                <n-tag v-if="op.acceptFile" size="small">可上传附件</n-tag>
-                <n-tag v-if="op.public" type="warning" size="small">允许匿名访问</n-tag>
+                <n-tag v-if="op.transport === 'upload' || op.transport === 'optionalUpload'" size="small">可上传附件</n-tag>
+                <n-tag v-if="op.transport?.startsWith('public')" type="warning" size="small">允许匿名访问</n-tag>
               </n-flex>
-              <n-text v-if="op.action" depth="2">
-                {{ op.action === 'page' ? '宿主工作区' : capabilityLabel(op.action) }}
-              </n-text>
             </n-list-item>
           </n-list>
           <n-empty v-else description="未声明操作" />
+        </div>
+        <div v-else-if="section === 'versions'" class="panel">
+          <n-alert v-if="historyError" type="error">{{ historyError }}</n-alert>
+          <n-spin v-else-if="!history" />
+          <template v-else>
+            <n-text depth="3">切换前会核对权限和迁移。回退代码不会撤销已执行的 SQL。</n-text>
+            <div v-for="row in history.versions" :key="row.id">
+              <n-flex align="center">
+                <n-text strong>{{ row.version }}</n-text>
+                <n-tag v-if="row.enabled" size="small" type="success">运行版本</n-tag>
+                <n-text depth="3">{{ Object.keys(row.capabilities).length }} 项能力 · {{ Object.keys(row.migrations).length }} 项迁移</n-text>
+                <n-button v-if="row.id !== id" size="small" text @click="id = row.id">查看权限</n-button>
+                <n-button v-if="canGrant && !row.enabled" size="small" secondary type="primary"
+                  :disabled="!!row.blockedReason" @click="emit('switchVersion', row, detail.installation.name)">
+                  切换到此版本
+                </n-button>
+              </n-flex>
+              <n-text v-if="row.blockedReason" type="warning">{{ row.blockedReason }}</n-text>
+            </div>
+            <n-divider>操作记录</n-divider>
+            <n-empty v-if="!history.operations.length" description="暂无操作记录" />
+            <div v-for="(operation, index) in history.operations" :key="index">
+              <n-flex align="center">
+                <n-text strong>{{ operation.action }} · {{ operation.version || operation.sha256.slice(0, 12) }}</n-text>
+                <n-tag size="small" :type="operation.stage === 'FAILED' ? 'error' : operation.stage === 'SUCCESS' ? 'success' : 'info'">
+                  {{ stages[operation.stage] || operation.stage }}
+                </n-tag>
+                <n-text depth="3">{{ operation.time }} · 操作人 {{ operation.operatorId ?? '系统' }}</n-text>
+              </n-flex>
+              <n-text v-if="operation.failureReason" type="error">{{ operation.failureReason }}</n-text>
+            </div>
+          </template>
         </div>
         <div v-else class="panel">
           <PluginInstallationInfo :installation="detail.installation" :migrations="detail.manifest.migrations" @copy="copyDigest" />

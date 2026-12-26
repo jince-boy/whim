@@ -1,3 +1,4 @@
+import { pluginPagePath } from '../../../../../packages/plugin-sdk/src/protocol'
 import { computed, h, onDeactivated, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { NRadio, NRadioGroup, NSpace, NSwitch, NTag, NText, type DataTableColumns } from 'naive-ui'
 import { useRouter } from 'vue-router'
@@ -10,11 +11,11 @@ import { useDictStore } from '@/stores/modules/dict'
 import { usePermissionStore } from '@/stores/modules/permission'
 import { useUserStore } from '@/stores/modules/user'
 import { renderDictionaryTag } from '@/utils/dictionary'
-import { configurePlugin, fetchPluginDetail, fetchPluginPage, uninstallPlugin } from './api'
+import { configurePlugin, fetchPluginHistory, fetchPluginDetail, fetchPluginPage, uninstallPlugin } from './api'
 import type { InstalledPlugin, InstallSource, PluginActivation } from './types'
 import {
-  getActivationIssues, getCapabilityLabel, getGrantChoices, getMissingGrantCount,
-  getPluginRiskNotice, needsPluginRiskConsent,
+  getMissingGrantCount,
+  pluginRiskNotice, needsPluginRiskConsent,
 } from './usePluginDetail'
 
 /** 卡片和表格共用当前页、已安装记录和操作权限。 */
@@ -41,9 +42,15 @@ export function useInstalledPlugins() {
     (!statusDialog.value || statusDialog.value.submitting.value))
   let statusRequest: AbortController | undefined
   // 路由名称可在菜单管理中修改，插件入口按已授权的工作区路径匹配。
-  const workspaceRoutes = computed(() => new Set(permission.dynamicRoutes
-    .filter(route => route.viewPath === 'plugin/workspace/index')
-    .map(route => route.path)))
+  const workspaceRoutes = computed(() => {
+    const entries = new Map<string, string>()
+    for (const route of permission.dynamicRoutes) {
+      if (route.viewPath !== 'plugin/workspace/index') continue
+      const id = pluginPagePath.exec(route.path)?.[1]
+      if (id && !entries.has(id)) entries.set(id, route.path)
+    }
+    return entries
+  })
 
   // 全屏元素之外的弹窗不可见，打开时跟随当前表格或页面的全屏容器。
   watch([detailId, installSource], () => {
@@ -82,7 +89,7 @@ export function useInstalledPlugins() {
       items.push({
         title: '操作', key: 'action', fixed: 'right', width: 26 + actionCount * 34,
         render: row => h(NSpace, { size: 6, wrap: false }, () => [
-          row.enabled && workspaceRoutes.value.has('/plugins/' + row.pluginId) && h(TableAction, {
+          row.enabled && workspaceRoutes.value.has(row.pluginId) && h(TableAction, {
             label: '打开插件', icon: 'external-link', type: 'info', onClick: () => openWorkspace(row),
           }),
           canView.value && h(TableAction, {
@@ -127,7 +134,7 @@ export function useInstalledPlugins() {
   }
 
   /** 卡片直接切换状态，表格保留行内操作确认。风险和版本交接始终单独核对。 */
-  async function changePluginStatus(row: InstalledPlugin, source: 'cards' | 'table') {
+  async function changePluginStatus(row: Pick<InstalledPlugin, 'id' | 'name' | 'enabled' | 'version'>, source: 'cards' | 'table' | 'version') {
     if (statusId.value !== undefined || !canConfigure.value || (!row.enabled && !canView.value)) return
     const controller = new AbortController()
     statusRequest = controller
@@ -138,10 +145,11 @@ export function useInstalledPlugins() {
     const type = change.enabled ? 'success' : 'warning'
     let content = '停用后保留权限设置和业务数据。'
     let positiveText = label
-    let requireConfirmation = source === 'table'
+    let requireConfirmation = source !== 'cards'
+    if (source === 'version') detailId.value = null
     let riskDigest: string | undefined
     let riskNotice = ''
-    let grantLabels: string[] = []
+    const grantLabels: string[] = []
     try {
       if (change.enabled) {
         const result = await fetchPluginDetail(row.id, controller.signal)
@@ -153,23 +161,37 @@ export function useInstalledPlugins() {
           await refreshPlugins()
           return
         }
-        change.grants = getGrantChoices(detail)
-        const issues = getActivationIssues(detail, change.grants)
+        change.grants = [...detail.grants]
+        const issues = detail.activationIssues
         if (issues.length || getMissingGrantCount(detail, change.grants)) {
           message.warning(issues[0] || '请先在管理中保存必需权限')
           detailId.value = row.id
           return
         }
         change.previousDigest = detail.previousDigest
-        content = `将按已保存的 ${change.grants.length} 项权限运行此版本。`
-        // 没有权限快照时必须列出待批准项，只有确认后才按完整授权流程提交。
-        if (change.grants.length > detail.grants.length) {
-          requireConfirmation = true
-          change.statusOnly = false
-          grantLabels = change.grants.map(code => getCapabilityLabel(code, detail))
-          content = `旧版停用时未保留权限设置。启用需授权以下 ${grantLabels.length} 项必需权限。`
-          positiveText = '授权并启用'
+        if (detail.previousDigest) {
+          const history = await fetchPluginHistory(detail.installation.pluginId, controller.signal)
+          if (controller.signal.aborted || token !== auth.getToken) return
+          if (history.code !== 200) throw new Error(history.message)
+          const original = history.data.versions.find(version => version.sha256 === detail.previousDigest)
+          const next = history.data.versions.find(version => version.id === row.id)
+          if (!next || next.blockedReason) throw new Error(next?.blockedReason || '版本已变化，请刷新后重试')
+          if (original) {
+            for (const [code, capability] of Object.entries(next.capabilities)) {
+              const previous = original.capabilities[code]
+              if (!previous || previous.required !== capability.required || previous.reason !== capability.reason) {
+                grantLabels.push((previous ? '调整能力 ' : '新增能力 ') + code + ' · ' + capability.reason)
+              }
+            }
+            for (const code of Object.keys(original.capabilities)) {
+              if (!next.capabilities[code]) grantLabels.push('移除能力 ' + code)
+            }
+            for (const script of Object.keys(next.migrations)) {
+              if (!original.migrations[script]) grantLabels.push('新增迁移 ' + script)
+            }
+          }
         }
+        content = `将按已保存的 ${change.grants.length} 项权限运行此版本。`
         requireConfirmation ||= !!detail.retainedVersion || !!detail.previousDigest
         // 归档风险确认不能代替这一次对活动版本或保留数据的交接确认。
         if (detail.retainedVersion) {
@@ -183,7 +205,7 @@ export function useInstalledPlugins() {
         if (needsPluginRiskConsent(detail)) {
           requireConfirmation = true
           riskDigest = detail.installation.sha256
-          riskNotice = '此插件来自本地第三方安装包。' + getPluginRiskNotice(detail)
+          riskNotice = '此插件来自本地第三方安装包。' + pluginRiskNotice
           positiveText = detail.previousDigest || detail.retainedVersion ? '同意风险并接管'
             : grantLabels.length ? '同意授权并启用' : '同意风险并启用'
         }
@@ -234,8 +256,8 @@ export function useInstalledPlugins() {
 
   /** 仅进入登录用户菜单中存在的工作区。 */
   function openWorkspace(plugin: InstalledPlugin) {
-    const path = '/plugins/' + plugin.pluginId
-    if (!plugin.enabled || !workspaceRoutes.value.has(path)) return
+    const path = workspaceRoutes.value.get(plugin.pluginId)
+    if (!plugin.enabled || !path) return
     void router.push({ path })
   }
 
