@@ -19,7 +19,12 @@ defineExpose({ formRef, formModel })
     @submit.prevent
   >
     <n-grid cols="1 480:2" :x-gap="16" item-responsive>
-      <n-form-item-gi :label="`统计窗口（每个${definition.target}）`" path="windowMinutes">
+      <n-form-item-gi v-if="ruleCode === 'CAPTCHA_BURST_RATE'" label="短时窗口（每个来源 IP）" path="burstSeconds">
+        <n-input-number v-model:value="formModel.burstSeconds" :min="1" :max="59" style="width: 100%">
+          <template #suffix>秒</template>
+        </n-input-number>
+      </n-form-item-gi>
+      <n-form-item-gi v-else :label="`统计窗口（每个${definition.target}）`" path="windowMinutes">
         <n-input-number v-model:value="formModel.windowMinutes" :min="1" :max="1440" style="width: 100%">
           <template #suffix>分钟</template>
         </n-input-number>
@@ -40,6 +45,21 @@ defineExpose({ formRef, formModel })
           <template #suffix>次/分钟</template>
         </n-input-number>
       </n-form-item-gi>
+      <template v-if="timed">
+        <n-form-item-gi label="逐级延长上限（0 为固定时长）" path="maxDurationMinutes">
+          <n-input-number v-model:value="formModel.maxDurationMinutes" :min="0" :max="1440" style="width: 100%">
+            <template #suffix>分钟</template>
+          </n-input-number>
+        </n-form-item-gi>
+        <n-form-item-gi v-if="formModel.maxDurationMinutes" label="处置结束后的恢复间隔" path="resetMinutes">
+          <n-input-number v-model:value="formModel.resetMinutes" :min="1" :max="10080" style="width: 100%">
+            <template #suffix>分钟</template>
+          </n-input-number>
+        </n-form-item-gi>
+        <n-gi v-if="formModel.maxDurationMinutes" span="1 480:2">
+          <n-p depth="3">恢复间隔内再次触发，时长翻倍至上限。间隔内未再触发，下一次按基础时长执行。</n-p>
+        </n-gi>
+      </template>
       <n-form-item-gi label="策略状态">
         <n-radio-group v-model:value="formModel.enabled" aria-label="策略状态">
           <n-space>

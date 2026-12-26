@@ -1,4 +1,4 @@
-export type BanStatus = 'ACTIVE' | 'RELEASED' | 'EXPIRED'
+type BanStatus = 'ACTIVE' | 'RELEASED' | 'EXPIRED'
 export interface SecurityBanCreate {
   address: string
   permanent: boolean

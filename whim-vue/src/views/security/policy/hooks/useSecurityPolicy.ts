@@ -20,8 +20,10 @@ export function useSecurityPolicy() {
       {
         title: '触发条件',
         key: 'triggerCount',
-        render: (row) =>
-          `${row.windowMinutes} 分钟内${row.ruleCode.endsWith('_RATE') ? '超过' : '达到'} ${row.triggerCount} ${ruleDefinitions[row.ruleCode].unit}`,
+        render: (row) => {
+          const window = row.ruleCode === 'CAPTCHA_BURST_RATE' ? row.burstSeconds + ' 秒' : row.windowMinutes + ' 分钟'
+          return `${window}内${row.ruleCode.endsWith('_RATE') ? '超过' : '达到'} ${row.triggerCount} ${ruleDefinitions[row.ruleCode].unit}`
+        },
       },
       {
         title: '处置方式',
@@ -29,7 +31,8 @@ export function useSecurityPolicy() {
         render: (row) => {
           const action = dictionary.getDictData('sys_security_action', row.actionType)
           const quota = row.actionType === 'LIMIT' ? ` · ${row.ratePerMinute} 次/分钟` : ''
-          const duration = usesDuration(row.actionType) ? ` · ${row.durationMinutes} 分钟` : ''
+          const max = row.maxDurationMinutes > row.durationMinutes ? `～${row.maxDurationMinutes}` : ''
+          const duration = usesDuration(row.actionType) ? ` · ${row.durationMinutes}${max} 分钟` : ''
           return action.label + quota + duration
         },
       },

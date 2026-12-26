@@ -1,13 +1,26 @@
 import { computed, h, onActivated, onDeactivated, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import type { DataTableColumns } from 'naive-ui'
+import { NText, type DataTableColumns } from 'naive-ui'
 import { TableAction, useDataTable } from '@/components/dataTable'
 import { useFormDialog } from '@/components/formDialog'
 import { useUserStore } from '@/stores/modules/user'
 import { useDictStore } from '@/stores/modules/dict'
 import { renderDictionaryTag } from '@/utils/dictionary'
 import { clearSecurityEventHistory, getEventPage, getEventRuleOptions } from './api'
-import type { SecurityEvent, SecurityEventFilters } from './types'
+import { ruleDefinitions, type SecurityRule } from '../../policy/hooks/types'
+import type { EventDetail, EventDisposition, SecurityEvent, SecurityEventFilters } from './types'
+
+/** 时长以服务端记录的秒数为准，避免用最近命中时间倒推处置起点。 */
+function formatDuration(seconds: number) {
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  const rest = seconds % 60
+  return (
+    [hours && `${hours} 小时`, minutes && `${minutes} 分钟`, rest && `${rest} 秒`]
+      .filter(Boolean)
+      .join(' ') || '不足 1 秒'
+  )
+}
 
 export function useSecurityEvent() {
   const route = useRoute()
@@ -42,36 +55,105 @@ export function useSecurityEvent() {
     }
   }
 
-  function restrictionDisplay(row: SecurityEvent) {
+  function restrictionDisplay(row: SecurityEvent): EventDetail['status'] {
     const status = dictionary.getDictData('sys_security_restriction_status', row.restrictionStatus)
     if (row.restrictionStatus !== 'ACTIVE' || row.remainingSeconds == null) return status
     const seconds = row.remainingSeconds - elapsedSeconds.value
     if (seconds <= 0) return dictionary.getDictData('sys_security_restriction_status', 'ENDED')
-    const hours = Math.floor(seconds / 3600)
-    const minutes = Math.floor((seconds % 3600) / 60)
-    const duration =
-      (hours ? `${hours}小时` : '') + (minutes ? `${minutes}分` : '') + `${seconds % 60}秒`
-    return { ...status, label: `${status.label} · 剩余 ${duration}` }
+    return { ...status, remaining: `剩余 ${formatDuration(seconds)}` }
   }
-  const actionLabel = (row: SecurityEvent) =>
-    dictionary.getDictData('sys_security_action', row.actionType).label
+
+  /** 列表和详情统一展示本轮参数，提前解封优先显示实际执行时长。 */
+  function getDisposition(row: SecurityEvent): EventDisposition {
+    const label = dictionary.getDictData('sys_security_action', row.actionType).label
+    if (row.actionType === 'LOG') return { label, duration: '', supplement: '' }
+    const planned = row.durationSeconds == null ? '' : formatDuration(row.durationSeconds)
+    if (row.releasedAt) {
+      return {
+        label,
+        duration:
+          row.releasedDurationSeconds == null
+            ? '实际时长未记录'
+            : `实际 ${formatDuration(row.releasedDurationSeconds)}`,
+        supplement: planned ? `原定 ${planned}` : '',
+      }
+    }
+    const uncertain = row.restrictionStatus === 'INACTIVE' || row.restrictionStatus === 'UNKNOWN'
+    const duration = planned ? (uncertain ? '原定 ' + planned : planned) : '时长未记录'
+    let supplement = ''
+    if (row.ratePerMinute != null) supplement = `每分钟最多 ${row.ratePerMinute} 次`
+    if (row.challengeLength != null) supplement = `使用 ${row.challengeLength} 位图形验证码`
+    return { label, duration, supplement }
+  }
+
+  const detail = computed<EventDetail | undefined>(() => {
+    const row = selected.value
+    if (!row) return
+    const rule = Object.hasOwn(ruleDefinitions, row.ruleCode)
+      ? ruleDefinitions[row.ruleCode as SecurityRule]
+      : undefined
+    let condition = row.reason
+    // 未识别的策略或不完整的快照直接显示原文，避免按现行参数重算历史。
+    if (rule && row.windowSeconds != null && row.triggerCount != null) {
+      const comparison = row.ruleCode.endsWith('_RATE') ? '超过' : '达到'
+      const window = formatDuration(row.windowSeconds)
+      condition = `${window}内，同一${rule.target}的${rule.thresholdLabel}${comparison} ${row.triggerCount} 次。`
+      if (row.ruleCode === 'MULTI_FAILURE') {
+        condition = `同一来源 IP 在 ${window}内，有 ${row.triggerCount} 个不同账号验证失败。`
+      } else if (row.ruleCode === 'CAPTCHA_FAILURE') {
+        condition = `同一来源 IP 在 ${window}内连续答错 ${row.triggerCount} 次行为验证码。`
+      }
+    }
+    const byAccount = ['LOGIN_NAME_RATE', 'ACCOUNT_FAILURE', 'TWO_FACTOR_RATE'].includes(
+      row.ruleCode,
+    )
+    const value = byAccount ? row.username : row.ipAddress
+    return {
+      action: getDisposition(row),
+      status: restrictionDisplay(row),
+      condition,
+      subject: [rule?.target, value].filter(Boolean).join(' '),
+    }
+  })
+
   const columns: DataTableColumns<SecurityEvent> = [
     { title: '命中策略', key: 'ruleName' },
-    { title: '首次来源 IP', key: 'ipAddress' },
-    { title: '首次涉及账号', key: 'username', render: (row) => row.username || '—' },
-    { title: '命中次数', key: 'hitCount' },
-    { title: '最近触发', key: 'lastTime' },
-    { title: '处置方式', key: 'actionType', render: actionLabel },
     {
-      title: '本次风控状态',
+      title: '处置方式与时长',
+      key: 'actionType',
+      render: (row) => {
+        const { label, duration, supplement } = getDisposition(row)
+        return h('div', { class: 'event-disposition' }, [
+          h('span', label),
+          duration && h('strong', duration),
+          supplement && h(NText, { depth: 3, class: 'event-supplement' }, () => supplement),
+        ])
+      },
+    },
+    {
+      title: '处置状态',
       key: 'restrictionStatus',
-      render: (row) => renderDictionaryTag(restrictionDisplay(row), 'small'),
+      render: (row) => {
+        const status = restrictionDisplay(row)
+        const tag = renderDictionaryTag(status, 'small')
+        return status.remaining ? h('div', [tag, h('div', status.remaining)]) : tag
+      },
     },
     {
       title: '到期 / 解封时间',
       key: 'restrictionExpiresAt',
-      render: (row) => row.releasedAt ?? row.restrictionExpiresAt ?? '—',
+      render: (row) => {
+        if (row.releasedAt) return row.releasedAt
+        if (!row.restrictionExpiresAt) return '—'
+        // 提前失效的处置没有实际结束时间，避免把原定时间当作解封时间。
+        const planned = row.restrictionStatus === 'INACTIVE' || row.restrictionStatus === 'UNKNOWN'
+        return planned ? '原定 ' + row.restrictionExpiresAt : row.restrictionExpiresAt
+      },
     },
+    { title: '首次来源 IP', key: 'ipAddress' },
+    { title: '首次涉及账号', key: 'username', render: (row) => row.username || '—' },
+    { title: '命中次数', key: 'hitCount' },
+    { title: '最近触发', key: 'lastTime' },
     {
       title: '操作',
       key: 'action',
@@ -191,8 +273,7 @@ export function useSecurityEvent() {
     submittedQuery: table.submittedQuery,
     selected,
     showDetail,
-    restrictionDisplay,
-    actionLabel,
+    detail,
     openBan,
   }
 }

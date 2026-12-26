@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { useReleaseBanForm } from './hooks/useReleaseBanForm'
+import { useReleaseBanForm } from './hooks/useSecurityBanForm'
 import { releaseRules } from './hooks/rule'
-const props = defineProps<{ id: string | number }>()
+import type { SecurityBanRelease } from './hooks/types'
+
+const props = defineProps<Pick<SecurityBanRelease, 'id'>>()
 const { formRef, formModel } = useReleaseBanForm(props.id)
 defineExpose({ formRef, formModel })
 </script>

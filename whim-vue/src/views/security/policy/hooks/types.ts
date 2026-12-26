@@ -23,14 +23,41 @@ export const ruleDefinitions = {
     target: '来源 IP',
     actions: ['LOG', 'LIMIT', 'REJECT', 'BLOCK'],
   },
+  CAPTCHA_BURST_RATE: {
+    unit: '次验证码刷新',
+    thresholdLabel: '短时刷新次数',
+    target: '来源 IP',
+    actions: ['LOG', 'REJECT', 'LIMIT'],
+  },
+  CAPTCHA_FAILURE: {
+    unit: '次连续答错验证码',
+    thresholdLabel: '连续答错次数',
+    target: '来源 IP',
+    actions: ['LOG', 'COOLDOWN', 'LIMIT'],
+  },
+  LOGIN_NAME_RATE: {
+    unit: '次登录请求',
+    thresholdLabel: '登录请求次数',
+    target: '登录名',
+    actions: ['LOG', 'REJECT', 'LIMIT'],
+  },
+  TWO_FACTOR_RATE: {
+    unit: '次验证器相关操作',
+    thresholdLabel: '验证、绑定及找回次数',
+    target: '账号',
+    actions: ['LOG', 'REJECT', 'LIMIT'],
+  },
 } as const
 export type SecurityRule = keyof typeof ruleDefinitions
-export type SecurityAction = (typeof ruleDefinitions)[SecurityRule]['actions'][number]
+type SecurityAction = (typeof ruleDefinitions)[SecurityRule]['actions'][number]
 export interface SecurityPolicyUpdate {
   id: string | number
   revision: number
   enabled: boolean
   windowMinutes: number
+  burstSeconds: number
+  maxDurationMinutes: number
+  resetMinutes: number
   triggerCount: number
   actionType: SecurityAction
   durationMinutes: number
