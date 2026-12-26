@@ -13,7 +13,9 @@ export function useImageCropper(
   const saving = ref(false)
   const ready = ref(false)
   const error = ref('')
-  const modalTarget = computed(() => show.value ? (document.fullscreenElement as HTMLElement | null) ?? undefined : undefined)
+  const modalTarget = computed(() =>
+    show.value ? ((document.fullscreenElement as HTMLElement | null) ?? undefined) : undefined,
+  )
   let cropper: Cropper | undefined
   let sourceUrl: string | undefined
   let observer: ResizeObserver | undefined
@@ -51,8 +53,14 @@ export function useImageCropper(
     void image.$nextTick(() => {
       if (cropper?.getCropperImage() !== image || !show.value || saving.value) return
       const scale = Math.max(width / image.clientWidth, height / image.clientHeight)
-      image.$setTransform(scale, 0, 0, scale,
-        (canvas.clientWidth - image.clientWidth) / 2, (canvas.clientHeight - image.clientHeight) / 2)
+      image.$setTransform(
+        scale,
+        0,
+        0,
+        scale,
+        (canvas.clientWidth - image.clientWidth) / 2,
+        (canvas.clientHeight - image.clientHeight) / 2,
+      )
     })
   }
 
@@ -66,8 +74,15 @@ export function useImageCropper(
     loading.value = true
     error.value = ''
     try {
-      if (!file) { error.value = '请先选择图片'; return }
-      if (![props.outputWidth, props.outputHeight].every((size) => Number.isInteger(size) && size > 0 && size <= 2048)) {
+      if (!file) {
+        error.value = '请先选择图片'
+        return
+      }
+      if (
+        ![props.outputWidth, props.outputHeight].every(
+          (size) => Number.isInteger(size) && size > 0 && size <= 2048,
+        )
+      ) {
         error.value = '裁剪输出宽高必须为1至2048之间的整数'
         return
       }
@@ -77,7 +92,11 @@ export function useImageCropper(
       image.alt = '待裁剪图片'
       const [module] = await Promise.all([import('cropperjs'), image.decode()])
       if (currentVersion !== version || !show.value) return
-      if (image.naturalWidth > 16384 || image.naturalHeight > 16384 || image.naturalWidth * image.naturalHeight > 24_000_000) {
+      if (
+        image.naturalWidth > 16384 ||
+        image.naturalHeight > 16384 ||
+        image.naturalWidth * image.naturalHeight > 24_000_000
+      ) {
         error.value = '图片像素过大，请选择不超过2400万像素且单边不超过16384像素的图片'
         return
       }
@@ -116,7 +135,12 @@ export function useImageCropper(
 
   /** 提供键盘移动，按住Shift可加快调整，触屏仍可直接拖动。 */
   function moveImageByKeyboard(event: KeyboardEvent) {
-    if (!ready.value || saving.value || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return
+    if (
+      !ready.value ||
+      saving.value ||
+      !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)
+    )
+      return
     event.preventDefault()
     const step = event.shiftKey ? 10 : 1
     const x = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0
@@ -144,13 +168,19 @@ export function useImageCropper(
         },
       })
       const blob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob((result) => result ? resolve(result) : reject(new Error('图片导出失败，请重试')),
-          props.outputType, props.quality)
+        canvas.toBlob(
+          (result) => (result ? resolve(result) : reject(new Error('图片导出失败，请重试'))),
+          props.outputType,
+          props.quality,
+        )
       })
       if (currentVersion !== version || !show.value) return false
-      const extension = blob.type === 'image/jpeg' ? 'jpg' : blob.type === 'image/webp' ? 'webp' : 'png'
+      const extension =
+        blob.type === 'image/jpeg' ? 'jpg' : blob.type === 'image/webp' ? 'webp' : 'png'
       const name = originalName.replace(/\.[^/.]+$/u, '') || 'image'
-      confirm(new File([blob], `${name}.${extension}`, { type: blob.type, lastModified: Date.now() }))
+      confirm(
+        new File([blob], `${name}.${extension}`, { type: blob.type, lastModified: Date.now() }),
+      )
       show.value = false
     } catch {
       if (currentVersion === version) error.value = '图片裁剪失败，请重试或重新选择图片'
@@ -164,13 +194,31 @@ export function useImageCropper(
   }
 
   watch(show, (visible) => {
-    if (!visible) { version++; ready.value = false }
+    if (!visible) {
+      version++
+      ready.value = false
+    }
   })
   watch([() => props.file, () => props.outputWidth, () => props.outputHeight], () => {
     if (show.value && container.value) void initializeCropper()
   })
-  onDeactivated(() => { show.value = false; clearCropper() })
+  onDeactivated(() => {
+    show.value = false
+    clearCropper()
+  })
   onScopeDispose(clearCropper)
 
-  return { modalTarget, loading, saving, ready, error, initializeCropper, clearCropper, resetCropper, zoomImage, moveImageByKeyboard, confirmCrop }
+  return {
+    modalTarget,
+    loading,
+    saving,
+    ready,
+    error,
+    initializeCropper,
+    clearCropper,
+    resetCropper,
+    zoomImage,
+    moveImageByKeyboard,
+    confirmCrop,
+  }
 }
