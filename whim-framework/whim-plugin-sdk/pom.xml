@@ -8,18 +8,59 @@
     </parent>
     <artifactId>whim-plugin-sdk</artifactId>
     <version>0.5.0-SNAPSHOT</version>
-    <description>Whim 独立 Java 插件的开发框架和启动配置</description>
-    <properties>
-        <!-- SDK 本身不能再次进入框架集合。 -->
-        <whim.framework.export>false</whim.framework.export>
-    </properties>
+    <description>Whim 插件开发、宿主服务契约与启动配置</description>
+
     <dependencies>
+        <!-- 显式声明插件可复用的框架模块，版本由根 POM 统一管理。 -->
         <dependency>
             <groupId>com.whim</groupId>
-            <artifactId>whim-framework-runtime</artifactId>
-            <type>pom</type>
-            <version>${revision}</version>
+            <artifactId>whim-authenticator</artifactId>
         </dependency>
+        <dependency>
+            <groupId>com.whim</groupId>
+            <artifactId>whim-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.whim</groupId>
+            <artifactId>whim-excel</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.whim</groupId>
+            <artifactId>whim-file</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.whim</groupId>
+            <artifactId>whim-json</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.whim</groupId>
+            <artifactId>whim-log</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.whim</groupId>
+            <artifactId>whim-mybatisplus</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.whim</groupId>
+            <artifactId>whim-plugin-contract</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.whim</groupId>
+            <artifactId>whim-redis</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.whim</groupId>
+            <artifactId>whim-satoken</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.whim</groupId>
+            <artifactId>whim-sse</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.whim</groupId>
+            <artifactId>whim-web</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>

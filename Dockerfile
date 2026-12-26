@@ -13,8 +13,7 @@ COPY whim-start ./whim-start
 
 # 只构建后端及其依赖模块，依赖缓存不进入运行镜像。
 RUN --mount=type=cache,target=/root/.m2,sharing=locked \
-    timeout 180 mvn --batch-mode --no-transfer-progress -N -f whim-framework/pom.xml initialize \
-    && timeout 1200 mvn --batch-mode --no-transfer-progress \
+    timeout 1200 mvn --batch-mode --no-transfer-progress \
     -Pprod -pl whim-start -am -Dmaven.test.skip=true package \
     && mkdir /output \
     && cp whim-start/target/whim-start-*.jar /output/app.jar
