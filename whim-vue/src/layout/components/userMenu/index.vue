@@ -15,7 +15,7 @@ const { username, displayName, avatar, avatarText, signingOut, menuShown, option
     <n-dropdown v-model:show="menuShown" trigger="click" :options="options" :width="224"
       :placement="props.compact ? 'bottom-end' : props.collapsed ? 'right-end' : 'top-start'" @select="handleSelect">
       <n-button quaternary class="user-menu-button" :class="{ 'user-menu-button--open': menuShown }"
-        :disabled="signingOut" :loading="signingOut" :theme-overrides="{ borderRadius: '8px' }"
+        :disabled="signingOut" :loading="signingOut" :theme-overrides="{ borderRadiusMedium: '8px' }"
         :title="props.collapsed || props.compact ? displayName : undefined"
         :aria-label="`个人菜单：${displayName}`" aria-haspopup="menu" :aria-expanded="menuShown">
         <n-avatar class="user-menu-avatar" :round="false" :size="props.compact ? 28 : 34" :src="avatar"

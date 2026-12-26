@@ -18,7 +18,7 @@ export interface UserInfoResult {
 }
 
 /** 当前登录用户的角色摘要。 */
-export interface RoleInfo {
+interface RoleInfo {
   roleId: string | number
   roleName: string
   roleCode: string

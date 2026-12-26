@@ -5,6 +5,7 @@ import { useIcon } from '@/components/appIcon/hooks/useIcon'
 import type { NavigationNode } from '@/types/navigation'
 
 export type SafeMenuOption = Omit<MenuOption, 'children'> & {
+  key: string
   name?: string
   path?: string
   target?: RouteLocationRaw

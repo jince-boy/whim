@@ -150,7 +150,7 @@ const {
               <n-ellipsis
                 line-clamp="var(--failure-lines, 4)"
                 :tooltip="{
-                  style: {
+                  contentStyle: {
                     maxWidth: 'min(32rem, 80vw)',
                     whiteSpace: 'pre-wrap',
                     overflowWrap: 'anywhere',

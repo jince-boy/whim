@@ -7,8 +7,6 @@ defineOptions({name: 'MenuSearch'})
 
 const show = defineModel<boolean>({required: true})
 const {
-  inputRef,
-  resultsContainer,
   listId,
   statusId,
   value,

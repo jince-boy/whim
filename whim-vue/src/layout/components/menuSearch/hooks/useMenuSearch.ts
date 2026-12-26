@@ -182,8 +182,6 @@ export function useMenuSearch(show: Ref<boolean>) {
   }
 
   return {
-    inputRef,
-    resultsContainer,
     listId,
     statusId,
     value,
