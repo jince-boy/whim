@@ -10,11 +10,13 @@ import com.nimbusds.jose.Payload;
 import com.nimbusds.jose.crypto.DirectDecrypter;
 import com.nimbusds.jose.crypto.DirectEncrypter;
 import com.nimbusds.jose.jwk.OctetSequenceKey;
+import com.whim.authenticator.recovery.RecoveryCodes;
+import com.whim.core.exception.ExpiredEnrollmentException;
+import com.whim.core.exception.LoginCodeMismatchException;
 import com.whim.core.exception.ServiceException;
 import com.whim.core.utils.IdUtils;
 import com.whim.core.utils.RandomStringUtils;
 import com.whim.redis.utils.RedisUtils;
-import com.whim.authenticator.recovery.RecoveryCodes;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.codec.binary.Base32;
 import org.apache.commons.codec.digest.DigestUtils;
@@ -71,7 +73,7 @@ public class TotpVerificationService {
     public TotpCredential verifyEnrollment(Long userId, String accountVersion, String setupId, String code) {
         Map<String, String> pending = RedisUtils.getCacheObject(SETUP_PREFIX + userId);
         if (pending == null || !DigestUtils.sha256Hex(accountVersion + setupId).equals(pending.get("proof"))) {
-            throw new IllegalArgumentException("绑定申请已失效，请重新验证密码");
+            throw new ExpiredEnrollmentException();
         }
         String encryptedSecret = pending.get("secret");
         long lastStep = verifyCode(userId, encryptedSecret, -1L, code);
@@ -116,7 +118,7 @@ public class TotpVerificationService {
                     return step;
                 }
             }
-            throw new IllegalArgumentException("动态码无效或已使用，请等待下一枚动态码");
+            throw new LoginCodeMismatchException("动态码无效或已使用，请等待下一枚动态码");
         } catch (ParseException | JOSEException | InvalidKeyException exception) {
             throw new ServiceException("验证器密钥读取失败，请检查两步验证主密钥");
         }

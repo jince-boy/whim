@@ -1,5 +1,6 @@
 package com.whim.authenticator.recovery;
 
+import com.whim.core.exception.LoginCodeMismatchException;
 import com.whim.core.utils.IdUtils;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -48,7 +49,7 @@ public final class RecoveryCodes {
         }
         if (!MessageDigest.isEqual(digest(code).getBytes(StandardCharsets.US_ASCII),
                 expectedDigest.getBytes(StandardCharsets.US_ASCII))) {
-            throw new IllegalArgumentException("恢复码不正确");
+            throw new LoginCodeMismatchException("恢复码不正确");
         }
         return true;
     }
