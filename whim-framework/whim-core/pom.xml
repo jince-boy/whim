@@ -23,6 +23,11 @@
            <groupId>org.springframework</groupId>
            <artifactId>spring-web</artifactId>
        </dependency>
+       <!-- 事务提交后的缓存、会话和凭据处理 -->
+       <dependency>
+           <groupId>org.springframework</groupId>
+           <artifactId>spring-tx</artifactId>
+       </dependency>
        <!-- Spring AOP模块 -->
        <dependency>
            <groupId>org.springframework.boot</groupId>

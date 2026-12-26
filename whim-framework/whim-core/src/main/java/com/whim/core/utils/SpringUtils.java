@@ -12,14 +12,13 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationContextAware;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * @author Jince
- * @date 2024/10/20 01:11
- * @description Spring工具类，方便在非Spring管理环境中获取Bean。
- * 这个类实现了BeanFactoryPostProcessor和ApplicationContextAware接口，
- * 因此在Spring容器启动时可以获取到BeanFactory和ApplicationContext的引用。
- * 主要提供获取Bean及其他Bean相关信息的方法。
+ * @date 2024/10/20
+ * @description Spring 容器访问及事务同步工具。
  */
 @Component
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -27,16 +26,31 @@ public class SpringUtils implements BeanFactoryPostProcessor, ApplicationContext
     private static volatile ConfigurableListableBeanFactory beanFactory;
     private static volatile ApplicationContext applicationContext;
 
+    /**
+     * 保存当前容器的 Bean 工厂。
+     *
+     * @param beanFactory 当前容器的 Bean 工厂
+     */
     @Override
     public void postProcessBeanFactory(@NonNull ConfigurableListableBeanFactory beanFactory) {
         SpringUtils.beanFactory = beanFactory;
     }
 
+    /**
+     * 保存当前应用上下文。
+     *
+     * @param applicationContext 当前应用上下文
+     */
     @Override
     public void setApplicationContext(@NonNull ApplicationContext applicationContext) throws BeansException {
         SpringUtils.applicationContext = applicationContext;
     }
 
+    /**
+     * 获取已初始化的应用上下文。
+     *
+     * @return 当前应用上下文
+     */
     public static ApplicationContext getApplicationContext() {
         ApplicationContext context = applicationContext;
         if (context == null) {
@@ -45,6 +59,11 @@ public class SpringUtils implements BeanFactoryPostProcessor, ApplicationContext
         return context;
     }
 
+    /**
+     * 获取可按名称或类型查询 Bean 的工厂。
+     *
+     * @return 当前工厂或提供同等查询能力的应用上下文
+     */
     public static ListableBeanFactory getBeanFactory() {
         ConfigurableListableBeanFactory factory = beanFactory;
         if (factory != null) {
@@ -53,6 +72,11 @@ public class SpringUtils implements BeanFactoryPostProcessor, ApplicationContext
         return getApplicationContext();
     }
 
+    /**
+     * 获取当前应用的配置环境。
+     *
+     * @return Spring 环境
+     */
     public static Environment getEnvironment() {
         return getApplicationContext().getEnvironment();
     }
@@ -139,6 +163,12 @@ public class SpringUtils implements BeanFactoryPostProcessor, ApplicationContext
         return getAopProxy();
     }
 
+    /**
+     * 获取当前方法调用对应的 AOP 代理。
+     *
+     * @param <T> 代理类型
+     * @return 当前执行的代理对象
+     */
     @SuppressWarnings("unchecked")
     public static <T> T getAopProxy() {
         return (T) AopContext.currentProxy();
@@ -163,7 +193,36 @@ public class SpringUtils implements BeanFactoryPostProcessor, ApplicationContext
         return getEnvironment().getRequiredProperty(key);
     }
 
+    /**
+     * 按类型查找已注册的 Bean 名称。
+     *
+     * @param tClass 目标类型
+     * @param <T> Bean 类型
+     * @return 匹配的 Bean 名称
+     */
     public static <T> String[] getBeanNames(Class<T> tClass) {
         return getBeanFactory().getBeanNamesForType(tClass);
+    }
+
+    /**
+     * 在当前事务成功提交后执行操作，回滚时跳过。调用方必须已开启事务。
+     *
+     * @param action 提交后执行的操作
+     */
+    public static void runAfterCommit(Runnable action) {
+        // 缺失事务边界时不能提前清理凭据或修改缓存。
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || !TransactionSynchronizationManager.isSynchronizationActive()) {
+            throw new IllegalStateException("提交后操作必须在活动事务中注册");
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            /**
+             * 仅在事务提交成功时调用注册的操作。
+             */
+            @Override
+            public void afterCommit() {
+                action.run();
+            }
+        });
     }
 }

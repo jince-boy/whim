@@ -10,6 +10,7 @@ import com.whim.core.auth.model.UserInfo;
 import com.whim.core.exception.AccessDeniedException;
 import com.whim.core.utils.IPUtils;
 import com.whim.core.utils.ServletUtils;
+import com.whim.core.utils.SpringUtils;
 import com.whim.satoken.constants.AuthSessionKeys;
 import com.whim.satoken.security.StpAuthManager;
 import lombok.RequiredArgsConstructor;
@@ -207,13 +208,8 @@ public class SaTokenAuthenticationSession implements AuthenticationSession {
             kickout(loginType, affectedUserIds);
             return;
         }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            /** 事务提交成功后使旧会话失效。 */
-            @Override
-            public void afterCommit() {
-                kickout(loginType, affectedUserIds);
-            }
-        });
+        // 仅撤销本次提交影响的账号，回滚时保留其原会话。
+        SpringUtils.runAfterCommit(() -> kickout(loginType, affectedUserIds));
     }
 
     /**
