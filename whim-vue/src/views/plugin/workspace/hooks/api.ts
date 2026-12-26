@@ -1,8 +1,8 @@
-import { downloadFile, request, RequestMethod } from '@/api'
-import type { JavaWorkspace, PluginCommand, Workspace } from './types'
+import { request, RequestMethod } from '@/api'
+import type { PluginCommand, Workspace } from './types'
 
 export function fetchWorkspace(pluginId: string, signal: AbortSignal) {
-  return request<Workspace | JavaWorkspace>('/system/plugin/workspace', RequestMethod.GET, {
+  return request<Workspace>('/system/plugin/workspace', RequestMethod.GET, {
     params: { pluginId },
     signal,
   })
@@ -11,7 +11,7 @@ export function fetchWorkspace(pluginId: string, signal: AbortSignal) {
 /** 从服务端登记表取真实 HTTP 方法与路径，版本信息不混入业务参数。 */
 export function invokeRoute({ command, operation, signal }: {
   command: PluginCommand
-  operation: JavaWorkspace['registration']['operations'][string]
+  operation: Workspace['registration']['operations'][string]
   signal: AbortSignal
 }) {
   const method = operation.method as RequestMethod
@@ -27,18 +27,10 @@ export function invokeRoute({ command, operation, signal }: {
   })
 }
 
-/** 声明式操作和带附件的请求保留原有传输方式。 */
-export function invoke<T = unknown>(command: PluginCommand, signal: AbortSignal, file?: File) {
-  if (file) {
-    const data = new FormData()
-    data.append('command', new Blob([JSON.stringify(command)], { type: 'application/json' }))
-    data.append('file', file)
-    return request<T>('/system/plugin/upload', RequestMethod.POST, { data, timeout: 120000, signal })
-  }
-  return request<T>('/system/plugin/invoke', RequestMethod.POST, { data: command, timeout: 30000, signal })
-}
-
-/** 只访问宿主下载入口，响应文件名由受控的附件索引确定。 */
-export function downloadAttachment(command: PluginCommand, signal: AbortSignal) {
-  return downloadFile('/system/plugin/download', null, { data: command, method: RequestMethod.POST, signal, timeout: 120000 })
+/** 文件和当前页面的授权信息随同一次请求提交。 */
+export function uploadPluginFile({ command, signal, file }: { command: PluginCommand; signal: AbortSignal; file: File }) {
+  const data = new FormData()
+  data.append('command', new Blob([JSON.stringify(command)], { type: 'application/json' }))
+  data.append('file', file)
+  return request('/system/plugin/upload', RequestMethod.POST, { data, timeout: 120000, signal })
 }

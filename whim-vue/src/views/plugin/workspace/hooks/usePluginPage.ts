@@ -7,11 +7,11 @@ import { useThemeStore } from '@/stores/modules/theme'
 import { message } from '@/plugins'
 import type { ApiResponse } from '@/api'
 import { mountPluginPage, type PluginAccess } from '../../../../../packages/plugin-sdk/src/host'
-import { fetchWorkspace, invoke, invokeRoute } from './api'
-import type { JavaWorkspace } from './types'
+import { fetchWorkspace, invokeRoute, uploadPluginFile } from './api'
+import type { Workspace } from './types'
 
 /** 只在宿主侧调用带登录态的业务网关，插件页面接收当前授权的操作名。 */
-export function useJavaWorkspace(props: { pluginId: string; workspace: JavaWorkspace }) {
+export function usePluginPage(props: { pluginId: string; pageKey: string; workspace: Workspace }) {
   const theme = useThemeStore()
   const auth = useAuthStore()
   const user = useUserStore()
@@ -19,9 +19,6 @@ export function useJavaWorkspace(props: { pluginId: string; workspace: JavaWorks
   const nativePage = shallowRef<Component | null>(null)
   const dialog = useDialog()
   const container = useTemplateRef<HTMLElement>('container')
-  const choices = computed(() => Object.entries(props.workspace.registration.pages)
-    .map(([key, page]) => ({ value: key, label: page.title || key })))
-  const page = ref(choices.value[0]?.value)
   const error = ref('')
   const loading = ref(true)
   const controller = new AbortController()
@@ -50,7 +47,7 @@ export function useJavaWorkspace(props: { pluginId: string; workspace: JavaWorks
       primaryColor: theme.config.primaryColor,
       tableBordered: theme.config.tableBordered,
     },
-    menus: choices.value.map(item => ({ page: item.value, title: item.label })),
+    menus: Object.entries(props.workspace.registration.pages).map(([page, item]) => ({ page, title: item.title || page })),
   }))
 
   // 网关对每次操作即时验权；空闲页面也要主动撤下过期文档，不重试任何业务写入。
@@ -61,7 +58,7 @@ export function useJavaWorkspace(props: { pluginId: string; workspace: JavaWorks
     try {
       const { data, code } = await fetchWorkspace(props.pluginId, controller.signal)
       if (controller.signal.aborted) return
-      if (code !== 200 || data.pageFormat !== 'whim.vue' || data.activation !== props.workspace.activation ||
+      if (code !== 200 || data.activation !== props.workspace.activation ||
         data.resourceBase !== props.workspace.resourceBase || data.revision !== props.workspace.revision ||
         JSON.stringify(data.registration) !== JSON.stringify(props.workspace.registration)) {
         close('插件版本或授权已变更，请重新打开页面')
@@ -91,16 +88,16 @@ export function useJavaWorkspace(props: { pluginId: string; workspace: JavaWorks
   window.addEventListener('plugin.changed', handleEvent, { signal: controller.signal })
   window.addEventListener('plugin.message', handleEvent, { signal: controller.signal })
 
-  watch([container, page], ([element, selected]) => {
+  watch(container, element => {
     mountedPage?.dispose()
     mountedPage = undefined
-    if (!element || !selected || controller.signal.aborted) return
+    if (!element || controller.signal.aborted) return
     loading.value = true
     const workspace = props.workspace
     try {
       mountedPage = mountPluginPage(element, {
         pluginId: props.pluginId,
-        page: selected,
+        page: props.pageKey,
         onReady: () => { loading.value = false },
         digest: workspace.revision,
         apiBase: import.meta.env.VITE_API_BASE_URL,
@@ -132,7 +129,7 @@ export function useJavaWorkspace(props: { pluginId: string; workspace: JavaWorks
         async invoke({ pluginId, digest, page, operation, input, signal, file }) {
           const command = { pluginId, revision: digest, activation: workspace.activation, page, operation, input }
           const result = file
-            ? await invoke<unknown>(command, signal, file)
+            ? await uploadPluginFile({ command, signal, file })
             : await invokeRoute({ command, operation: workspace.registration.operations[operation]!, signal })
           if (result.code !== 200) throw new Error(result.message)
           const payload = result.data
@@ -149,12 +146,12 @@ export function useJavaWorkspace(props: { pluginId: string; workspace: JavaWorks
 
   watch(access, value => mountedPage?.update(value))
   watch(() => auth.getToken, () => close('登录会话已变更，请重新打开页面'), { flush: 'sync' })
-  if (page.value) timer = window.setTimeout(checkRelease, 15000)
+  timer = window.setTimeout(checkRelease, 15000)
   // 插件渲染失败时撤下当前工作区，后台导航仍可使用。
   onErrorCaptured(() => {
     close('插件页面运行异常，请重新加载或联系插件作者')
     return false
   })
   onScopeDispose(() => close(''))
-  return { page, choices, error, loading, nativePage }
+  return { error, loading, nativePage }
 }
