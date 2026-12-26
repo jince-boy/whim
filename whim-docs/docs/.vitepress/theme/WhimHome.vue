@@ -19,6 +19,12 @@ const questions = [
     section: '关系和授权约束'
   },
   {
+    title: '为什么在插件市场找不到第三方插件？',
+    answer: '市场只提供 Whim 官方插件。第三方插件由开发者直接交付 ZIP。管理员选择「本地安装」，阅读风险提示并确认愿意承担后果，安装包通过校验后即可安装。',
+    guide: guides.plugins,
+    section: '安装第三方插件'
+  },
+  {
     title: '重新打包前端需要更换加密公钥吗？',
     answer: '不需要。前端在首次发送加密请求前自动获取公钥。后端默认复用已保存的私钥，升级容器时请保留密钥目录。',
     guide: guides.encryption,

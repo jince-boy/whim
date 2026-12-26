@@ -25,7 +25,16 @@ export default defineConfig({
   base,
   lang: 'zh-CN',
   title: 'Whim 文档',
-  description: '查阅 Whim 的部署步骤、组织与用户管理规则，以及请求加密和 SSE 推送的接入方式。',
+  description: '查阅 Whim 的部署、组织与权限管理、插件开发与安装、请求加密和 SSE 推送指南。',
+  markdown: {
+    config(md) {
+      // 引用的 Markdown 也在仓库中独立阅读。仅在文档站将模块源码和 SDK 链接指向 GitHub。
+      const normalizeLink = md.normalizeLink
+      md.normalizeLink = url => normalizeLink(
+        url.replace(/^(?:\.\.\/)+(?=(?:plugins|whim-framework|whim-vue)\/)/, 'https://github.com/jince-boy/whim/blob/main/')
+      )
+    }
+  },
   head: [
     ['link', { rel: 'icon', type: 'image/png', href: '/whim-mark.png' }],
     ['script', {}, homeReloadScript]
