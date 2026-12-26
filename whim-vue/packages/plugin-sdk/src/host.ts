@@ -4,7 +4,7 @@ import * as router from 'vue-router'
 import * as pinia from 'pinia'
 import * as naive from 'naive-ui'
 import * as axios from 'axios'
-import type { PluginBridge, PluginInstance, PluginMount } from './protocol'
+import { pluginBridgeVersion, type PluginBridge, type PluginInstance, type PluginMount } from './protocol'
 import {
   decode,
   encode,
@@ -130,16 +130,20 @@ export function mountPluginPage(container: HTMLElement, options: PluginPageOptio
     try {
       instance?.dispose()
     } finally {
-      options.render?.(null)
+      instance = undefined
       stylesheet?.remove()
       root.remove()
+      options.render?.(null)
     }
   }
 
   function fail(reason: string) {
     if (lifetime.signal.aborted) return
-    dispose()
-    options.onError?.(new Error(reason))
+    try {
+      dispose()
+    } finally {
+      options.onError?.(new Error(reason))
+    }
   }
 
   /** 只接受注册表中的业务操作，请求身份和授权批次由宿主绑定。 */
@@ -187,6 +191,10 @@ export function mountPluginPage(container: HTMLElement, options: PluginPageOptio
     const url = base + (development ? 'src/main.ts' : entry.entry.slice('frontend/'.length))
     const [module] = await Promise.all([import(/* @vite-ignore */ url) as Promise<{ default: PluginMount }>, styles])
     if (lifetime.signal.aborted) return
+    if (module.default.bridgeVersion !== pluginBridgeVersion) {
+      fail('插件页面与当前管理端版本不兼容')
+      return
+    }
     container.append(root)
     instance = module.default(root, {
       context, request,

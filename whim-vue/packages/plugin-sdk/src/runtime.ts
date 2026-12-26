@@ -19,13 +19,12 @@ import {
 } from 'naive-ui'
 import { RequestMethod, type ApiResponse } from '@/api/contract'
 import { currentContext, currentMessage, useThemeStore } from './context'
-import { type PluginBridge, type PluginMount, type PluginNotice } from './protocol'
+import { pluginBridgeVersion, type PluginBridge, type PluginInstance, type PluginMount, type PluginNotice } from './protocol'
 import './style.css'
 
 export interface PluginAppOptions {
+  pages: Record<string, Component>
   pluginId: string
-  page: string
-  root: Component
   routes?: RouteRecordRaw[]
   setup?: (app: App, pinia: Pinia, router: Router) => void
 }
@@ -67,9 +66,10 @@ export async function confirmWithHost(content: string): Promise<boolean> {
 
 /** 优先在后台组件树直接挂载，独立路由、私有应用和本地联调保留原有入口。 */
 export function definePluginApp(options: PluginAppOptions): PluginMount {
-  return (container, bridge) => {
+  const mount = (container: HTMLElement, bridge: PluginBridge): PluginInstance => {
     const { context } = bridge
-    if (context.pluginId !== options.pluginId || context.page !== options.page)
+    const root = Object.hasOwn(options.pages, context.page) && options.pages[context.page]
+    if (context.pluginId !== options.pluginId || !root)
       throw new Error('插件入口与已授权的页面不匹配')
     if (active) throw new Error('插件已有活动页面，请关闭后重试')
 
@@ -78,22 +78,28 @@ export function definePluginApp(options: PluginAppOptions): PluginMount {
       const render = bridge.render
       const view = defineComponent(() => {
         currentMessage.value = useMessage()
-        return () => h(options.root)
+        return () => h(root)
       })
       active = bridge
       currentContext.value = context
-      render(view)
+      function dispose() {
+        if (active !== bridge) return
+        active = undefined
+        currentContext.value = undefined
+        currentMessage.value = undefined
+        render(null)
+      }
+      try {
+        render(view)
+      } catch (cause) {
+        dispose()
+        throw cause
+      }
       return {
         update(next) {
           if (active === bridge) currentContext.value = next
         },
-        dispose() {
-          if (active !== bridge) return
-          render(null)
-          active = undefined
-          currentContext.value = undefined
-          currentMessage.value = undefined
-        },
+        dispose,
       }
     }
 
@@ -101,7 +107,7 @@ export function definePluginApp(options: PluginAppOptions): PluginMount {
     const history = createMemoryHistory()
     const router = createRouter({
       history,
-      routes: [{ path: '/', component: options.root }, ...(options.routes ?? [])],
+      routes: [{ path: '/', component: root }, ...(options.routes ?? [])],
     })
     const pageView = defineComponent(() => {
       currentMessage.value = useMessage()
@@ -162,4 +168,5 @@ export function definePluginApp(options: PluginAppOptions): PluginMount {
       },
     }
   }
+  return Object.assign(mount, { bridgeVersion: pluginBridgeVersion })
 }

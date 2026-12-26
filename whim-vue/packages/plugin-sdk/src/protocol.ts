@@ -39,7 +39,7 @@ export type PluginContext = PluginIdentity & PluginAccess
 
 export type PluginNotice = 'success' | 'info' | 'warning' | 'error'
 
-/** 同一文档内直接调用宿主能力，兼容早期独立挂载入口。 */
+/** 联调页面和自定义路由使用独立 Vue 应用，普通页面由宿主直接挂载。 */
 export interface PluginBridge {
   render?: (component: import('vue').Component | null) => void
   context: PluginContext
@@ -59,8 +59,14 @@ export interface PluginInstance {
   dispose(): void
 }
 
-export type PluginMount = (container: HTMLElement, bridge: PluginBridge) => PluginInstance
+export const pluginBridgeVersion = 1
+export type PluginMount = {
+  (container: HTMLElement, bridge: PluginBridge): PluginInstance
+  readonly bridgeVersion: number
+}
 
+/** 路由必须同时指向已授权的插件和具体页面。 */
+export const pluginPagePath = /^\/plugins\/([a-z][A-Za-z0-9]{0,63})\/([a-z][A-Za-z0-9]{0,63})$/
 export const namePattern = /^[a-z][a-zA-Z0-9]{0,63}$/
 export const requestLimit = 64 * 1024
 export const responseLimit = 1024 * 1024

@@ -3,11 +3,10 @@
   "version": "0.7.0-dev.0",
   "description": "Whim 原生 Vue 插件页面、宿主接口与 Vite 构建工具",
   "type": "module",
-  "files": ["dist/*.js", "dist/**/*.d.ts", "dist/style.css"],
+  "private": true,
   "sideEffects": ["**/*.css"],
   "scripts": {
-    "build": "node scripts/build.mjs",
-    "prepack": "node scripts/build.mjs"
+    "build": "node scripts/build.mjs"
   },
   "exports": {
     ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
