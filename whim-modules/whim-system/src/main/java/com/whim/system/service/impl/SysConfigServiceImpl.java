@@ -2,10 +2,13 @@ package com.whim.system.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.whim.captcha.CaptchaType;
 import com.whim.core.constant.CacheKeys;
 import com.whim.core.exception.AccessDeniedException;
 import com.whim.core.exception.ServiceException;
 import com.whim.core.utils.BeanConvertUtils;
+import com.whim.core.utils.SpringUtils;
+import com.whim.core.utils.ValueParserUtils;
 import com.whim.file.support.FileUploadSecurity;
 import com.whim.file.support.ImageThumbnailGenerator;
 import com.whim.json.utils.JsonUtils;
@@ -33,8 +36,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.core.JacksonException;
@@ -43,6 +44,7 @@ import tools.jackson.databind.JsonNode;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -60,6 +62,7 @@ import java.util.concurrent.TimeUnit;
 public class SysConfigServiceImpl extends ServiceImpl<SysConfigMapper, SysConfig> implements ISysConfigService {
     private static final String CONFIG_CACHE_LOCK = CacheKeys.SYS_CONFIG + ":lock";
     private static final String LOGIN_CAPTCHA_KEY = "system.captcha.enabled";
+    private static final String LOGIN_CAPTCHA_TYPES = "system.captcha.types";
     private static final String SITE_TITLE = "system.site.title";
     private static final String SITE_DESCRIPTION = "system.site.description";
     private static final String SITE_COPYRIGHT = "system.site.copyright";
@@ -89,28 +92,19 @@ public class SysConfigServiceImpl extends ServiceImpl<SysConfigMapper, SysConfig
     }
 
     /**
-     * 按保存时的配置键查询业务值。
+     * 批量读取内置开关及题型配置，关闭验证时返回空列表。
      *
-     * @param configKey 内置或自定义配置键
-     * @return 配置值，键不存在或未设置值时为 null
+     * @return 已启用的验证方式
      */
     @Override
-    public String getConfigValueByKey(String configKey) {
-        if (StringUtils.isBlank(configKey)) {
-            return null;
+    public List<CaptchaType> getLoginCaptchaTypes() {
+        Map<String, String> settings = getBuiltInConfigValues(LOGIN_CAPTCHA_KEY, LOGIN_CAPTCHA_TYPES);
+        // 只有内置开关明确关闭时才放行。缺少题型配置时沿用新库默认的全部题型。
+        if ("false".equals(settings.get(LOGIN_CAPTCHA_KEY))) {
+            return List.of();
         }
-        return getCachedConfigValues(false, configKey).get(configKey);
-    }
-
-    /**
-     * 查询当前是否需要登录验证码。
-     *
-     * @return 是否启用验证码校验
-     */
-    @Override
-    public boolean isLoginCaptchaEnabled() {
-        // 只有可信内置配置显式关闭时才跳过验证码，缺失或异常的值按开启处理。
-        return !"false".equals(getCachedConfigValues(true, LOGIN_CAPTCHA_KEY).get(LOGIN_CAPTCHA_KEY));
+        String value = settings.get(LOGIN_CAPTCHA_TYPES);
+        return value == null ? List.of(CaptchaType.values()) : parseCaptchaTypes(value);
     }
 
     /**
@@ -121,7 +115,7 @@ public class SysConfigServiceImpl extends ServiceImpl<SysConfigMapper, SysConfig
     @Override
     public SiteSettingsVO getSiteSettings() {
         // 公共接口只读取明确列举的内置键，新配置和自定义值不会被自动公开。
-        Map<String, String> settings = getCachedConfigValues(true, SITE_TITLE, SITE_DESCRIPTION, SITE_COPYRIGHT, SITE_LOGO);
+        Map<String, String> settings = getBuiltInConfigValues(SITE_TITLE, SITE_DESCRIPTION, SITE_COPYRIGHT, SITE_LOGO);
         SiteSettingsVO settingsView = new SiteSettingsVO();
         settingsView.setTitle(settings.get(SITE_TITLE));
         settingsView.setDescription(settings.get(SITE_DESCRIPTION));
@@ -139,7 +133,7 @@ public class SysConfigServiceImpl extends ServiceImpl<SysConfigMapper, SysConfig
     @Override
     public byte[] getSiteLogo(Long id) {
         // 公开读取仅匹配当前内置 Logo，旧 Logo 和自定义配置图片不能凭文件ID匿名访问。
-        if (!id.toString().equals(getCachedConfigValues(true, SITE_LOGO).get(SITE_LOGO))) {
+        if (!id.toString().equals(getBuiltInConfigValues(SITE_LOGO).get(SITE_LOGO))) {
             return new byte[0];
         }
         return fileService.getFileImageByUploadSource(id, CONFIG_IMAGE_SOURCE, 96);
@@ -230,13 +224,17 @@ public class SysConfigServiceImpl extends ServiceImpl<SysConfigMapper, SysConfig
         if (parameter.getConfigName() != null && parameter.getConfigName().isBlank()) {
             throw new IllegalArgumentException("配置名称不能为空");
         }
-        // 值、类型和选项按同一份定义校验并一次写入，旧客户端可以只提交值。
+        // 内置项只提交值，校验时必须使用数据库保存的类型和选项。
         SysConfig update = BeanConvertUtils.convert(parameter, SysConfig.class);
         if (update.getValueType() == null) {
             update.setValueType(current.getValueType());
         }
         if (update.getValueOptions() == null && update.getValueType() == current.getValueType()) {
             update.setValueOptions(current.getValueOptions());
+        }
+        // 只校验这条内置配置，防止通过空集合、重复选项或未知编码改变签发规则。
+        if (current.getBuiltIn() && LOGIN_CAPTCHA_TYPES.equals(current.getConfigKey())) {
+            parseCaptchaTypes(update.getConfigValue());
         }
         validateConfigValue(update);
         if (!updateById(update)) {
@@ -276,13 +274,12 @@ public class SysConfigServiceImpl extends ServiceImpl<SysConfigMapper, SysConfig
     }
 
     /**
-     * 批量读取指定键，首次读取时只查询未命中的配置。
+     * 批量读取内置配置，仅从数据库补充缓存未命中的配置。
      *
-     * @param builtInOnly 是否仅接受内置配置
      * @param configKeys 本次读取的配置键
-     * @return 符合类别要求的配置值
+     * @return 内置配置键及对应的值
      */
-    private Map<String, String> getCachedConfigValues(boolean builtInOnly, String... configKeys) {
+    private Map<String, String> getBuiltInConfigValues(String... configKeys) {
         Set<String> keys = Set.of(configKeys);
         RMapCache<String, SysConfig> cache = redissonClient.getMapCache(CacheKeys.SYS_CONFIG);
         Map<String, SysConfig> configs = cache.getAll(keys);
@@ -292,7 +289,8 @@ public class SysConfigServiceImpl extends ServiceImpl<SysConfigMapper, SysConfig
         Map<String, String> values = new HashMap<>();
         for (String key : keys) {
             SysConfig config = configs.get(key);
-            if (config != null && (!builtInOnly || Boolean.TRUE.equals(config.getBuiltIn()))) {
+            // 自定义配置不能覆盖登录验证和站点的内置设置。
+            if (config != null && Boolean.TRUE.equals(config.getBuiltIn())) {
                 values.put(key, config.getConfigValue());
             }
         }
@@ -356,21 +354,33 @@ public class SysConfigServiceImpl extends ServiceImpl<SysConfigMapper, SysConfig
      * @param configKey 发生变更的配置键
      */
     private void invalidateConfigCacheAfterCommit(String configKey) {
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            /**
-             * 与回源共用配置锁，防止并发查询在失效后写回旧值。
-             */
-            @Override
-            public void afterCommit() {
-                RLock lock = redissonClient.getLock(CONFIG_CACHE_LOCK);
-                lock.lock();
-                try {
-                    redissonClient.getMapCache(CacheKeys.SYS_CONFIG).fastRemove(configKey);
-                } finally {
-                    lock.unlock();
-                }
+        // 与回源共用配置锁，防止并发查询在失效后写回旧值。
+        SpringUtils.runAfterCommit(() -> {
+            RLock lock = redissonClient.getLock(CONFIG_CACHE_LOCK);
+            lock.lock();
+            try {
+                redissonClient.getMapCache(CacheKeys.SYS_CONFIG).fastRemove(configKey);
+            } finally {
+                lock.unlock();
             }
         });
+    }
+
+    /**
+     * 解析系统配置保存的验证方式，保证每个选中的题型等概率参与签发。
+     *
+     * @param value 逗号分隔的题型编码
+     * @return 不重复且非空的验证方式列表
+     */
+    private List<CaptchaType> parseCaptchaTypes(String value) {
+        Set<CaptchaType> types = EnumSet.noneOf(CaptchaType.class);
+        for (String code : value.split(",", -1)) {
+            CaptchaType type = ValueParserUtils.toEnum(CaptchaType.class, code);
+            if (type == null || !type.name().equals(code) || !types.add(type)) {
+                throw new IllegalArgumentException("请选择至少一种有效的登录验证方式，不能重复");
+            }
+        }
+        return List.copyOf(types);
     }
 
     /**

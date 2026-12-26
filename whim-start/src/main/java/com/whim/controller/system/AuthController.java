@@ -74,12 +74,14 @@ public class AuthController {
     }
 
     /**
-     * 查询登录验证码开关，启用时获取与客户端地址绑定的 GIF 验证码。
+     * 查询登录验证码开关，启用时获取与客户端地址绑定的行为验证码。
      *
-     * @return 验证码开关状态及已签发的挑战
+     * @param response 禁止缓存验证码的响应
+     * @return 登录验证码开关和本次行为验证码
      */
     @GetMapping("/captcha")
-    public Result<LoginCaptchaVO> captcha() {
+    public Result<LoginCaptchaVO> captcha(HttpServletResponse response) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
         LoginCaptchaVO captcha = authService.createCaptcha(IPUtils.getClientIpAddress());
         return Result.success("验证码获取成功", captcha);
     }
@@ -88,26 +90,46 @@ public class AuthController {
      * 解密并校验登录参数后返回认证信息，密码保持原始字符。
      *
      * @param loginDTO 登录参数
+     * @param response 禁止缓存令牌与绑定资料的响应
      * @return 登录结果
      */
     @PostMapping("/login")
     @RequestDecrypt
     @XssIgnore
-    public Result<LoginResultVO> login(@RequestBody @Valid AuthLoginDTO loginDTO) {
+    public Result<LoginResultVO> login(@RequestBody @Valid AuthLoginDTO loginDTO, HttpServletResponse response) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
         LoginResultVO result = authService.login(loginDTO);
+        if (Boolean.TRUE.equals(result.getPasswordChangeRequired())) {
+            return Result.success("请先设置登录密码", result);
+        }
+        if (result.getSetup() != null) {
+            return Result.success("请先绑定手机验证器", result);
+        }
         return Result.success(result.getChallengeId() == null ? "登录成功" : "请完成两步验证", result);
     }
 
     /**
-     * 核验短时登录凭证及第二因素，恢复码仅用于解除丢失的验证器。
+     * 确认首次改密、强制绑定、两步登录或账号恢复。
      *
-     * @param parameter 密码挑战凭证和动态码或恢复码
-     * @return 正式登录结果或恢复完成状态
+     * @param parameter 登录挑战凭证与该步骤需要的验证材料
+     * @param response 禁止缓存认证结果的响应
+     * @return 登录结果或后续步骤
      */
     @PostMapping("/verifyLogin")
     @RequestDecrypt
-    public Result<LoginResultVO> verifyLogin(@RequestBody @Valid TwoFactorLoginDTO parameter) {
+    @XssIgnore
+    public Result<LoginResultVO> verifyLogin(@RequestBody @Valid TwoFactorLoginDTO parameter, HttpServletResponse response) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
         LoginResultVO result = authService.verifyLogin(parameter);
+        if (Boolean.TRUE.equals(result.getPasswordChangeRequired())) {
+            return Result.success("请先设置登录密码", result);
+        }
+        if (Boolean.TRUE.equals(result.getPasswordChanged())) {
+            return Result.success("登录密码已设置，请使用新密码登录", result);
+        }
+        if (Boolean.TRUE.equals(result.getEnrolled())) {
+            return Result.success("绑定成功，请使用下一枚动态码重新登录", result);
+        }
         return Result.success(Boolean.TRUE.equals(result.getRecovered()) ? "已解除旧绑定，请重新登录" : "登录成功", result);
     }
 

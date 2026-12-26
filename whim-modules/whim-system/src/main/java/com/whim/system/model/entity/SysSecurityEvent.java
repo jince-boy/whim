@@ -23,6 +23,12 @@ public class SysSecurityEvent extends BaseEntity {
     private String username;
     private String actionType;
     private Integer policyRevision;
+    /** 首次命中时的策略参数，后续编辑策略不改变历史处置。 */
+    private Integer windowSeconds;
+    private Integer triggerCount;
+    private Integer durationMinutes;
+    private Integer ratePerMinute;
+    private Integer challengeLength;
     private String restrictionKey;
     private LocalDateTime restrictionExpiresAt;
     private LocalDateTime windowEndsAt;

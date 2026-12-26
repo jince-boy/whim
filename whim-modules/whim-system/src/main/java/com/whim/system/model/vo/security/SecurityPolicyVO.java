@@ -16,6 +16,9 @@ public class SecurityPolicyVO {
     private String ruleCode;
     private String ruleName;
     private Integer windowMinutes;
+    private Integer burstSeconds;
+    private Integer maxDurationMinutes;
+    private Integer resetMinutes;
     private Integer triggerCount;
     private String actionType;
     private Integer durationMinutes;

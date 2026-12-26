@@ -64,10 +64,10 @@ public interface IAuthService {
     void updateUserPassword(AuthPasswordUpdateDTO parameter);
 
     /**
-     * 查询验证码开关，启用时签发与当前客户端地址绑定的 GIF 验证码。
+     * 查询验证码开关，启用时签发与当前客户端地址绑定的行为验证码。
      *
      * @param clientAddress 客户端地址
-     * @return 验证码开关状态及已签发的挑战
+     * @return 登录验证码开关和本次行为验证码
      */
     LoginCaptchaVO createCaptcha(String clientAddress);
 
@@ -80,10 +80,10 @@ public interface IAuthService {
     LoginResultVO login(AuthLoginDTO loginDTO);
 
     /**
-     * 核验短时登录凭证及第二因素，恢复码仅用于解除丢失的验证器。
+     * 核验短时登录凭证，按服务端指定的步骤完成首次改密、验证器绑定、登录或找回。
      *
-     * @param parameter 密码挑战凭证和动态码或恢复码
-     * @return 正式登录结果或恢复完成状态
+     * @param parameter 挑战编号及新密码、动态码或恢复码之一
+     * @return 后续验证要求、步骤完成状态或正式登录结果
      */
     LoginResultVO verifyLogin(TwoFactorLoginDTO parameter);
 

@@ -1,6 +1,7 @@
 package com.whim.system.service;
 
 import com.baomidou.mybatisplus.extension.service.IService;
+import com.whim.captcha.CaptchaType;
 import com.whim.mybatisplus.model.vo.PageDataVO;
 import com.whim.system.model.dto.config.SysConfigAddDTO;
 import com.whim.system.model.dto.config.SysConfigQueryDTO;
@@ -9,6 +10,8 @@ import com.whim.system.model.entity.SysConfig;
 import com.whim.system.model.vo.config.SiteSettingsVO;
 import com.whim.system.model.vo.config.SysConfigVO;
 import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
 
 /**
  * @author Jince
@@ -25,19 +28,11 @@ public interface ISysConfigService extends IService<SysConfig> {
     PageDataVO<SysConfigVO> getConfigPage(SysConfigQueryDTO query);
 
     /**
-     * 按配置键读取内置或自定义配置的业务值。
+     * 查询当前登录可用的验证方式。
      *
-     * @param configKey 保存时使用的配置键
-     * @return 配置值，键不存在或未设置值时为 null
+     * @return 已启用的验证方式，空列表表示关闭登录验证码
      */
-    String getConfigValueByKey(String configKey);
-
-    /**
-     * 查询当前是否需要登录验证码。
-     *
-     * @return 是否启用验证码校验
-     */
-    boolean isLoginCaptchaEnabled();
+    List<CaptchaType> getLoginCaptchaTypes();
 
     /**
      * 查询可在登录前展示的网站信息。

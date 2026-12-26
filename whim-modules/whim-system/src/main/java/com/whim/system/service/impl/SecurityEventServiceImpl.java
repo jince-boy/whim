@@ -8,6 +8,7 @@ import com.whim.core.utils.DateUtils;
 import com.whim.mybatisplus.model.vo.PageDataVO;
 import com.whim.redis.utils.RedisUtils;
 import com.whim.system.mapper.SysSecurityEventMapper;
+import com.whim.system.model.dto.security.LoginPolicyResultDTO;
 import com.whim.system.model.dto.security.SecurityEventQueryDTO;
 import com.whim.system.model.entity.SysSecurityBan;
 import com.whim.system.model.entity.SysSecurityEvent;
@@ -69,14 +70,11 @@ public class SecurityEventServiceImpl extends ServiceImpl<SysSecurityEventMapper
         RestrictionSnapshot snapshot = getRestrictionSnapshot(page.getRecords());
         return new PageDataVO<>(page.convert(event -> {
             SecurityEventVO view = BeanConvertUtils.convert(event, SecurityEventVO.class);
-            SysSecurityBan ban = snapshot.bans.get(event.getId());
-            if (ban != null) {
-                view.setRestrictionExpiresAt(ban.getExpiresAt());
-                view.setReleasedAt(ban.getReleasedAt());
-            }
+            populateRestrictionDetails(view, event, snapshot.bans.get(event.getId()));
             String status = snapshot.getStatus(event);
             view.setRestrictionStatus(status);
             if ("ACTIVE".equals(status) && view.getRestrictionExpiresAt() != null) {
+                // 仅实时倒计时向上取整，避免限制仍然生效时提前显示结束。
                 long nanos = Duration.between(snapshot.checkedAt, view.getRestrictionExpiresAt()).toNanos();
                 view.setRemainingSeconds(Math.toIntExact(Math.ceilDiv(nanos, 1_000_000_000L)));
             }
@@ -87,34 +85,41 @@ public class SecurityEventServiceImpl extends ServiceImpl<SysSecurityEventMapper
     /**
      * 独立于登录事务保存事件、自动封禁和通知。
      *
-     * @param policy 命中时的策略快照
-     * @param groupKey 本次聚合窗口标识
-     * @param ip 首次或后续命中的来源地址
-     * @param username 参与本次命中的账号名
-     * @param restrictionKey 当前窗口计数或限时处置的 Redis 键
-     * @param expiresAt Redis 返回的到期毫秒时间戳，无此期限时为零
-     * @param windowEndsAt 本次命中的统计窗口结束毫秒时间戳
+     * @param hit 本次命中的策略、来源和实际处置结果
      */
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
-    public void addSecurityEvent(SysSecurityPolicy policy, String groupKey, String ip, String username,
-                                 String restrictionKey, long expiresAt, long windowEndsAt) {
+    public void addSecurityEvent(LoginPolicyResultDTO hit) {
+        SysSecurityPolicy policy = hit.getPolicy();
+        String ip = hit.getIpAddress();
+        int duration = hit.getDurationMinutes();
         SysSecurityEvent event = new SysSecurityEvent();
         event.setId(IdWorker.getId());
-        event.setGroupKey(groupKey);
+        event.setGroupKey(hit.getGroupKey());
         event.setRuleCode(policy.getRuleCode());
         event.setRuleName(policy.getRuleName());
         event.setIpAddress(ip);
-        event.setUsername(StringUtils.left(username, 128));
+        event.setUsername(StringUtils.left(hit.getUsername(), 128));
         event.setActionType(policy.getActionType());
         event.setPolicyRevision(policy.getRevision());
-        event.setRestrictionKey(restrictionKey);
-        event.setWindowEndsAt(DateUtils.toLocalDateTime(new Date(windowEndsAt)));
-        event.setRestrictionExpiresAt(expiresAt == 0 ? null : DateUtils.toLocalDateTime(new Date(expiresAt)));
-        event.setReason(policy.getRuleName() + "，统计窗口 " + policy.getWindowMinutes() + " 分钟，阈值 " + policy.getTriggerCount()
+        // 同一策略会逐级延长，保留本轮执行值，不能用基础时长或后续版本覆盖历史。
+        event.setWindowSeconds(policy.calculateWindowSeconds());
+        event.setTriggerCount(policy.getTriggerCount());
+        if (!"LOG".equals(policy.getActionType()) && !"REJECT".equals(policy.getActionType())) {
+            event.setDurationMinutes(duration);
+        }
+        if ("LIMIT".equals(policy.getActionType())) {
+            event.setRatePerMinute(policy.getRatePerMinute());
+        }
+        event.setRestrictionKey(hit.getRestrictionKey());
+        event.setWindowEndsAt(DateUtils.toLocalDateTime(new Date(hit.getWindowEndsAt())));
+        event.setRestrictionExpiresAt(hit.getExpiresAt() == 0 ? null : DateUtils.toLocalDateTime(new Date(hit.getExpiresAt())));
+        int seconds = event.getWindowSeconds();
+        String window = seconds % 60 == 0 ? seconds / 60 + " 分钟" : seconds + " 秒";
+        event.setReason(policy.getRuleName() + "，统计窗口 " + window + "，阈值 " + policy.getTriggerCount()
                 + switch (policy.getActionType()) {
-                    case "LIMIT" -> "，限流 " + policy.getRatePerMinute() + " 次/分钟，持续 " + policy.getDurationMinutes() + " 分钟";
-                    case "BLOCK", "COOLDOWN" -> "，处置时长 " + policy.getDurationMinutes() + " 分钟";
+                    case "LIMIT" -> "，限流 " + policy.getRatePerMinute() + " 次/分钟，持续 " + duration + " 分钟";
+                    case "BLOCK", "COOLDOWN" -> "，处置时长 " + duration + " 分钟";
                     default -> "";
                 });
         LocalDateTime now = LocalDateTime.now();
@@ -126,12 +131,12 @@ public class SecurityEventServiceImpl extends ServiceImpl<SysSecurityEventMapper
         if (!blockIp && !policy.getNotifyAdmin()) {
             return;
         }
-        Long firstId = lambdaQuery().select(SysSecurityEvent::getId).eq(SysSecurityEvent::getGroupKey, groupKey).one().getId();
+        Long firstId = lambdaQuery().select(SysSecurityEvent::getId).eq(SysSecurityEvent::getGroupKey, hit.getGroupKey()).one().getId();
         if (!firstId.equals(event.getId())) {
             return;
         }
         if (blockIp) {
-            banService.addSecurityBan(ip, policy.getDurationMinutes(), event.getReason(), event.getId());
+            banService.addSecurityBan(ip, duration, event.getReason(), event.getId());
         }
         if (policy.getNotifyAdmin()) {
             Set<Long> recipients = userService.lambdaQuery().select(SysUser::getId)
@@ -185,6 +190,53 @@ public class SecurityEventServiceImpl extends ServiceImpl<SysSecurityEventMapper
     }
 
     /**
+     * 根据命中时的参数与关联封禁还原本轮处置，区分原定时长和提前解封的实际时长。
+     *
+     * @param view 待补全的事件视图
+     * @param event 首次命中时的事件记录
+     * @param ban 本事件产生的全站封禁，其他处置为空
+     */
+    private void populateRestrictionDetails(SecurityEventVO view, SysSecurityEvent event, SysSecurityBan ban) {
+        Integer minutes = event.getDurationMinutes();
+        if (minutes != null) {
+            view.setDurationSeconds(minutes * 60);
+        }
+        if (ban != null) {
+            // 以实际封禁记录为准，事件聚合后的最近命中时间不能代表封禁起点。
+            view.setRestrictionStartedAt(ban.getCreateTime());
+            view.setRestrictionExpiresAt(ban.getExpiresAt());
+            view.setReleasedAt(ban.getReleasedAt());
+            if (minutes == null && ban.getExpiresAt() != null) {
+                view.setDurationSeconds(getDurationSeconds(ban.getCreateTime(), ban.getExpiresAt()));
+            }
+            if (ban.getReleasedAt() != null) {
+                view.setReleasedDurationSeconds(getDurationSeconds(ban.getCreateTime(), ban.getReleasedAt()));
+            }
+        } else if ("REJECT".equals(event.getActionType())) {
+            // 拒绝从本窗口首次超额开始，只持续到该窗口结束。
+            view.setRestrictionStartedAt(event.getFirstTime());
+            if (event.getRestrictionExpiresAt() != null) {
+                view.setDurationSeconds(getDurationSeconds(event.getFirstTime(), event.getRestrictionExpiresAt()));
+            }
+        } else if (minutes != null && event.getRestrictionExpiresAt() != null) {
+            // 同一次处置可能跨统计窗口重复命中，按原定截止时间和本轮时长还原起点。
+            view.setRestrictionStartedAt(event.getRestrictionExpiresAt().minusMinutes(minutes));
+        }
+    }
+
+    /**
+     * 按接口时间戳的秒精度计算时长，使历史记录的起止时间和时长一致。
+     *
+     * @param start 开始时刻
+     * @param end 截止时刻
+     * @return 持续秒数
+     */
+    private int getDurationSeconds(LocalDateTime start, LocalDateTime end) {
+        long seconds = Duration.between(start.withNano(0), end.withNano(0)).getSeconds();
+        return Math.toIntExact(Math.max(0L, seconds));
+    }
+
+    /**
      * 批量读取本批事件关联的封禁、启用策略和实时处置标记。
      *
      * @param events 需要判定处置状态的事件
@@ -197,7 +249,7 @@ public class SecurityEventServiceImpl extends ServiceImpl<SysSecurityEventMapper
 
         LocalDateTime now = DateUtils.currentDateTime();
         List<SysSecurityEvent> pending = events.stream().filter(row -> row.getRestrictionKey() != null
-                && row.getRestrictionExpiresAt().isAfter(now)).toList();
+                && row.getRestrictionExpiresAt() != null && row.getRestrictionExpiresAt().isAfter(now)).toList();
         Set<String> ruleCodes = pending.stream().map(SysSecurityEvent::getRuleCode).collect(Collectors.toSet());
         Map<String, SysSecurityPolicy> policies = policyService.getEnabledSecurityPoliciesByRuleCodes(ruleCodes);
         // 策略变更后旧版本的键即使尚未过期也不再执行。只批量读取本页仍可能有效的键。
@@ -260,8 +312,8 @@ public class SecurityEventServiceImpl extends ServiceImpl<SysSecurityEventMapper
             if (policy == null || !policy.getRevision().equals(event.getPolicyRevision())) {
                 return "INACTIVE";
             }
-            if (states == null) {
-                // Redis 查询失败时保留事件，下次清理再确认状态。
+            if (states == null || event.getRestrictionKey() == null) {
+                // 缺少处置标记或 Redis 查询失败时保留事件，下次清理再确认状态。
                 return "UNKNOWN";
             }
             String state = states.get(event.getRestrictionKey());
@@ -271,8 +323,8 @@ public class SecurityEventServiceImpl extends ServiceImpl<SysSecurityEventMapper
             if ("REJECT".equals(event.getActionType())) {
                 return Long.parseLong(state) >= policy.getTriggerCount() ? "ACTIVE" : "INACTIVE";
             }
-            // 旧标记只存 1，新标记以到期时间区分同一主体的不同处置期。
-            boolean sameRestriction = "1".equals(state) || Long.parseLong(state) == DateUtils.toDate(expiresAt).getTime();
+            // 同一主体可以多次触发处置，只有本轮的到期时间与标记匹配时才仍有效。
+            boolean sameRestriction = Long.parseLong(state) == DateUtils.toDate(expiresAt).getTime();
             return sameRestriction ? "ACTIVE" : "INACTIVE";
         }
     }

@@ -2,19 +2,22 @@ package com.whim.system.service.impl;
 
 import com.baomidou.lock.annotation.Lock4j;
 import com.baomidou.mybatisplus.extension.toolkit.Db;
-import com.wf.captcha.GifCaptcha;
 import com.whim.authenticator.recovery.RecoveryCodes;
 import com.whim.authenticator.totp.TotpCredential;
-import com.whim.authenticator.totp.TotpEnrollment;
 import com.whim.authenticator.totp.TotpVerificationService;
+import com.whim.captcha.CaptchaService;
+import com.whim.captcha.CaptchaType;
 import com.whim.core.auth.AuthenticationContext;
 import com.whim.core.auth.AuthenticationSession;
+import com.whim.core.auth.InitialPasswordFile;
 import com.whim.core.auth.constants.AuthUserType;
 import com.whim.core.auth.model.OnlineSessionInfo;
 import com.whim.core.auth.model.PostInfo;
 import com.whim.core.auth.model.UserInfo;
+import com.whim.core.config.properties.LoginSecurityProperties;
 import com.whim.core.exception.AccessDeniedException;
-import com.whim.core.exception.LockException;
+import com.whim.core.exception.ExpiredEnrollmentException;
+import com.whim.core.exception.LoginCodeMismatchException;
 import com.whim.core.exception.ServiceException;
 import com.whim.core.exception.TooManyRequestsException;
 import com.whim.core.exception.UserDisableException;
@@ -24,6 +27,7 @@ import com.whim.core.utils.BCryptUtils;
 import com.whim.core.utils.BeanConvertUtils;
 import com.whim.core.utils.IPUtils;
 import com.whim.core.utils.IdUtils;
+import com.whim.core.utils.SpringUtils;
 import com.whim.log.enums.LogStatus;
 import com.whim.log.publisher.LoginLogPublisher;
 import com.whim.redis.utils.RedisUtils;
@@ -34,6 +38,7 @@ import com.whim.system.model.dto.auth.TwoFactorConfirmDTO;
 import com.whim.system.model.dto.auth.TwoFactorDisableDTO;
 import com.whim.system.model.dto.auth.TwoFactorLoginDTO;
 import com.whim.system.model.dto.auth.TwoFactorSetupDTO;
+import com.whim.system.model.dto.security.LoginPolicyResultDTO;
 import com.whim.system.model.dto.user.SysUserTwoFactorResetDTO;
 import com.whim.system.model.entity.SysSecurityPolicy;
 import com.whim.system.model.entity.SysUser;
@@ -54,35 +59,26 @@ import com.whim.system.service.ISysUserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.codec.digest.DigestUtils;
-import org.redisson.api.BatchOptions;
-import org.redisson.api.RBatch;
-import org.redisson.api.RFuture;
-import org.redisson.api.RLock;
 import org.redisson.api.RateType;
-import org.redisson.client.codec.LongCodec;
-import org.redisson.client.codec.StringCodec;
-import org.springframework.data.redis.connection.RedisConnectionFactory;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.text.Normalizer;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.OptionalLong;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * @author Jince
@@ -92,36 +88,29 @@ import java.util.concurrent.TimeUnit;
 @Service
 @Slf4j
 @RequiredArgsConstructor
-public class AuthServiceImpl implements IAuthService {
+public class AuthServiceImpl implements IAuthService, SmartInitializingSingleton {
 
-    private static final Duration CAPTCHA_LIFETIME = Duration.ofMinutes(2);
-
-    private static final String CAPTCHA_KEY_PREFIX = "auth:loginCaptcha:";
+    private static final String LOGIN_CAPTCHA_SCENE = "systemLogin";
     private static final String TWO_FACTOR_LOGIN_PREFIX = "auth:twoFactorLogin:";
-    private static final String TWO_FACTOR_ATTEMPTS_PREFIX = "auth:twoFactorAttempts:";
+    private static final String CHANGE_PASSWORD = "PASSWORD";
+    private static final String ENROLL_AUTHENTICATOR = "ENROLL";
+    private static final String CHALLENGE_EXPIRED = "登录验证已过期，请返回密码登录";
+    // 只生成一次，未知账号与真实账号执行同等成本的密码校验。
+    private static final String UNKNOWN_USER_PASSWORD_HASH = BCryptUtils.encode(IdUtils.uuid32());
 
-    /**
-     * 系统用户服务对象
-     */
     private final ISysUserService sysUserService;
     private final ISysConfigService configService;
     private final ISysNoticeService noticeService;
-
-    /**
-     * 当前请求认证上下文
-     */
-    private final AuthenticationContext authenticationContext;
-
-    /**
-     * 认证会话操作对象
-     */
-    private final AuthenticationSession authenticationSession;
-    private final LoginLogPublisher loginLogPublisher;
-    private final TotpVerificationService totpVerification;
     private final ISecurityPolicyService securityPolicyService;
     private final ISecurityEventService securityEventService;
     private final ISecurityBanService securityBanService;
-    private final RedisConnectionFactory redisConnectionFactory;
+    private final AuthenticationContext authenticationContext;
+    private final AuthenticationSession authenticationSession;
+    private final LoginSecurityProperties securityProperties;
+    private final InitialPasswordFile initialPasswordFile;
+    private final LoginLogPublisher loginLogPublisher;
+    private final TotpVerificationService totpVerification;
+    private final CaptchaService captchaService;
     private final PlatformTransactionManager transactionManager;
 
     /**
@@ -160,22 +149,13 @@ public class AuthServiceImpl implements IAuthService {
     }
 
     /**
-     * 撤销当前账号在其他终端的指定会话。
+     * 查询当前登录用户是否已完成绑定。
      *
-     * @param sessionId 公开会话标识
+     * @return 是否已启用两步验证
      */
     @Override
-    public void revokeLoginSession(String sessionId) {
-        // 目标账号由登录上下文确定，底层仅在该账号的令牌中匹配标识。
-        authenticationSession.kickoutSession(AuthUserType.SYSTEM, authenticationContext.getUserId(), sessionId);
-    }
-
-    /**
-     * 使当前账号的所有终端一并退出。
-     */
-    @Override
-    public void logoutAllSessions() {
-        authenticationSession.kickout(AuthUserType.SYSTEM, Set.of(authenticationContext.getUserId()));
+    public boolean isTwoFactorEnabled() {
+        return getTwoFactorBindingId(authenticationContext.getUserId()) != null;
     }
 
     /**
@@ -231,136 +211,118 @@ public class AuthServiceImpl implements IAuthService {
             throw new ServiceException("修改密码失败");
         }
         noticeService.addSystemMessages(Set.of(userId), "登录密码已修改", "你的登录密码已修改，旧密码已失效。");
+        securityPolicyService.clearAccountRestrictionsAfterCommit(user.getUsername());
         // 密码修改与管理员重置保持一致：事务成功后失效全部旧会话，回滚不影响登录。
         authenticationSession.kickoutAfterCommit(AuthUserType.SYSTEM, Set.of(userId));
     }
 
     /**
-     * 查询验证码开关，启用时签发与客户端地址绑定的 GIF 验证码。
+     * 查询验证码开关，启用时签发与客户端地址绑定的行为验证码。
      *
      * @param clientAddress 客户端地址
-     * @return 验证码开关状态，启用时包含 GIF 图片及其有效期
+     * @return 验证码开关状态，启用时包含行为验证码及其有效期
      */
     @Override
     public LoginCaptchaVO createCaptcha(String clientAddress) {
-        SysSecurityPolicy ratePolicy = securityPolicyService.lambdaQuery()
-                .eq(SysSecurityPolicy::getRuleCode, "CAPTCHA_RATE").eq(SysSecurityPolicy::getEnabled, true).one();
-        if (ratePolicy != null) {
-            evaluatePolicy(ratePolicy, clientAddress, null, true);
+        // 先检查已触发的验证码限制，再扣减持续签发和短时刷新配额。
+        Map<String, SysSecurityPolicy> policies = securityPolicyService.getEnabledSecurityPoliciesByRuleCodes(
+                List.of("CAPTCHA_RATE", "CAPTCHA_BURST_RATE", "CAPTCHA_FAILURE"));
+        applyLoginPolicy(policies.get("CAPTCHA_FAILURE"), clientAddress, null, false);
+        for (SysSecurityPolicy policy : policies.values()) {
+            if (policy.getRuleCode().endsWith("_RATE")) {
+                applyLoginPolicy(policy, clientAddress, null, true);
+            }
         }
         LoginCaptchaVO result = new LoginCaptchaVO();
-        result.setEnabled(configService.isLoginCaptchaEnabled());
-        // 关闭时只告知页面当前状态，避免签发无用的挑战和 Redis 记录。
-        if (!result.isEnabled()) {
-            return result;
+        List<CaptchaType> types = configService.getLoginCaptchaTypes();
+        result.setEnabled(!types.isEmpty());
+        if (result.isEnabled()) {
+            result.setPuzzle(captchaService.createCaptcha(LOGIN_CAPTCHA_SCENE, clientAddress, types));
         }
-        GifCaptcha captcha = new GifCaptcha(160, 60, 4);
-        String uuid = IdUtils.uuid();
-        RedisUtils.setCacheObject(CAPTCHA_KEY_PREFIX + uuid + ":" + clientAddress, captcha.text(), CAPTCHA_LIFETIME);
-        result.setUuid(uuid);
-        result.setImage(captcha.toBase64());
-        result.setExpiresIn(CAPTCHA_LIFETIME.toSeconds());
         return result;
     }
 
     /**
-     * 登录。
+     * 校验登录凭据，对外统一提示用户名或密码错误，在登录日志中保留具体原因。
      *
      * @param loginDTO 登录参数
      * @return 登录结果
      */
     @Override
     public LoginResultVO login(AuthLoginDTO loginDTO) {
-        String clientAddress = IPUtils.getClientIpAddress();
-        // 一次请求共用同一版策略，入口检查和失败记账不会因管理员中途改配置而使用不同阈值。
-        Map<String, SysSecurityPolicy> policies = securityPolicyService
-                .getEnabledSecurityPoliciesByRuleCodes(List.of("LOGIN_RATE", "MULTI_FAILURE", "ACCOUNT_FAILURE"));
-        checkLoginRequest(policies, clientAddress, loginDTO.getUsername());
-        String loginName = loginDTO.getUsername().toLowerCase(Locale.ROOT);
-        if (RedisUtils.rateLimiter("auth:loginUser:" + loginName, RateType.OVERALL, 10, 60, 120) < 0) {
-            throw new TooManyRequestsException("登录请求过于频繁，请稍后重试");
-        }
-        LogStatus status = LogStatus.FAILURE;
-        String remark = "认证服务异常";
-        Long credentialFailureUserId = null;
-        try {
-            String captchaError = getCaptchaError(loginDTO, clientAddress);
-            if (captchaError != null) {
-                remark = captchaError;
-                throw new IllegalArgumentException(remark);
+        String address = IPUtils.getClientIpAddress();
+        String loginName = loginDTO.getUsername();
+        // 入口限流与后续失败统计共用同一份策略，按策略编号降序决定拒绝顺序。
+        Map<String, SysSecurityPolicy> policies = securityPolicyService.getEnabledSecurityPoliciesByRuleCodes(
+                List.of("LOGIN_RATE", "LOGIN_NAME_RATE", "MULTI_FAILURE", "ACCOUNT_FAILURE", "CAPTCHA_FAILURE"));
+        for (SysSecurityPolicy policy : policies.values()) {
+            switch (policy.getRuleCode()) {
+                case "LOGIN_RATE", "LOGIN_NAME_RATE" -> applyLoginPolicy(policy, address, loginName, true);
+                case "CAPTCHA_FAILURE", "MULTI_FAILURE" -> applyLoginPolicy(policy, address, loginName, false);
             }
-            SysUser user = sysUserService.getByUsername(loginDTO.getUsername());
-            // 使用数据库确认的账号归集不同写法的登录，避免同一账号被拆成多个限流主体。
-            String username = user == null ? loginDTO.getUsername() : user.getUsername();
+        }
+
+        String failureReason = "认证服务异常";
+        Long failedUserId = null;
+        try {
+            String captchaError = getCaptchaError(loginDTO, address, policies.get("CAPTCHA_FAILURE"));
+            if (captchaError != null) {
+                failureReason = captchaError;
+                throw new IllegalArgumentException(captchaError);
+            }
+            SysUser user = sysUserService.getByUsername(loginName);
+            // 已知账号以数据库中的名称统计。已有处置拦截的请求不再记录密码失败。
+            String username = user == null ? loginName : user.getUsername();
             try {
-                checkLoginRestriction(policies.get("ACCOUNT_FAILURE"), clientAddress, username);
+                applyLoginPolicy(policies.get("ACCOUNT_FAILURE"), address, username, false);
             } catch (TooManyRequestsException exception) {
-                remark = null;
+                failureReason = null;
                 throw exception;
             }
-            if (user == null || !BCryptUtils.matches(loginDTO.getPassword(), user.getPassword())) {
-                credentialFailureUserId = user == null ? null : user.getId();
-                remark = "用户名不存在或密码错误";
-                addCredentialFailure(policies, clientAddress, username);
-                throw new UserPasswordNotMatchException(remark);
+            // 未知账号同样执行一次 BCrypt 校验，避免通过响应耗时判断账号是否存在。
+            String passwordHash = user == null ? UNKNOWN_USER_PASSWORD_HASH : user.getPassword();
+            if (!BCryptUtils.matches(loginDTO.getPassword(), passwordHash) || user == null) {
+                failedUserId = user == null ? null : user.getId();
+                failureReason = user == null ? "用户名不存在" : "密码错误";
+                addCredentialFailure(policies, address, username);
+                throw new UserPasswordNotMatchException("用户名或密码错误");
             }
             if (SysUserStatus.DISABLED.matches(user.getStatus())) {
-                remark = "用户已被禁用";
-                throw new UserDisableException(remark);
+                failureReason = "账号已停用";
+                throw new UserDisableException("用户被封禁");
             }
-            // 只在最终签发阶段持有账号行锁，验证码、密码计算和拒绝事件均不占用登录事务连接。
-            LoginResultVO result = getLoginTransaction().execute(transaction -> issuePasswordLogin(user, clientAddress));
-            if (result.getChallengeId() != null) {
-                remark = null;
-            } else {
-                status = LogStatus.SUCCESS;
-                remark = "登录成功";
+
+            // 密码计算不占用事务连接。签发前以行锁下的最新凭据决定下一步。
+            return executeLogin(user.getId(), current -> {
+                if (!current.getPassword().equals(passwordHash)) {
+                    throw new IllegalArgumentException("密码已变更，请重新登录");
+                }
+                Long bindingId = getTwoFactorBindingId(current.getId());
+                // 已绑定的账号必须先核验原验证器，再允许首次改密。
+                if (bindingId != null) {
+                    return issueLoginChallenge(current, bindingId, address, null);
+                }
+                if (Boolean.TRUE.equals(current.getInitialPassword())) {
+                    return issueLoginChallenge(current, null, address, CHANGE_PASSWORD);
+                }
+                if (requiresEnrollment(current)) {
+                    return issueLoginChallenge(current, null, address, ENROLL_AUTHENTICATOR);
+                }
+                return completeLogin(current, loginName, address, "登录成功");
+            });
+        } catch (RuntimeException exception) {
+            if (failureReason != null) {
+                loginLogPublisher.publishLoginLog(loginName, address, LogStatus.FAILURE, failureReason, failedUserId);
             }
-            return result;
-        } finally {
-            if (remark != null) {
-                publishLoginResult(loginDTO.getUsername(), clientAddress, status, remark, credentialFailureUserId);
-            }
+            throw exception;
         }
     }
 
     /**
-     * 创建使用已提交读隔离级别的会话签发事务。
+     * 核验短时登录凭证，按服务端指定的步骤完成首次改密、验证器绑定、登录或找回。
      *
-     * @return 登录事务模板
-     */
-    private TransactionTemplate getLoginTransaction() {
-        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
-        transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
-        return transaction;
-    }
-
-    /**
-     * 核对锁定后的最新账号资料，再签发令牌或登录挑战。
-     *
-     * @param user 已通过密码核验的账号
-     * @param clientAddress 本次登录的客户端地址
-     * @return 登录结果
-     */
-    private LoginResultVO issuePasswordLogin(SysUser user, String clientAddress) {
-        SysUser current = lockActiveUser(user.getId());
-        if (!current.getPassword().equals(user.getPassword())) {
-            throw new IllegalArgumentException("密码已变更，请重新登录");
-        }
-        Long bindingId = getTwoFactorBindingId(current.getId());
-        if (bindingId != null) {
-            LoginResultVO pending = new LoginResultVO();
-            pending.setChallengeId(issueLoginChallenge(current, bindingId, clientAddress));
-            return pending;
-        }
-        return completeLogin(current, clientAddress);
-    }
-
-    /**
-     * 核验短时登录凭证及第二因素，恢复码仅用于解除丢失的验证器。
-     *
-     * @param parameter 密码挑战凭证和动态码或恢复码
-     * @return 正式登录结果或恢复完成状态
+     * @param parameter 挑战编号及新密码、动态码或恢复码之一
+     * @return 后续验证要求、步骤完成状态或正式登录结果
      */
     @Override
     public LoginResultVO verifyLogin(TwoFactorLoginDTO parameter) {
@@ -368,93 +330,36 @@ public class AuthServiceImpl implements IAuthService {
         String challengeKey = TWO_FACTOR_LOGIN_PREFIX + parameter.getChallengeId() + ":" + address;
         Map<String, String> challenge = RedisUtils.getCacheObject(challengeKey);
         if (challenge == null) {
-            throw new IllegalArgumentException("登录验证已过期，请返回密码登录");
+            throw new IllegalArgumentException(CHALLENGE_EXPIRED);
         }
+
         Long userId = Long.valueOf(challenge.get("userId"));
-        limitTwoFactorAttempts(userId);
-        Map<String, SysSecurityPolicy> policies = securityPolicyService
-                .getEnabledSecurityPoliciesByRuleCodes(List.of("MULTI_FAILURE", "ACCOUNT_FAILURE"));
-        SysSecurityPolicy accountPolicy = policies.get("ACCOUNT_FAILURE");
+        Map<String, SysSecurityPolicy> policies = securityPolicyService.getEnabledSecurityPoliciesByRuleCodes(
+                List.of("TWO_FACTOR_RATE", "MULTI_FAILURE", "ACCOUNT_FAILURE"));
+        applyLoginPolicy(policies.get("TWO_FACTOR_RATE"), address, userId.toString(), true);
         try {
-            return getLoginTransaction().execute(status ->
-                    authenticateChallenge(parameter, address, challengeKey, challenge, userId, accountPolicy));
+            return executeLogin(userId, user -> {
+                applyLoginPolicy(policies.get("ACCOUNT_FAILURE"), address, user.getUsername(), false);
+                try {
+                    return authenticateChallenge(user, parameter, challengeKey, challenge, address);
+                } catch (LoginCodeMismatchException mismatch) {
+                    // 只为真实的凭据错误记录失败提醒，使用行锁内核实的账号名。
+                    throw new LoginCodeMismatchException(user.getUsername(), mismatch);
+                } catch (RuntimeException exception) {
+                    String reason = switch (exception) {
+                        case ExpiredEnrollmentException ignored -> "绑定申请已失效";
+                        default -> CHANGE_PASSWORD.equals(challenge.get("purpose")) ? "首次设置密码失败" : "两步验证失败";
+                    };
+                    loginLogPublisher.publishLoginLog(user.getUsername(), address, LogStatus.FAILURE, reason);
+                    throw exception;
+                }
+            });
         } catch (LoginCodeMismatchException exception) {
-            // 只有动态码实际错误才影响策略，过期挑战、并发消费或账号变更均不计入。
-            addCredentialFailure(policies, address, exception.username);
+            // 先释放账号行锁，再统计凭据错误，避免安全事件的独立事务等待登录事务。
+            loginLogPublisher.publishLoginLog(exception.getUsername(), address, LogStatus.FAILURE, "两步验证失败", userId);
+            addCredentialFailure(policies, address, exception.getUsername());
             throw exception;
         }
-    }
-
-    /**
-     * 在账号行锁下核对并消费两步验证挑战。
-     *
-     * @param parameter 二次验证请求
-     * @param address 已核实的客户端地址
-     * @param challengeKey 待消费的挑战键
-     * @param challenge 已签发的凭证快照
-     * @param userId 挑战所属用户
-     * @param accountPolicy 本次请求使用的账号限制策略
-     * @return 正式会话或找回结果
-     */
-    private LoginResultVO authenticateChallenge(TwoFactorLoginDTO parameter, String address, String challengeKey,
-                                                Map<String, String> challenge, Long userId, SysSecurityPolicy accountPolicy) {
-        SysUser user = lockActiveUser(userId);
-        LogStatus status = LogStatus.FAILURE;
-        checkLoginRestriction(accountPolicy, address, user.getUsername());
-        String remark = "两步验证失败";
-        Long credentialFailureUserId = null;
-        try {
-            SysUserTwoFactor binding = getTwoFactorBinding(userId);
-            // 改密或重新绑定后，第一步签发的凭证不能继续用于登录。
-            if (binding == null || !getLoginChallengeProof(user.getPassword(), binding.getId()).equals(challenge.get("proof"))) {
-                throw new IllegalArgumentException("账号安全设置已变更，请返回密码登录");
-            }
-            OptionalLong step;
-            try {
-                step = verifySecondFactor(binding, parameter.getCode());
-            } catch (IllegalArgumentException exception) {
-                credentialFailureUserId = userId;
-                throw new LoginCodeMismatchException(user.getUsername(), exception);
-            }
-            // 在账号行锁下原子消费凭证，失败的动态码可以重试，过期或已消费的凭证不能换取会话。
-            if (RedisUtils.takeCacheObject(challengeKey) == null) {
-                throw new IllegalArgumentException("登录验证已过期，请返回密码登录");
-            }
-            if (step.isEmpty()) {
-                removeTwoFactorBinding(binding);
-                noticeService.addSystemMessages(Set.of(userId), "已使用恢复码解除两步验证", "你的账号已使用恢复码解除原验证器绑定。请在个人信息页重新绑定验证器。");
-                LoginResultVO result = new LoginResultVO();
-                result.setRecovered(true);
-                // 成功找回不会签发令牌，不计入登录成功或失败；审计只记录账号标识。
-                log.info("已通过恢复码验证本人身份，用户ID={}", userId);
-                remark = null;
-                return result;
-            }
-            SysUserTwoFactor usage = new SysUserTwoFactor();
-            usage.setId(binding.getId());
-            usage.setLastStep(step.getAsLong());
-            if (!Db.updateById(usage)) {
-                throw new ServiceException("保存动态码使用状态失败");
-            }
-            LoginResultVO result = completeLogin(user, address);
-            status = LogStatus.SUCCESS;
-            remark = "两步验证登录成功";
-            return result;
-        } finally {
-            if (remark != null) {
-                publishLoginResult(user.getUsername(), address, status, remark, credentialFailureUserId);
-            }
-        }
-    }
-
-    /**
-     * 查询当前登录用户是否已完成绑定。
-     *
-     * @return 是否已启用两步验证
-     */
-    @Override
-    public boolean isTwoFactorEnabled() {
-        return getTwoFactorBindingId(authenticationContext.getUserId()) != null;
     }
 
     /**
@@ -472,12 +377,7 @@ public class AuthServiceImpl implements IAuthService {
         if (getTwoFactorBindingId(userId) != null) {
             throw new IllegalArgumentException("两步验证已开启");
         }
-        TotpEnrollment enrollment = totpVerification.startEnrollment(userId, user.getPassword());
-        TwoFactorSetupVO setup = new TwoFactorSetupVO();
-        setup.setSetupId(enrollment.getSetupId());
-        setup.setSecret(enrollment.getSecret());
-        setup.setRecoveryCode(enrollment.getRecoveryCode());
-        return setup;
+        return createEnrollment(user);
     }
 
     /**
@@ -496,18 +396,7 @@ public class AuthServiceImpl implements IAuthService {
         }
         TotpCredential credential = totpVerification.verifyEnrollment(
                 userId, user.getPassword(), parameter.getSetupId(), parameter.getCode());
-        SysUserTwoFactor binding = new SysUserTwoFactor();
-        binding.setUserId(userId);
-        binding.setEncryptedSecret(credential.getEncryptedSecret());
-        binding.setRecoveryHash(credential.getRecoveryHash());
-        binding.setLastStep(credential.getLastStep());
-        if (!Db.save(binding)) {
-            throw new ServiceException("保存两步验证绑定失败");
-        }
-        noticeService.addSystemMessages(Set.of(userId), "已开启两步验证", "你的账号已绑定验证器，今后登录时需要输入动态码。");
-        totpVerification.clearEnrollment(userId);
-        // 此前仅凭密码建立的全部会话在提交成功后重新认证。
-        authenticationSession.kickoutAfterCommit(AuthUserType.SYSTEM, Set.of(userId));
+        saveEnrollment(userId, credential);
     }
 
     /**
@@ -574,11 +463,69 @@ public class AuthServiceImpl implements IAuthService {
     }
 
     /**
+     * 撤销当前账号在其他终端的指定会话。
+     *
+     * @param sessionId 公开会话标识
+     */
+    @Override
+    public void revokeLoginSession(String sessionId) {
+        // 目标账号由登录上下文确定，底层仅在该账号的令牌中匹配标识。
+        authenticationSession.kickoutSession(AuthUserType.SYSTEM, authenticationContext.getUserId(), sessionId);
+    }
+
+    /**
+     * 使当前账号的所有终端一并退出。
+     */
+    @Override
+    public void logoutAllSessions() {
+        authenticationSession.kickout(AuthUserType.SYSTEM, Set.of(authenticationContext.getUserId()));
+    }
+
+    /**
      * 注销当前登录会话。
      */
     @Override
     public void logout() {
         authenticationSession.logout();
+    }
+
+    /**
+     * 对外提供服务前初始化管理员凭据，撤销仍需改密或强制绑定验证器的旧会话。
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void afterSingletonsInstantiated() {
+        // 多实例启动时按主键顺序锁定账号，确保同一管理员只生成一次临时密码。
+        List<SysUser> administrators = sysUserService.lambdaQuery()
+                .select(SysUser::getId, SysUser::getInitialPassword, SysUser::getPassword)
+                .eq(SysUser::getSuperAdministrator, true).orderByAsc(SysUser::getId).last("FOR UPDATE").list();
+        Set<Long> revokedUserIds = new HashSet<>();
+        for (SysUser user : administrators) {
+            if (!Boolean.TRUE.equals(user.getInitialPassword())) {
+                continue;
+            }
+            revokedUserIds.add(user.getId());
+            // 只替换迁移时写入的占位符，重启时仍可使用之前生成的临时凭据。
+            if ("!".equals(user.getPassword())) {
+                String passwordHash = initialPasswordFile.createInitialPassword(user.getId());
+                if (!sysUserService.lambdaUpdate().eq(SysUser::getId, user.getId())
+                        .set(SysUser::getPassword, passwordHash).update()) {
+                    throw new ServiceException("初始化管理员凭据失败");
+                }
+            }
+        }
+        if (securityProperties.isRequireAdminTwoFactor() && !administrators.isEmpty()) {
+            // 升级为强制绑定时，只撤销未绑定管理员和待改密账号的旧会话。
+            Set<Long> unboundUserIds = administrators.stream().map(SysUser::getId).collect(Collectors.toCollection(HashSet::new));
+            Db.lambdaQuery(SysUserTwoFactor.class).select(SysUserTwoFactor::getUserId)
+                    .in(SysUserTwoFactor::getUserId, unboundUserIds).list()
+                    .forEach(binding -> unboundUserIds.remove(binding.getUserId()));
+            revokedUserIds.addAll(unboundUserIds);
+        }
+        if (!revokedUserIds.isEmpty()) {
+            // 凭据写入提交后再撤销旧会话，回滚时保留原会话。
+            authenticationSession.kickoutAfterCommit(AuthUserType.SYSTEM, revokedUserIds);
+        }
     }
 
     /**
@@ -595,30 +542,6 @@ public class AuthServiceImpl implements IAuthService {
             throw new UserDisableException("用户已被禁用");
         }
         return user;
-    }
-
-    /**
-     * 查询指定用户的有效绑定，未开启时返回空。
-     *
-     * @param userId 用户主键
-     * @return 当前绑定
-     */
-    private SysUserTwoFactor getTwoFactorBinding(Long userId) {
-        return Db.lambdaQuery(SysUserTwoFactor.class).select(SysUserTwoFactor::getId, SysUserTwoFactor::getUserId, SysUserTwoFactor::getLastStep,
-                        SysUserTwoFactor::getEncryptedSecret, SysUserTwoFactor::getRecoveryHash)
-                .eq(SysUserTwoFactor::getUserId, userId).one();
-    }
-
-    /**
-     * 查询有效绑定编号，密码登录和绑定状态检查只读取标识。
-     *
-     * @param userId 用户主键
-     * @return 当前绑定编号，未绑定时为空
-     */
-    private Long getTwoFactorBindingId(Long userId) {
-        SysUserTwoFactor binding = Db.lambdaQuery(SysUserTwoFactor.class).select(SysUserTwoFactor::getId)
-                .eq(SysUserTwoFactor::getUserId, userId).one();
-        return binding == null ? null : binding.getId();
     }
 
     /**
@@ -652,6 +575,297 @@ public class AuthServiceImpl implements IAuthService {
     }
 
     /**
+     * 在已提交读事务中锁定有效账号，串行执行登录签发和后续凭证核验。
+     *
+     * @param userId 经密码或服务端登录凭证确认的账号编号
+     * @param operation 需要在账号行锁内完成的认证步骤
+     * @return 本次认证结果
+     */
+    private LoginResultVO executeLogin(Long userId, Function<SysUser, LoginResultVO> operation) {
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        return transaction.execute(status -> operation.apply(lockActiveUser(userId)));
+    }
+
+    /**
+     * 按当前开关和题型一次性核验登录验证码，仅将有效挑战的错误作答记入失败策略。
+     *
+     * @param loginDTO 登录参数
+     * @param clientAddress 本次登录的客户端地址
+     * @param failurePolicy 当前来源的验证码错误策略，未启用时为空
+     * @return 校验失败原因，验证通过时为空
+     */
+    private String getCaptchaError(AuthLoginDTO loginDTO, String clientAddress, SysSecurityPolicy failurePolicy) {
+        // 登录时以服务端开关为准，不能通过省略前端步骤绕过验证。
+        List<CaptchaType> types = configService.getLoginCaptchaTypes();
+        if (types.isEmpty()) {
+            return null;
+        }
+        if (loginDTO.getCaptcha() == null) {
+            return "请先完成安全验证";
+        }
+        CaptchaService.Verification result = captchaService.verifyCaptcha(
+                LOGIN_CAPTCHA_SCENE, clientAddress, types, loginDTO.getCaptcha());
+        if (result == CaptchaService.Verification.EXPIRED) {
+            return "验证码已失效，请重新验证";
+        }
+        // 只累计已签发且实际答错的验证码，答对后清除连续错误计数。
+        if (result != CaptchaService.Verification.PASSED) {
+            applyLoginPolicy(failurePolicy, clientAddress, null, true);
+            return "验证未通过，请重新验证";
+        }
+        if (failurePolicy != null) {
+            securityPolicyService.clearCaptchaFailures(failurePolicy, clientAddress);
+        }
+        return null;
+    }
+
+    /**
+     * 签发与客户端地址及当前账号安全状态绑定的短时登录凭证。
+     *
+     * @param user 已通过密码验证的系统账号
+     * @param bindingId 密码验证时的验证器绑定编号
+     * @param clientAddress 发起请求的客户端地址
+     * @param purpose 首次改密或强制绑定，普通两步验证沿用无用途标记的凭证
+     * @return 客户端继续验证时使用的凭证及步骤
+     */
+    private LoginResultVO issueLoginChallenge(SysUser user, Long bindingId, String clientAddress, String purpose) {
+        LoginResultVO pending = new LoginResultVO();
+        String challengeId = IdUtils.uuid32();
+        Map<String, String> challenge = new HashMap<>();
+        challenge.put("userId", user.getId().toString());
+        challenge.put("proof", getLoginChallengeProof(user.getPassword(), bindingId));
+        if (CHANGE_PASSWORD.equals(purpose)) {
+            challenge.put("purpose", CHANGE_PASSWORD);
+            pending.setPasswordChangeRequired(true);
+        } else if (ENROLL_AUTHENTICATOR.equals(purpose)) {
+            // 绑定资料仅在密码通过后返回。Redis 登录挑战只保存申请编号，不复制密钥和恢复码。
+            limitTwoFactorAttempts(user.getId());
+            TwoFactorSetupVO setup = createEnrollment(user);
+            pending.setSetup(setup);
+            challenge.put("purpose", ENROLL_AUTHENTICATOR);
+            challenge.put("setupId", setup.getSetupId());
+        }
+        int lifetime = securityProperties.getChallengeSeconds();
+        RedisUtils.setCacheObject(TWO_FACTOR_LOGIN_PREFIX + challengeId + ":" + clientAddress, challenge, Duration.ofSeconds(lifetime));
+        pending.setChallengeId(challengeId);
+        pending.setChallengeExpiresIn(lifetime);
+        return pending;
+    }
+
+    /**
+     * 在账号行锁下校验服务端指定的登录步骤，凭据通过后只消费一次挑战。
+     *
+     * @param user 已锁定的当前账号
+     * @param parameter 本次提交的密码或验证码
+     * @param challengeKey 本次登录挑战的缓存键
+     * @param challenge 签发时保存的凭证信息
+     * @param address 本次登录来源地址
+     * @return 改密、绑定、找回结果或正式登录会话
+     */
+    private LoginResultVO authenticateChallenge(SysUser user, TwoFactorLoginDTO parameter, String challengeKey,
+                                                Map<String, String> challenge, String address) {
+        Long userId = user.getId();
+        SysUserTwoFactor binding = getTwoFactorBinding(userId);
+        Long bindingId = binding == null ? null : binding.getId();
+        // 改密或重新绑定后，第一步签发的凭证不能继续用于登录。
+        if (!getLoginChallengeProof(user.getPassword(), bindingId).equals(challenge.get("proof"))) {
+            throw new IllegalArgumentException("账号安全设置已变更，请返回密码登录");
+        }
+        String purpose = challenge.get("purpose");
+        if (CHANGE_PASSWORD.equals(purpose)) {
+            return changeInitialPassword(user, challengeKey, parameter.getNewPassword());
+        }
+        String code = parameter.getCode();
+        if (code == null) {
+            throw new IllegalArgumentException("请提交本次验证要求的动态码");
+        }
+        if (ENROLL_AUTHENTICATOR.equals(purpose)) {
+            // 强制绑定只对仍未绑定且已完成首次改密的管理员有效。
+            if (binding != null || !requiresEnrollment(user) || Boolean.TRUE.equals(user.getInitialPassword())) {
+                throw new IllegalArgumentException("登录步骤已变更，请重新登录");
+            }
+            TotpCredential credential = totpVerification.verifyEnrollment(userId, user.getPassword(), challenge.get("setupId"), code);
+            consumeLoginChallenge(challengeKey);
+            saveEnrollment(userId, credential);
+            LoginResultVO result = new LoginResultVO();
+            result.setEnrolled(true);
+            SpringUtils.runAfterCommit(() -> log.info("管理员完成强制绑定，用户ID={}", userId));
+            return result;
+        }
+        if (binding == null || purpose != null) {
+            throw new IllegalArgumentException("登录步骤已变更，请重新登录");
+        }
+
+        OptionalLong step = verifySecondFactor(binding, code);
+        consumeLoginChallenge(challengeKey);
+        if (step.isEmpty()) {
+            // 恢复码只解除原绑定，找回后必须重新登录。
+            removeTwoFactorBinding(binding);
+            securityPolicyService.clearAccountRestrictionsAfterCommit(user.getUsername());
+            noticeService.addSystemMessages(Set.of(userId), "已使用恢复码解除两步验证", "你的账号已使用恢复码解除原验证器绑定。请重新登录并绑定验证器。");
+            LoginResultVO result = new LoginResultVO();
+            result.setRecovered(true);
+            SpringUtils.runAfterCommit(() -> log.info("已通过恢复码验证本人身份，用户ID={}", userId));
+            return result;
+        }
+        // 在行锁释放前记录时间步，同一动态码不能再次换取会话或改密凭证。
+        SysUserTwoFactor usage = new SysUserTwoFactor();
+        usage.setId(bindingId);
+        usage.setLastStep(step.getAsLong());
+        if (!Db.updateById(usage)) {
+            throw new ServiceException("保存动态码使用状态失败");
+        }
+        if (Boolean.TRUE.equals(user.getInitialPassword())) {
+            return issueLoginChallenge(user, bindingId, address, CHANGE_PASSWORD);
+        }
+        return completeLogin(user, user.getUsername(), address, "两步验证登录成功");
+    }
+
+    /**
+     * 在首次改密挑战中撤销临时凭据，不直接签发登录会话。
+     *
+     * @param user 已锁定并核对挑战版本的用户
+     * @param challengeKey 首次改密挑战键
+     * @param newPassword 用户设置的新密码
+     * @return 要求重新登录的改密完成状态
+     */
+    private LoginResultVO changeInitialPassword(SysUser user, String challengeKey, String newPassword) {
+        Long userId = user.getId();
+        if (!Boolean.TRUE.equals(user.getInitialPassword()) || newPassword == null) {
+            throw new IllegalArgumentException("请设置新的登录密码");
+        }
+        if (BCryptUtils.matches(newPassword, user.getPassword())) {
+            throw new IllegalArgumentException("新密码不能与临时密码相同");
+        }
+        consumeLoginChallenge(challengeKey);
+        if (!sysUserService.lambdaUpdate().eq(SysUser::getId, userId).eq(SysUser::getInitialPassword, true)
+                .set(SysUser::getPassword, BCryptUtils.encode(newPassword))
+                .set(SysUser::getInitialPassword, false).update()) {
+            throw new ServiceException("首次设置密码失败");
+        }
+        // 改密回滚时，原临时密码和文件仍须有效。
+        SpringUtils.runAfterCommit(() -> {
+            initialPasswordFile.deleteInitialPassword(userId);
+            log.info("管理员首次设置密码，用户ID={}", userId);
+        });
+        securityPolicyService.clearAccountRestrictionsAfterCommit(user.getUsername());
+        authenticationSession.kickoutAfterCommit(AuthUserType.SYSTEM, Set.of(userId));
+        noticeService.addSystemMessages(Set.of(userId), "登录密码已设置", "临时凭据已失效，请使用新密码登录。");
+        LoginResultVO result = new LoginResultVO();
+        result.setPasswordChanged(true);
+        return result;
+    }
+
+    /**
+     * 在用户行锁内一次性消费挑战，过期和并发重放均不允许继续。
+     *
+     * @param key 本次登录挑战的缓存键
+     */
+    private void consumeLoginChallenge(String key) {
+        if (RedisUtils.takeCacheObject(key) == null) {
+            throw new IllegalArgumentException(CHALLENGE_EXPIRED);
+        }
+    }
+
+    /**
+     * 将临时凭证绑定到密码和当前验证器，改密或重新绑定会使原凭证失效。
+     *
+     * @param passwordHash 账号当前的密码摘要
+     * @param bindingId 验证器绑定编号
+     * @return 登录安全状态摘要
+     */
+    private static String getLoginChallengeProof(String passwordHash, Long bindingId) {
+        return DigestUtils.sha256Hex(passwordHash + ":" + bindingId);
+    }
+
+    /**
+     * 判断当前部署是否要求该管理员在首次登录时完成验证器绑定。
+     *
+     * @param user 已锁定的账号
+     * @return 是否强制绑定
+     */
+    private boolean requiresEnrollment(SysUser user) {
+        return securityProperties.isRequireAdminTwoFactor() && Boolean.TRUE.equals(user.getSuperAdministrator());
+    }
+
+    /**
+     * 全部认证步骤通过后签发正式会话，并在登录事务中保存本人提醒。
+     *
+     * @param user 已通过全部认证的账号
+     * @param loginName 本次审计记录中的登录名
+     * @param address 此次登录的客户端地址
+     * @param remark 登录成功的审计说明
+     * @return 正式登录结果
+     */
+    private LoginResultVO completeLogin(SysUser user, String loginName, String address, String remark) {
+        UserInfo userInfo = sysUserService.getUserAuthorizationSnapshot(user);
+        // 先写消息再签发令牌，签发失败时消息随登录事务回滚。
+        String content = address == null ? "你的账号已成功登录。" : "你的账号已成功登录，登录 IP 为 " + address + "。";
+        noticeService.addSystemMessages(Set.of(user.getId()), "账号登录成功", content);
+        LoginResultVO result = BeanConvertUtils.convert(authenticationSession.login(userInfo), LoginResultVO.class);
+        // 只有签发事务提交才算登录成功，待改密、待绑定和找回流程均不发布成功事件。
+        SpringUtils.runAfterCommit(() -> loginLogPublisher.publishLoginLog(loginName, address, LogStatus.SUCCESS, remark));
+        return result;
+    }
+
+    /**
+     * 查询有效绑定编号，密码登录和绑定状态检查只读取标识。
+     *
+     * @param userId 用户主键
+     * @return 当前绑定编号，未绑定时为空
+     */
+    private Long getTwoFactorBindingId(Long userId) {
+        SysUserTwoFactor binding = Db.lambdaQuery(SysUserTwoFactor.class).select(SysUserTwoFactor::getId)
+                .eq(SysUserTwoFactor::getUserId, userId).one();
+        return binding == null ? null : binding.getId();
+    }
+
+    /**
+     * 查询指定用户的有效绑定，未开启时返回空。
+     *
+     * @param userId 用户主键
+     * @return 当前绑定
+     */
+    private SysUserTwoFactor getTwoFactorBinding(Long userId) {
+        return Db.lambdaQuery(SysUserTwoFactor.class)
+                .select(SysUserTwoFactor::getId, SysUserTwoFactor::getUserId, SysUserTwoFactor::getLastStep,
+                        SysUserTwoFactor::getEncryptedSecret, SysUserTwoFactor::getRecoveryHash)
+                .eq(SysUserTwoFactor::getUserId, userId).one();
+    }
+
+    /**
+     * 为已核实身份的账号生成一次性验证器绑定资料。
+     *
+     * @param user 已锁定的当前账号
+     * @return 密钥与恢复资料
+     */
+    private TwoFactorSetupVO createEnrollment(SysUser user) {
+        return BeanConvertUtils.convert(totpVerification.startEnrollment(user.getId(), user.getPassword()), TwoFactorSetupVO.class);
+    }
+
+    /**
+     * 持久化首次验证成功的绑定，失效旧的登录会话。
+     *
+     * @param userId 绑定账号
+     * @param credential 已校验的验证器凭据
+     */
+    private void saveEnrollment(Long userId, TotpCredential credential) {
+        SysUserTwoFactor binding = new SysUserTwoFactor();
+        binding.setUserId(userId);
+        binding.setEncryptedSecret(credential.getEncryptedSecret());
+        binding.setRecoveryHash(credential.getRecoveryHash());
+        binding.setLastStep(credential.getLastStep());
+        if (!Db.save(binding)) {
+            throw new ServiceException("保存两步验证绑定失败");
+        }
+        noticeService.addSystemMessages(Set.of(userId), "已开启两步验证", "你的账号已绑定验证器，今后登录时需要输入动态码。");
+        totpVerification.clearEnrollment(userId);
+        // 此前仅凭密码建立的全部会话在提交成功后重新认证。
+        authenticationSession.kickoutAfterCommit(AuthUserType.SYSTEM, Set.of(userId));
+    }
+
+    /**
      * 校验当前绑定的第二因素，解绑时无需再写入即将删除的动态码使用记录。
      *
      * @param binding 当前有效绑定
@@ -680,158 +894,14 @@ public class AuthServiceImpl implements IAuthService {
     }
 
     /**
-     * 签发与客户端地址及当前账号安全状态绑定的短时登录凭证。
+     * 登录、绑定和找回共用同一账号的验证频率配额。
      *
-     * @param user 已通过密码验证的系统账号
-     * @param bindingId 密码验证时的验证器绑定编号
-     * @param clientAddress 发起请求的客户端地址
-     * @return 客户端继续验证时使用的凭证编号
-     */
-    private String issueLoginChallenge(SysUser user, Long bindingId, String clientAddress) {
-        String challengeId = IdUtils.uuid32();
-        Map<String, String> challenge = new HashMap<>();
-        challenge.put("userId", user.getId().toString());
-        challenge.put("proof", getLoginChallengeProof(user.getPassword(), bindingId));
-        RedisUtils.setCacheObject(TWO_FACTOR_LOGIN_PREFIX + challengeId + ":" + clientAddress, challenge, Duration.ofMinutes(3));
-        return challengeId;
-    }
-
-    /**
-     * 限制同一账号在登录验证、绑定和找回过程中的尝试总数。
-     *
-     * @param userId 尝试验证的账号
+     * @param userId 已确认的账号编号
      */
     private void limitTwoFactorAttempts(Long userId) {
-        if (RedisUtils.rateLimiter(TWO_FACTOR_ATTEMPTS_PREFIX + userId, RateType.OVERALL, 8, 60, 120) < 0) {
-            throw new TooManyRequestsException("验证过于频繁，请稍后再试");
-        }
-    }
-
-    /**
-     * 将临时凭证绑定到密码和当前验证器，改密或重新绑定会使原凭证失效。
-     *
-     * @param passwordHash 账号当前的密码摘要
-     * @param bindingId 验证器绑定编号
-     * @return 登录安全状态摘要
-     */
-    private static String getLoginChallengeProof(String passwordHash, Long bindingId) {
-        return DigestUtils.sha256Hex(passwordHash + ":" + bindingId);
-    }
-
-    /**
-     * @author Jince
-     * @date 2026/12/02
-     * @description 携带已核实账号的动态码错误，供登录事务结束后记录失败。
-     */
-    private static final class LoginCodeMismatchException extends IllegalArgumentException {
-        private final String username;
-
-        /**
-         * 保留原动态码错误的客户端提示。
-         *
-         * @param username 挑战所属账号
-         * @param cause 动态码校验异常
-         */
-        private LoginCodeMismatchException(String username, IllegalArgumentException cause) {
-            super(cause.getMessage(), cause);
-            this.username = username;
-        }
-    }
-
-    /**
-     * 全部认证步骤通过后签发正式会话，并在登录事务中保存本人提醒。
-     *
-     * @param user 已通过全部认证的账号
-     * @param address 此次登录的客户端地址
-     * @return 正式登录结果
-     */
-    private LoginResultVO completeLogin(SysUser user, String address) {
-        UserInfo userInfo = sysUserService.getUserAuthorizationSnapshot(user);
-        // 先写消息再签发令牌，签发失败时消息随登录事务回滚。
-        String content = address == null ? "你的账号已成功登录。" : "你的账号已成功登录，登录 IP 为 " + address + "。";
-        noticeService.addSystemMessages(Set.of(user.getId()), "账号登录成功", content);
-        return BeanConvertUtils.convert(authenticationSession.login(userInfo), LoginResultVO.class);
-    }
-
-    /**
-     * 在认证结果最终确定后记录日志，失败尝试独立于业务事务记录。
-     *
-     * @param username 登录用户名
-     * @param address 客户端地址
-     * @param status 认证结果
-     * @param remark 认证结果说明
-     * @param credentialFailureUserId 凭据校验失败的已知账号，其他结果为空
-     */
-    private void publishLoginResult(String username, String address, LogStatus status, String remark, Long credentialFailureUserId) {
-        if (status == LogStatus.FAILURE || !TransactionSynchronizationManager.isSynchronizationActive()) {
-            loginLogPublisher.publishLoginLog(username, address, status, remark, credentialFailureUserId);
-            return;
-        }
-        // 只有动态码使用记录和登录事务确实提交后，才发布成功事件。
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            /**
-             * 提交成功后发布登录成功事件。
-             */
-            @Override
-            public void afterCommit() {
-                loginLogPublisher.publishLoginLog(username, address, status, remark);
-            }
-        });
-    }
-
-    /**
-     * 根据 UUID 和客户端地址一次性核验验证码并返回失败原因。
-     *
-     * @param loginDTO 登录参数
-     * @param clientAddress 本次登录的客户端地址
-     * @return 校验失败原因，验证通过时为空
-     */
-    private String getCaptchaError(AuthLoginDTO loginDTO, String clientAddress) {
-        // 提交时重新读取服务端开关，页面打开后重新启用验证码也必须校验。
-        if (!configService.isLoginCaptchaEnabled()) {
-            return null;
-        }
-        if (loginDTO.getUuid() == null || loginDTO.getCaptchaCode() == null) {
-            return "请输入登录验证码";
-        }
-        String captchaKey = CAPTCHA_KEY_PREFIX + loginDTO.getUuid() + ":" + clientAddress;
-        String expected = RedisUtils.takeCacheObject(captchaKey);
-        if (expected == null) {
-            return "验证码已过期，请刷新后重试";
-        }
-        return expected.equalsIgnoreCase(loginDTO.getCaptchaCode()) ? null : "验证码不正确，请重新输入";
-    }
-
-    /**
-     * 验证密码前检查登录频率和该来源已触发的多账号限制。
-     *
-     * @param policies 本次请求启用的策略，按策略编号降序排列
-     * @param address 客户端地址
-     * @param username 提交的登录账号
-     */
-    private void checkLoginRequest(Map<String, SysSecurityPolicy> policies, String address, String username) {
-        // 同时启用多条入口策略时沿用策略编号降序，先命中的拒绝动作决定本次响应。
-        for (SysSecurityPolicy policy : policies.values()) {
-            if ("LOGIN_RATE".equals(policy.getRuleCode())) {
-                evaluatePolicy(policy, address, username, true);
-            } else if ("MULTI_FAILURE".equals(policy.getRuleCode())) {
-                // 多账号失败只在凭据错误后累计，登录入口只检查已经生效的处置。
-                checkLoginRestriction(policy, address, username);
-            }
-        }
-    }
-
-    /**
-     * 检查来源或账号已生效的冷却和限流处置。
-     *
-     * @param policy 本次限制策略，未启用时为空
-     * @param address 客户端地址
-     * @param username 规范账号名，未知账号使用提交值
-     */
-    private void checkLoginRestriction(SysSecurityPolicy policy, String address, String username) {
-        if (policy != null && ("LIMIT".equals(policy.getActionType()) || "COOLDOWN".equals(policy.getActionType()))) {
-            evaluatePolicy(policy, address, username, false);
-        }
+        SysSecurityPolicy policy = securityPolicyService.getEnabledSecurityPoliciesByRuleCodes(List.of("TWO_FACTOR_RATE"))
+                .get("TWO_FACTOR_RATE");
+        applyLoginPolicy(policy, IPUtils.getClientIpAddress(), userId.toString(), true);
     }
 
     /**
@@ -842,201 +912,33 @@ public class AuthServiceImpl implements IAuthService {
      * @param username 登录表单中的用户名
      */
     private void addCredentialFailure(Map<String, SysSecurityPolicy> policies, String address, String username) {
-        // 来源策略可能立即封禁并中断请求，先记账号失败，确保两条策略都能处理本次错误。
-        for (String code : List.of("ACCOUNT_FAILURE", "MULTI_FAILURE")) {
-            SysSecurityPolicy policy = policies.get(code);
-            if (policy != null) {
-                evaluatePolicy(policy, address, username, true);
-            }
-        }
+        // 来源策略可能立即封禁并中断请求，先记账号失败，确保失败记录不会遗漏。
+        applyLoginPolicy(policies.get("ACCOUNT_FAILURE"), address, username, true);
+        applyLoginPolicy(policies.get("MULTI_FAILURE"), address, username, true);
     }
 
     /**
-     * 统计本次尝试或检查当前处置，并在命中策略时记录事件。
+     * 执行登录策略，先记录本次命中，再决定是否终止当前请求。
      *
-     * @param policy 已启用的策略
-     * @param address 来源 IP
-     * @param username 登录账号，验证码入口为空
+     * @param policy 当前策略，未启用时为空
+     * @param address 来源地址
+     * @param username 登录名或两步验证的账号编号，验证码入口为空
      * @param countAttempt 是否将本次尝试计入统计窗口
      */
-    private void evaluatePolicy(SysSecurityPolicy policy, String address, String username, boolean countAttempt) {
-        String ruleCode = policy.getRuleCode();
-        String subject = "ACCOUNT_FAILURE".equals(ruleCode) ? normalizeLoginName(username) : address;
-        // 只有按来源统计不同失败账号时，才需要为去重集合计算账号摘要。
-        String accountHash = countAttempt && "MULTI_FAILURE".equals(ruleCode)
-                ? DigestUtils.sha256Hex(normalizeLoginName(username)) : null;
-        String prefix = "security:{" + policy.getId() + ":" + policy.getRevision() + ":" + DigestUtils.sha256Hex(subject) + "}:";
-        boolean requestRule = ruleCode.endsWith("_RATE");
-        String action = policy.getActionType();
-        if (!countAttempt) {
-            long activeUntil = RedisUtils.getAtomicValue(prefix + "active");
-            if (activeUntil == 0L) {
-                return;
-            }
-            // 冷却检查只读主节点，不会扣减配额；旧标记 1 的有效期由 Redis 控制。
-            if ("COOLDOWN".equals(action)) {
-                if (activeUntil == 1L || activeUntil > RedisUtils.getServerTimeMillis(redisConnectionFactory, prefix)) {
-                    throw new TooManyRequestsException("请求过于频繁，请稍后重试");
-                }
-                return;
-            }
+    private void applyLoginPolicy(SysSecurityPolicy policy, String address, String username, boolean countAttempt) {
+        if (policy == null) {
+            return;
         }
-        boolean hit = false;
-        boolean denied = false;
-        long expiresAt = 0L;
-        long windowMillis = Duration.ofMinutes(policy.getWindowMinutes()).toMillis();
-        long nextWindow;
-        long windowEndsAt;
-
-        // 不同账号或来源独立计数。同一主体的多个实例共同决定本次是否建立处置。
-        RLock lock = RedisUtils.getClient().getLock(prefix + "lock");
-        try {
-            if (!lock.tryLock(5, TimeUnit.SECONDS)) {
-                throw new TooManyRequestsException("登录请求过于频繁，请稍后重试");
-            }
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            throw new LockException("等待登录防护检查时被中断", exception);
-        }
-        try {
-            long now = RedisUtils.getServerTimeMillis(redisConnectionFactory, prefix);
-            long windowNumber = now / windowMillis;
-            nextWindow = windowNumber + 1;
-            windowEndsAt = nextWindow * windowMillis;
-            RBatch changes = RedisUtils.getClient().createBatch(BatchOptions.defaults()
-                    .executionMode(BatchOptions.ExecutionMode.IN_MEMORY_ATOMIC));
-            if (countAttempt) {
-                long count = addWindowAttempt(changes, prefix, windowNumber, windowEndsAt, accountHash, policy.getTriggerCount());
-                // 请求频率允许用满配额，凭据错误达到阈值即触发策略。
-                hit = requestRule ? count > policy.getTriggerCount() : count >= policy.getTriggerCount();
-            }
-            if ("LIMIT".equals(action) || "COOLDOWN".equals(action)) {
-                expiresAt = getRestrictionExpiry(changes, prefix, now, hit, policy.getDurationMinutes());
-            } else if (hit && "REJECT".equals(action)) {
-                expiresAt = windowEndsAt;
-                denied = true;
-            }
-            RFuture<Long> quotaUsed = null;
-            if (expiresAt > now && (requestRule || !countAttempt)) {
-                if ("LIMIT".equals(action)) {
-                    Duration lifetime = Duration.ofMillis(Math.min(60_000L, expiresAt - now));
-                    quotaUsed = RedisUtils.incrAtomicValueAsync(changes, prefix + "quota", lifetime);
-                } else if ("COOLDOWN".equals(action)) {
-                    denied = true;
-                }
-            }
-            // 窗口计数、首次处置及本次配额一起提交，避免只记了失败次数却漏掉冷却或扣减。
-            changes.execute();
-            if (quotaUsed != null) {
-                denied = quotaUsed.resultNow() > policy.getRatePerMinute();
-            }
-        } finally {
-            lock.unlock();
-        }
-
-        if (hit) {
-            // 数据库以同策略、主体和窗口聚合事件，封禁与通知由首次命中的事务创建。
-            String restrictionKey = expiresAt == 0 ? null : prefix + ("REJECT".equals(action) ? "count" : "active");
-            securityEventService.addSecurityEvent(policy, DigestUtils.sha256Hex(prefix + nextWindow), address, username,
-                    restrictionKey, expiresAt, windowEndsAt);
-            if ("BLOCK".equals(action)) {
+        LoginPolicyResultDTO result = securityPolicyService.evaluateLoginPolicy(policy, address, username, countAttempt);
+        if (result.getPolicy() != null) {
+            // 先由独立事务保存事件、封禁及通知，登录事务回滚也不能丢失命中记录。
+            securityEventService.addSecurityEvent(result);
+            if ("BLOCK".equals(policy.getActionType())) {
                 securityBanService.checkIpAccess(address);
             }
         }
-        if (denied) {
+        if (result.isDenied()) {
             throw new TooManyRequestsException("请求过于频繁，请稍后重试");
         }
-    }
-
-    /**
-     * 统一账号策略和跨账号去重使用的登录名。
-     *
-     * @param username 已提交或经数据库确认的登录名
-     * @return 用于防护统计的规范登录名
-     */
-    private static String normalizeLoginName(String username) {
-        return Normalizer.normalize(username.strip(), Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
-    }
-
-    /**
-     * 将当前窗口的计数或账号去重写入同一批次，并返回本次操作后的计数。
-     *
-     * @param changes 持有主体锁时提交的写入批次
-     * @param prefix 策略和主体共用的键前缀
-     * @param windowNumber 当前统计窗口编号
-     * @param endsAt 窗口的结束时间戳
-     * @param accountHash 需要按账号去重时传入规范账号名摘要，普通计数为空
-     * @param threshold 触发阈值，也是去重集合的容量上限
-     * @return 本次尝试后的次数或不同账号数
-     */
-    private long addWindowAttempt(RBatch changes, String prefix, long windowNumber, long endsAt,
-                                  String accountHash, int threshold) {
-        String windowKey = prefix + "window";
-        String countKey = prefix + "count";
-        boolean newWindow = RedisUtils.getAtomicValue(windowKey) != windowNumber;
-        Instant deadline = Instant.ofEpochMilli(endsAt);
-        if (newWindow) {
-            changes.getBucket(countKey).deleteAsync();
-            changes.getBucket(windowKey, LongCodec.INSTANCE).setAsync(windowNumber);
-            changes.getBucket(windowKey).expireAsync(deadline);
-        }
-        long count;
-        if (accountHash != null) {
-            count = 0;
-            boolean addAccount = true;
-            if (!newWindow) {
-                // 从主节点一起读取集合大小和成员关系，避免副本延迟导致重复账号计数。
-                RBatch snapshot = RedisUtils.getClient().createBatch(BatchOptions.defaults()
-                        .executionMode(BatchOptions.ExecutionMode.REDIS_WRITE_ATOMIC));
-                RFuture<Integer> size = snapshot.getSet(countKey, StringCodec.INSTANCE).sizeAsync();
-                RFuture<Boolean> present = snapshot.getSet(countKey, StringCodec.INSTANCE).containsAsync(accountHash);
-                snapshot.execute();
-                count = size.resultNow();
-                addAccount = count < threshold && !present.resultNow();
-            }
-            if (addAccount) {
-                changes.getSet(countKey, StringCodec.INSTANCE).addAsync(accountHash);
-                count++;
-            }
-        } else {
-            count = newWindow ? 1 : RedisUtils.getAtomicValue(countKey) + 1;
-            changes.getAtomicLong(countKey).incrementAndGetAsync();
-        }
-        changes.getBucket(countKey).expireAsync(deadline);
-        return count;
-    }
-
-    /**
-     * 获取现行处置的到期时间，首次命中时在同一批次建立处置并重置配额。
-     *
-     * @param changes 当前主体的写入批次
-     * @param prefix 策略和主体共用的键前缀
-     * @param now Redis 当前时间戳
-     * @param hit 本次尝试是否命中阈值
-     * @param minutes 配置的处置时长
-     * @return 处置到期时间戳，没有生效处置时为零
-     */
-    private long getRestrictionExpiry(RBatch changes, String prefix, long now, boolean hit, int minutes) {
-        String activeKey = prefix + "active";
-        long activeUntil = RedisUtils.getAtomicValue(activeKey);
-        if (activeUntil == 1L) {
-            // 旧标记只存 1，从相同主节点取剩余期限，避免读到尚未同步的副本。
-            RBatch snapshot = RedisUtils.getClient().createBatch(BatchOptions.defaults()
-                    .executionMode(BatchOptions.ExecutionMode.REDIS_WRITE_ATOMIC));
-            RFuture<Long> remaining = snapshot.getBucket(activeKey).remainTimeToLiveAsync();
-            snapshot.execute();
-            activeUntil = now + Math.max(0L, remaining.resultNow());
-        }
-        if (activeUntil > now) {
-            return activeUntil;
-        }
-        if (!hit) {
-            return 0L;
-        }
-        long expiresAt = now + Duration.ofMinutes(minutes).toMillis();
-        changes.getBucket(activeKey, LongCodec.INSTANCE).setAsync(expiresAt);
-        changes.getBucket(activeKey).expireAsync(Instant.ofEpochMilli(expiresAt));
-        changes.getBucket(prefix + "quota").deleteAsync();
-        return expiresAt;
     }
 }

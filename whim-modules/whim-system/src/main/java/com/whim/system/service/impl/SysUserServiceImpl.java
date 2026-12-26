@@ -51,6 +51,7 @@ import com.whim.system.model.vo.user.SysUserDetailVO;
 import com.whim.system.model.vo.user.SysUserRoleOptionVO;
 import com.whim.system.model.vo.user.SysUserRolesVO;
 import com.whim.system.model.vo.user.SysUserVO;
+import com.whim.system.service.ISecurityPolicyService;
 import com.whim.system.service.ISysFileService;
 import com.whim.system.service.ISysNoticeService;
 import com.whim.system.service.ISysPermissionService;
@@ -101,6 +102,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     private final SysDeptMapper deptMapper;
     private final SysPostMapper postMapper;
     private final ISysFileService fileService;
+    private final ISecurityPolicyService securityPolicyService;
 
     /**
      * 按部门分支和用户信息分页查询可见用户。
@@ -558,6 +560,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             throw new ServiceException("修改密码失败");
         }
         noticeService.addSystemMessages(Set.of(user.getId()), "登录密码已被管理员重置", "管理员已重置你的登录密码。如有疑问，请联系管理员确认。");
+        securityPolicyService.clearAccountRestrictionsAfterCommit(user.getUsername());
         authenticationSession.kickoutAfterCommit(AuthUserType.SYSTEM, Set.of(user.getId()));
     }
 

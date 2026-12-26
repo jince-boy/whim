@@ -80,10 +80,9 @@
             <groupId>com.whim</groupId>
             <artifactId>whim-authenticator</artifactId>
         </dependency>
-        <!-- 登录 GIF 验证码 -->
         <dependency>
-            <groupId>com.github.whvcse</groupId>
-            <artifactId>easy-captcha</artifactId>
+            <groupId>com.whim</groupId>
+            <artifactId>whim-captcha</artifactId>
         </dependency>
     </dependencies>
 

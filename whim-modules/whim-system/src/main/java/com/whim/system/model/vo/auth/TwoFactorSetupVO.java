@@ -1,5 +1,7 @@
 package com.whim.system.model.vo.auth;
 
+import com.whim.authenticator.totp.TotpEnrollment;
+import io.github.linpeilie.annotations.AutoMapper;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -10,6 +12,7 @@ import lombok.Setter;
  */
 @Getter
 @Setter
+@AutoMapper(target = TotpEnrollment.class, convertGenerate = false)
 public class TwoFactorSetupVO {
     /** 本次绑定凭证。 */
     private String setupId;

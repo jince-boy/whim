@@ -21,6 +21,15 @@ public class SecurityPolicyUpdateDTO {
     @Min(value = 1, message = "参数必须大于零")
     @Max(value = 1440, message = "参数超过允许上限")
     private Integer windowMinutes;
+    @Min(value = 1, message = "突发窗口至少为1秒")
+    @Max(value = 59, message = "突发窗口最多为59秒")
+    private Integer burstSeconds;
+    @Min(value = 0, message = "时长上限不能为负数")
+    @Max(value = 1440, message = "时长上限最多为1440分钟")
+    private Integer maxDurationMinutes;
+    @Min(value = 1, message = "恢复间隔至少为1分钟")
+    @Max(value = 10080, message = "恢复间隔最多为10080分钟")
+    private Integer resetMinutes;
     @NotNull(message = "触发阈值不能为空")
     @Min(value = 1, message = "参数必须大于零")
     @Max(value = 99999, message = "参数超过允许上限")

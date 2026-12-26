@@ -47,6 +47,10 @@ public class SysUser extends BaseEntity implements Serializable {
      */
     private String password;
 
+    /** 仅初始化和首次设置密码时允许改变，普通资料更新不得回写旧状态。 */
+    @TableField(insertStrategy = FieldStrategy.NEVER, updateStrategy = FieldStrategy.NEVER)
+    private Boolean initialPassword;
+
     /**
      * 头像URL
      */

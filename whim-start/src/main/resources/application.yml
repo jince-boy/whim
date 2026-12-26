@@ -166,6 +166,17 @@ sa-token:
 
 # 请求加密：首次启动自动生成私钥并持久保存，前端运行时自动获取公钥。
 whim:
+  captcha:
+    expires-seconds: ${WHIM_CAPTCHA_SECONDS:120}
+    tolerance-pixels: ${WHIM_CAPTCHA_TOLERANCE_PIXELS:4}
+    click-radius-pixels: ${WHIM_CAPTCHA_CLICK_RADIUS_PIXELS:22}
+    min-drag-millis: ${WHIM_CAPTCHA_MIN_DRAG_MILLIS:120}
+    render-concurrency: ${WHIM_CAPTCHA_RENDER_CONCURRENCY:4}
+  security:
+    initial-password-directory: ${WHIM_INITIAL_PASSWORD_DIRECTORY:./data/keys}
+    ban-snapshot-seconds: ${WHIM_BAN_SNAPSHOT_SECONDS:30}
+    challenge-seconds: ${WHIM_LOGIN_CHALLENGE_SECONDS:180}
+    require-admin-two-factor: false
   plugin:
     # 插件资源使用现有 Web 端口。授权目录仅用于兼容原独立库。
     grant-directory: ${WHIM_PLUGIN_GRANT_DIRECTORY:}

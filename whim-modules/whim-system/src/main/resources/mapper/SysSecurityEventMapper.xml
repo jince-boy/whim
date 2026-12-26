@@ -5,9 +5,11 @@
     <insert id="addSecurityEventHit">
         INSERT INTO sys_security_event
             (id, group_key, rule_code, rule_name, ip_address, username, action_type, reason, hit_count, first_time, last_time,
-             policy_revision, restriction_key, restriction_expires_at, window_ends_at)
+             policy_revision, restriction_key, restriction_expires_at, window_ends_at,
+             window_seconds, trigger_count, duration_minutes, rate_per_minute)
         VALUES (#{id}, #{groupKey}, #{ruleCode}, #{ruleName}, #{ipAddress}, #{username}, #{actionType}, #{reason}, 1, #{firstTime}, #{lastTime},
-                #{policyRevision}, #{restrictionKey}, #{restrictionExpiresAt}, #{windowEndsAt})
+                #{policyRevision}, #{restrictionKey}, #{restrictionExpiresAt}, #{windowEndsAt},
+                #{windowSeconds}, #{triggerCount}, #{durationMinutes}, #{ratePerMinute})
         ON DUPLICATE KEY UPDATE hit_count = hit_count + 1,
             first_time = LEAST(first_time, #{firstTime}), last_time = GREATEST(last_time, #{lastTime}),
             policy_revision = #{policyRevision}, restriction_key = #{restrictionKey}, window_ends_at = #{windowEndsAt},
