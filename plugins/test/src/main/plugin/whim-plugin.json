@@ -1,0 +1,8 @@
+{
+  "pluginId": "test",
+  "name": "test",
+  "version": "${project.version}",
+  "compatibility": { "apiVersion": "1.0.0" },
+  "backendEntry": "dev.whim.plugins.testplugin.PluginApplication",
+  "capabilities": {}
+}

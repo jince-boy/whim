@@ -290,6 +290,10 @@
     <profiles>
         <profile>
             <id>dev</id>
+            <!-- IDEA 导入根 POM 时直接关联本地 SDK。生产构建不包含开发者的插件。 -->
+            <modules>
+                <module>plugins</module>
+            </modules>
             <properties>
                 <profiles_active>dev</profiles_active>
             </properties>

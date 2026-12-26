@@ -1,0 +1,10 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="插件 · test · 调试启动" type="js.build_tools.npm">
+    <package-json value="$PROJECT_DIR$/plugins/test/frontend/package.json" />
+    <command value="run" />
+    <scripts><script value="whim:debug" /></scripts>
+    <node-interpreter value="project" />
+    <package-manager value="npm" />
+    <method v="2" />
+  </configuration>
+</component>
