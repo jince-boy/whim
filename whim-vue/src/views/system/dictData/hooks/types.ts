@@ -1,4 +1,4 @@
-export type TagType = 'default' | 'primary' | 'info' | 'success' | 'warning' | 'error'
+type TagType = 'default' | 'primary' | 'info' | 'success' | 'warning' | 'error'
 
 /** 数据面板由父工作区明确指定归属，不自行读取路由。 */
 export interface DictDataProps {
@@ -11,7 +11,7 @@ export interface DictDataQuery {
   label: string
 }
 
-export interface DictData {
+export type DictData = {
   id: string
   type: string
   label: string
@@ -21,7 +21,7 @@ export interface DictData {
   remark: string
 }
 
-export interface DictDataResult extends DictData {
+export type DictDataResult = DictData & {
   createTime: string
 }
 

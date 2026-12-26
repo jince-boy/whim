@@ -1,3 +1,5 @@
+import { defineStore } from 'pinia'
+
 export const useKeepAliveStore = defineStore('keepAlive', {
   state: () => ({
     keepAliveSet: new Set<string>(), // 使用 Set 自动去重

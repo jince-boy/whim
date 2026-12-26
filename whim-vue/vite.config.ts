@@ -3,9 +3,7 @@ import { fileURLToPath, URL } from 'node:url'
 
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import vueJsx from '@vitejs/plugin-vue-jsx'
 import vueDevTools from 'vite-plugin-vue-devtools'
-import AutoImport from 'unplugin-auto-import/vite'
 import { NaiveUiResolver } from 'unplugin-vue-components/resolvers'
 import Components from 'unplugin-vue-components/vite'
 
@@ -62,19 +60,9 @@ export default defineConfig(({ mode }) => {
         },
       },
       vue(),
-      vueJsx(),
       vueDevTools(),
-      AutoImport({
-        imports: [
-          'vue',
-          'vue-router',
-          'pinia',
-          {
-            'naive-ui': ['useDialog', 'useNotification'],
-          },
-        ],
-      }),
       Components({
+        dtsTsx: false,
         resolvers: [NaiveUiResolver()],
       }),
     ],
@@ -85,7 +73,7 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       host: '0.0.0.0',
-      port: Number(env.VITE_PORT), // 使用环境变量，默认3000
+      port: Number(env.VITE_PORT),
       proxy: {
         [apiProxyPattern]: {
           target: backendOrigin,
