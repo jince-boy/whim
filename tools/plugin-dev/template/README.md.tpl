@@ -18,7 +18,9 @@ node whim build __DIRECTORY__
 node whim dev __DIRECTORY__
 ```
 
-IDEA 中可选「插件 · __DIRECTORY__ · 开发」或「打包」。需要断点时，运行「插件 · __DIRECTORY__ · 调试启动」，等端口就绪后再用 Debug 运行「插件 JVM 调试」。首次登录管理端需要本地安装 ZIP、确认风险并授权启用。联调时保存 Java 实现后自动重载，契约变更需重新确认。
+首次登录管理端需要本地安装 ZIP、确认风险并授权启用。需要 Java 热重载时，先停止原宿主，再由 `dev` 启动。需要断点时执行 `node whim dev __DIRECTORY__ --debug-own-code`，端口就绪后再用 Debug 运行「插件 JVM 调试」。契约变更需重新确认。
+
+在根目录执行 `node whim uninstall __DIRECTORY__` 并确认，会永久删除本地工程和 Maven 登记。后台已安装版本须单独卸载。
 
 使用 `node whim page __DIRECTORY__ <页面标识>` 添加空白页面与访问权限，在 `plugin.project.json` 中调整标题、目录和排序。
 

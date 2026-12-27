@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const [command, ...args] = process.argv.slice(2)
+// PowerShell 补全目录名时可能在末尾附带路径分隔符，仍只接受单个工程名。
+if (args[0]) args[0] = args[0].replace(/[\\/]+$/, '')
 const offline = args.includes('--offline')
 const debug = args.includes('--debug-own-code')
 const projectFile = 'plugin.project.json'
@@ -470,6 +472,7 @@ function checkExistingArchive() {
 
 async function runWorkspace() {
   process.chdir(workspace.root)
+  if (command === 'uninstall') return workspace.uninstallProject(args)
   if (command === 'doctor') {
     doctor()
     return workspace.checkWorkspace(run)

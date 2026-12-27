@@ -7,9 +7,6 @@
     "node": "^26.0.0"
   },
   "scripts": {
-    "whim:dev": "node ../../../whim dev __DIRECTORY__",
-    "whim:debug": "node ../../../whim dev __DIRECTORY__ --debug-own-code",
-    "whim:build": "node ../../../whim build __DIRECTORY__",
     "type-check": "vue-tsc --noEmit",
     "build": "npm run type-check && vite build"
   },
