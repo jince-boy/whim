@@ -112,7 +112,7 @@ pnpm lint
 - `AppIcon` 默认尺寸为 `1em`、描边宽度为 `2`，颜色继承当前文字颜色。需要指定尺寸时使用 `size`，不要通过页面样式单独拉伸图形或补偿偏移。
 - `IconPicker` 默认展示完整目录，使用与 Lucide 官网相同的 Fuse.js 搜索阈值及英文元数据权重，匹配名称、官方别名、标签、分类，并保留常用中文关键词和组合词搜索；例如 `home` 可以找到正式名称为 `house` 的图标。输入防抖为 150ms，搜索索引只在目录变化时重建。八列网格使用 `NVirtualList` 按行虚拟化，仅挂载可见行及缓冲行；滚动时卸载离屏行，关闭后卸载列表，图标组件只在需要显示时加载。保留清空、方向键、Home/End、禁用及表单校验。`iconData` 如需限制选项，传入 `IconOption` 数组，可提供 `keywords`、`aliases`、`tags` 和 `categories`；`name` 必须属于统一目录。
 - `iconSearchMetadata.json` 保存与当前 `@lucide/vue` 版本对应的官方搜索数据，随完整目录延迟加载，搜索时无需访问外部网站。升级 Lucide 依赖后运行 `pnpm sync:icon-metadata`：脚本从官方版本归档同步全部图标元数据，并保留上游许可证 `lucide.LICENSE`；需要 Node.js 和系统 `tar` 命令，下载和解压各有 30 秒超时。正常构建不联网同步。官网可能使用更新版本及不同的默认排序，因此不保证结果数量、顺序完全相同。
-- 菜单仍保存字符串图标名称。空值不渲染，未知名称显示问号占位。Flyway `V3__migrate_menu_icons_to_lucide.sql` 在后端下次启动时转换原目录中的历史菜单图标，部署时应先完成该迁移，再发布新前端；已有页面需刷新以重新获取菜单。
+- 菜单仍保存字符串图标名称。空值不渲染，未知名称显示问号占位。[业务库初始化脚本](../whim-start/src/main/resources/db/migration/V1__init.sql) 已使用 Lucide 图标名称。
 
 ### 接口代码组织
 

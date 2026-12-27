@@ -1,5 +1,5 @@
 -- Whim 空库初始化，适用 MySQL 8.0.12 及以上版本。
--- 主键由 MyBatis-Plus ASSIGN_ID 生成，业务实体逻辑删除，关联记录物理删除。
+-- 系统业务表主键由 MyBatis-Plus ASSIGN_ID 生成，业务实体逻辑删除，关联记录物理删除。
 SET NAMES utf8mb4;
 
 CREATE TABLE sys_dept (
@@ -50,6 +50,7 @@ CREATE TABLE sys_user (
     delete_by BIGINT NULL COMMENT '删除人ID',
     delete_time DATETIME(3) NULL COMMENT '删除时间',
     deleted BIGINT NOT NULL DEFAULT 0 COMMENT '删除标识：0未删除，已删除时为本行主键ID',
+    initial_password BOOLEAN NOT NULL DEFAULT FALSE COMMENT '首次登录必须设置新密码',
     PRIMARY KEY (id),
     UNIQUE KEY uk_user_username (username),
     KEY idx_user_dept (dept_id, deleted, status),
@@ -89,9 +90,11 @@ CREATE TABLE sys_role (
     delete_by BIGINT NULL COMMENT '删除人ID',
     delete_time DATETIME(3) NULL COMMENT '删除时间',
     deleted BIGINT NOT NULL DEFAULT 0 COMMENT '删除标识：0未删除，已删除时为本行主键ID',
+    role_type VARCHAR(64) COLLATE utf8mb4_bin NULL COMMENT '自定义角色类型',
     PRIMARY KEY (id),
     UNIQUE KEY uk_role_code (role_code, deleted)
-        COMMENT '未删除的角色编码唯一'
+        COMMENT '未删除的角色编码唯一',
+    KEY idx_role_type_deleted_status_sort (role_type, deleted, status, sort)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='角色表';
 
 CREATE TABLE sys_permission (
@@ -101,8 +104,8 @@ CREATE TABLE sys_permission (
     perms VARCHAR(128) NULL COMMENT '操作权限码，可空；目录和外链不设置',
     built_in TINYINT NOT NULL DEFAULT 0 COMMENT '内置标志：0否，1是；内置定义不能改变授权语义，非核心节点允许删除',
     parent_id BIGINT NOT NULL DEFAULT 0 COMMENT '父菜单ID，0表示顶级菜单',
-    menu_type TINYINT NOT NULL COMMENT '菜单类型：1目录，2菜单，3按钮，4外链',
-    path VARCHAR(255) NULL COMMENT '路由路径或外链地址',
+    menu_type TINYINT NOT NULL COMMENT '菜单类型：1目录，2菜单，3按钮，4外链，5内嵌页面',
+    path VARCHAR(255) NULL COMMENT '路由路径、外链地址或内嵌地址',
     param VARCHAR(255) NULL COMMENT '路由参数',
     component VARCHAR(255) NULL COMMENT '前端组件路径',
     is_cache TINYINT NOT NULL DEFAULT 0 COMMENT '是否缓存：0不缓存，1缓存',
@@ -118,13 +121,16 @@ CREATE TABLE sys_permission (
     delete_by BIGINT NULL COMMENT '删除人ID',
     delete_time DATETIME(3) NULL COMMENT '删除时间',
     deleted BIGINT NOT NULL DEFAULT 0 COMMENT '删除标识：0未删除，已删除时为本行主键ID',
+    plugin_id VARCHAR(64) NULL COMMENT '菜单所属插件标识',
+    plugin_defaults TEXT NULL COMMENT '插件上次登记的菜单属性',
     PRIMARY KEY (id),
     UNIQUE KEY uk_permission_perms (perms),
     UNIQUE KEY uk_menu_route (route_name, deleted)
         COMMENT '未删除的非空路由名称唯一',
     UNIQUE KEY uk_menu_path (path, deleted)
         COMMENT '未删除的非空路径唯一',
-    KEY idx_permission_parent (parent_id, deleted, status)
+    KEY idx_permission_parent (parent_id, deleted, status),
+    KEY idx_permission_plugin (plugin_id, deleted)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='菜单权限表';
 
 CREATE TABLE sys_post (
@@ -483,6 +489,313 @@ CREATE TABLE sys_oper_log (
     CONSTRAINT chk_oper_log_type CHECK (log_type BETWEEN 0 AND 6)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='系统操作日志';
 
+-- 登录防护策略、事件和全站 IP 封禁。
+CREATE TABLE sys_security_policy (
+    id BIGINT NOT NULL,
+    rule_code VARCHAR(32) NOT NULL,
+    rule_name VARCHAR(64) NOT NULL,
+    window_minutes INT NOT NULL,
+    trigger_count INT NOT NULL,
+    action_type VARCHAR(16) NOT NULL,
+    duration_minutes INT NOT NULL,
+    rate_per_minute INT NOT NULL,
+    notify_admin BOOLEAN NOT NULL DEFAULT FALSE,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    revision INT NOT NULL DEFAULT 0,
+    create_by BIGINT NULL,
+    create_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    update_by BIGINT NULL,
+    update_time DATETIME(3) NULL,
+    delete_by BIGINT NULL,
+    delete_time DATETIME(3) NULL,
+    deleted BIGINT NOT NULL DEFAULT 0,
+    burst_seconds INT NOT NULL DEFAULT 10 COMMENT '突发窗口秒数',
+    challenge_length INT NOT NULL DEFAULT 6 COMMENT '增强验证码长度',
+    max_duration_minutes INT NOT NULL DEFAULT 0 COMMENT '逐级延长的上限分钟数',
+    reset_minutes INT NOT NULL DEFAULT 60 COMMENT '处置结束后无再次触发的恢复分钟数',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_security_policy_code (rule_code, deleted)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='登录与验证码防护策略';
+
+CREATE TABLE sys_security_event (
+    id BIGINT NOT NULL,
+    group_key CHAR(64) NOT NULL,
+    rule_code VARCHAR(32) NOT NULL,
+    rule_name VARCHAR(64) NOT NULL,
+    ip_address VARCHAR(45) NOT NULL,
+    username VARCHAR(128) NULL,
+    action_type VARCHAR(16) NOT NULL,
+    reason VARCHAR(255) NOT NULL,
+    hit_count BIGINT NOT NULL,
+    first_time DATETIME(3) NOT NULL,
+    last_time DATETIME(3) NOT NULL,
+    create_by BIGINT NULL,
+    create_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    update_by BIGINT NULL,
+    update_time DATETIME(3) NULL,
+    delete_by BIGINT NULL,
+    delete_time DATETIME(3) NULL,
+    deleted BIGINT NOT NULL DEFAULT 0,
+    policy_revision INT NULL COMMENT '命中时的策略版本',
+    restriction_key VARCHAR(160) NULL COMMENT '命中时的 Redis 计数或处置键',
+    restriction_expires_at DATETIME(3) NULL COMMENT '本次窗口或限时处置的原定到期时间',
+    window_ends_at DATETIME(3) NULL COMMENT '命中时的统计窗口结束时间',
+    history_cleared_at DATETIME(3) NULL COMMENT '从事件历史列表清理的时间',
+    window_seconds INT NULL COMMENT '命中时的统计窗口秒数',
+    trigger_count INT NULL COMMENT '命中时的触发阈值',
+    duration_minutes INT NULL COMMENT '本轮处置时长，含逐级延长',
+    rate_per_minute INT NULL COMMENT '限流期间每分钟请求配额',
+    challenge_length INT NULL COMMENT '增强图形验证码位数',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_security_event_group (group_key, deleted),
+    KEY idx_security_event_time (deleted, last_time, id),
+    KEY idx_security_event_ip (ip_address, deleted, last_time),
+    KEY idx_security_event_history (deleted, history_cleared_at, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='相同策略、目标及时间窗口的命中记录';
+
+CREATE TABLE sys_security_ban (
+    id BIGINT NOT NULL,
+    address VARCHAR(64) NOT NULL,
+    range_start VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    range_end VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    address_family INT NOT NULL,
+    event_id BIGINT NULL,
+    reason VARCHAR(255) NOT NULL,
+    expires_at DATETIME(3) NULL COMMENT '到期时间，NULL 表示永久',
+    released_at DATETIME(3) NULL,
+    released_by BIGINT NULL,
+    release_reason VARCHAR(255) NULL,
+    create_by BIGINT NULL,
+    create_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    update_by BIGINT NULL,
+    update_time DATETIME(3) NULL,
+    delete_by BIGINT NULL,
+    delete_time DATETIME(3) NULL,
+    deleted BIGINT NOT NULL DEFAULT 0,
+    history_cleared_at DATETIME(3) NULL COMMENT '从封禁历史列表清理的时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_security_ban_event (event_id),
+    KEY idx_security_ban_address (address, deleted, create_time),
+    KEY idx_security_ban_match (address_family, deleted, released_at, expires_at, range_start, range_end),
+    KEY idx_security_ban_history (deleted, history_cleared_at, create_time, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='全站 IP 封禁及解封历史';
+
+-- 插件安装、归档、附件和运行管理。
+CREATE TABLE installed_plugin (
+    id BIGINT NOT NULL,
+    plugin_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    version VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    sha256 CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    package_size BIGINT NOT NULL,
+    manifest MEDIUMTEXT NOT NULL,
+    enabled TINYINT NOT NULL DEFAULT 0,
+    granted_capability_count INT NOT NULL DEFAULT 0,
+    create_by BIGINT NULL,
+    create_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    update_by BIGINT NULL,
+    update_time DATETIME(3) NULL,
+    delete_by BIGINT NULL,
+    delete_time DATETIME(3) NULL,
+    deleted BIGINT NOT NULL DEFAULT 0,
+    active_plugin_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    runtime_grants TEXT NULL,
+    runtime_program MEDIUMTEXT NULL,
+    runtime_page MEDIUMTEXT NULL,
+    package_kind VARCHAR(16) NOT NULL DEFAULT 'legacy' COMMENT '安装时校验的包类型',
+    runtime_error VARCHAR(300) NULL COMMENT '最近一次运行失败原因',
+    data_owner VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT '最后成功接管独立库的版本',
+    database_identity CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT '独立库端点与库名摘要',
+    attachment_owner_id BIGINT NULL COMMENT '随独立库迁移的业务附件所属安装记录',
+    table_prefix VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT '当前版本在宿主库中的专属表前缀',
+    data_state VARCHAR(16) NULL COMMENT '卸载后的数据状态：retained 保留，purging 待清理',
+    saved_grants TEXT NULL COMMENT '停用期间保存的权限选择，不授予运行权限',
+    icon VARCHAR(64) NULL COMMENT '插件清单声明的 Lucide 图标名称',
+    logo_png BLOB NULL COMMENT '插件 Logo 的 PNG 缩略图',
+    install_source VARCHAR(12) NOT NULL DEFAULT 'local' COMMENT '安装渠道 market 官方市场，local 本地第三方',
+    settings_json TEXT NULL COMMENT '管理员确认的插件配置',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_installed_plugin_version (plugin_id, version, deleted),
+    UNIQUE KEY uk_installed_plugin_active (active_plugin_id),
+    UNIQUE KEY uk_installed_plugin_data_owner (data_owner, deleted),
+    UNIQUE KEY uk_installed_plugin_database (database_identity, deleted),
+    UNIQUE KEY uk_installed_plugin_table_prefix (table_prefix, deleted),
+    KEY idx_installed_plugin_time (deleted, create_time, id),
+    KEY idx_plugin_data_state (data_state, data_owner)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='本地安装的插件版本';
+
+CREATE TABLE plugin_package_part (
+    id BIGINT NOT NULL,
+    installation_id BIGINT NOT NULL,
+    part_number INT NOT NULL,
+    content MEDIUMBLOB NOT NULL,
+    create_by BIGINT NULL,
+    create_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    update_by BIGINT NULL,
+    update_time DATETIME(3) NULL,
+    delete_by BIGINT NULL,
+    delete_time DATETIME(3) NULL,
+    deleted BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_plugin_package_part (installation_id, part_number, deleted),
+    CONSTRAINT fk_plugin_package_installation FOREIGN KEY (installation_id) REFERENCES installed_plugin (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='插件原始 ZIP 分块';
+
+CREATE TABLE plugin_attachment (
+    id BIGINT NOT NULL,
+    installation_id BIGINT NOT NULL,
+    file_key CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    file_name VARCHAR(200) NOT NULL,
+    platform VARCHAR(64) NOT NULL,
+    config_name VARCHAR(128) NOT NULL,
+    file_size BIGINT NOT NULL,
+    business_file TINYINT NOT NULL,
+    create_by BIGINT NULL,
+    create_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    update_by BIGINT NULL,
+    update_time DATETIME(3) NULL,
+    delete_by BIGINT NULL,
+    delete_time DATETIME(3) NULL,
+    deleted BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_plugin_attachment_key (installation_id, file_key, deleted),
+    KEY idx_plugin_attachment_quota (installation_id, deleted),
+    CONSTRAINT fk_plugin_attachment_installation FOREIGN KEY (installation_id) REFERENCES installed_plugin (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='按安装记录隔离的插件附件索引';
+
+CREATE TABLE plugin_risk_consent (
+    id BIGINT NOT NULL,
+    installation_id BIGINT NOT NULL,
+    sha256 CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    create_by BIGINT NOT NULL,
+    create_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    update_by BIGINT NULL,
+    update_time DATETIME(3) NULL,
+    delete_by BIGINT NULL,
+    delete_time DATETIME(3) NULL,
+    deleted BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_plugin_risk_consent (installation_id, create_by, sha256, deleted)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='管理员对特定插件安装包的风险确认';
+
+-- 部署日志独立于安装行锁，不设置指向安装记录的外键，避免迁移阶段的独立事务互相等待。
+CREATE TABLE plugin_deployment (
+    id BIGINT NOT NULL,
+    plugin_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    installation_id BIGINT NOT NULL,
+    sha256 CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    previous_digest CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    stage VARCHAR(16) NOT NULL,
+    failure_reason VARCHAR(300) NULL,
+    create_by BIGINT NULL,
+    create_time DATETIME NOT NULL,
+    update_by BIGINT NULL,
+    update_time DATETIME NULL,
+    delete_by BIGINT NULL,
+    delete_time DATETIME NULL,
+    deleted BIGINT NOT NULL DEFAULT 0,
+    operation_type VARCHAR(32) NOT NULL DEFAULT '部署' COMMENT '管理操作',
+    target_version VARCHAR(128) NULL COMMENT '操作时的插件版本',
+    PRIMARY KEY (id),
+    INDEX idx_plugin_deployment_stage (stage, deleted, id),
+    INDEX idx_plugin_deployment_history (plugin_id, deleted, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- 保留原有插件工作区、文档、账号登记和业务表的结构，以兼容已有数据格式。
+CREATE TABLE plugin_workspace (
+    id BIGINT NOT NULL,
+    plugin_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    database_image MEDIUMBLOB NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_plugin_workspace (plugin_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='插件私有数据库，与安装版本独立';
+
+CREATE TABLE plugin_document (
+    id BIGINT NOT NULL,
+    plugin_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    collection_name VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    title VARCHAR(128) NOT NULL,
+    content MEDIUMTEXT NOT NULL,
+    version INT NOT NULL DEFAULT 1,
+    create_by BIGINT NOT NULL,
+    create_time DATETIME(3) NOT NULL,
+    update_by BIGINT NULL,
+    update_time DATETIME(3) NULL,
+    delete_by BIGINT NULL,
+    delete_time DATETIME(3) NULL,
+    deleted BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    INDEX idx_plugin_document_owner (plugin_id, create_by, collection_name, deleted, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='原生插件个人文档';
+
+CREATE TABLE plugin_database_account (
+    username VARCHAR(26) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '宿主签发的临时账号',
+    database_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '宿主连接端点和库名摘要',
+    PRIMARY KEY (username),
+    KEY idx_plugin_database_account_key (database_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='尚未回收的插件临时账号，不存储口令';
+
+CREATE TABLE plugin_app_package_release (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    platform VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    version_name VARCHAR(40) NOT NULL,
+    version_code INT NOT NULL,
+    minimum_version_code INT NOT NULL,
+    release_notes VARCHAR(2000) NOT NULL,
+    file_key VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    file_name VARCHAR(255) NULL,
+    download_url VARCHAR(2048) NULL,
+    status INT NOT NULL DEFAULT 0,
+    revision INT NOT NULL DEFAULT 0,
+    publish_time VARCHAR(19) NULL,
+    create_by BIGINT NOT NULL,
+    dept_id BIGINT NULL,
+    create_time DATETIME(3) NOT NULL,
+    update_by BIGINT NULL,
+    update_time DATETIME(3) NULL,
+    delete_by BIGINT NULL,
+    delete_time DATETIME(3) NULL,
+    deleted BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_release_version (platform, version_code, deleted),
+    KEY idx_release_current (platform, deleted, status, version_code),
+    KEY idx_release_owner (create_by, deleted),
+    KEY idx_release_department (dept_id, deleted)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='软件包发行记录';
+
+CREATE TABLE plugin_app_package_platform (
+    id BIGINT NOT NULL,
+    platform VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    last_code INT NOT NULL DEFAULT 0,
+    create_by BIGINT NOT NULL,
+    dept_id BIGINT NULL,
+    create_time DATETIME(3) NOT NULL,
+    update_by BIGINT NULL,
+    update_time DATETIME(3) NULL,
+    delete_by BIGINT NULL,
+    delete_time DATETIME(3) NULL,
+    deleted BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_release_platform (platform, deleted)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='平台历史最高发布版本码';
+
+CREATE TABLE plugin_organization_directory_note (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    title VARCHAR(128) NOT NULL,
+    content TEXT NOT NULL,
+    version INT NOT NULL DEFAULT 1,
+    create_by BIGINT NOT NULL,
+    dept_id BIGINT NULL,
+    create_time DATETIME(3) NOT NULL,
+    update_by BIGINT NULL,
+    update_time DATETIME(3) NULL,
+    delete_by BIGINT NULL,
+    delete_time DATETIME(3) NULL,
+    deleted BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    KEY idx_note_owner (create_by, deleted, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='组织目录个人备忘';
+
 -- MySQL 8.0.12 通过触发器校验基础业务表的字段取值和逻辑删除标识。
 DELIMITER $$
 
@@ -544,12 +857,12 @@ END$$
 CREATE TRIGGER trg_sys_permission_validate_insert BEFORE INSERT ON sys_permission
 FOR EACH ROW
 BEGIN
-    IF NOT (NEW.status IN (0, 1) AND NEW.menu_type BETWEEN 1 AND 4
+    IF NOT (NEW.status IN (0, 1) AND NEW.menu_type BETWEEN 1 AND 5
             AND NEW.built_in IN (0, 1) AND NEW.deleted IN (0, NEW.id)) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '菜单状态、类型、内置标志或删除标识无效';
     END IF;
-    IF NEW.menu_type IN (1, 4) AND NEW.perms IS NOT NULL THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '目录和外链不能设置权限码';
+    IF NEW.menu_type IN (1, 4, 5) AND NEW.perms IS NOT NULL THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '目录、外链和内嵌页面不能设置权限码';
     END IF;
 END$$
 
@@ -557,12 +870,12 @@ END$$
 CREATE TRIGGER trg_sys_permission_validate_update BEFORE UPDATE ON sys_permission
 FOR EACH ROW
 BEGIN
-    IF NOT (NEW.status IN (0, 1) AND NEW.menu_type BETWEEN 1 AND 4
+    IF NOT (NEW.status IN (0, 1) AND NEW.menu_type BETWEEN 1 AND 5
             AND NEW.built_in IN (0, 1) AND NEW.deleted IN (0, NEW.id)) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '菜单状态、类型、内置标志或删除标识无效';
     END IF;
-    IF NEW.menu_type IN (1, 4) AND NEW.perms IS NOT NULL THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '目录和外链不能设置权限码';
+    IF NEW.menu_type IN (1, 4, 5) AND NEW.perms IS NOT NULL THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '目录、外链和内嵌页面不能设置权限码';
     END IF;
 END$$
 
@@ -672,8 +985,9 @@ START TRANSACTION;
 INSERT INTO sys_dept (id, parent_id, ancestors, dept_name, dept_code, sort, status, create_by)
 VALUES (1, 0, '0', '总部', 'DEPT_1', 0, 0, 1);
 
-INSERT INTO sys_user (id, username, super_administrator, password, name, dept_id, status, create_by)
-VALUES (1, 'admin', 1, '$2b$10$COsGn7.KRbam1Wqquh3UMeBBT2XqzaQq64ozKGHeAqqchAhnWf6C.', '超级管理员', 1, 0, 1);
+-- 仅登记待初始化状态，应用首次启动时生成本部署的临时密码，首次登录必须改密。
+INSERT INTO sys_user (id, username, super_administrator, password, initial_password, name, dept_id, status, create_by)
+VALUES (1, 'admin', 1, '!', TRUE, '超级管理员', 1, 0, 1);
 
 -- 网站文本留空时沿用部署配置，登录验证码默认开启。
 INSERT INTO sys_config
@@ -685,7 +999,27 @@ VALUES
     (2, '网站标题', 'system.site.title', 'TEXT', NULL, NULL, '登录页、导航及浏览器标签页使用的标题，留空沿用部署配置', 1, NULL),
     (3, '网站介绍', 'system.site.description', 'TEXT', NULL, NULL, '登录页和首页的网站介绍，留空沿用部署配置', 1, NULL),
     (4, '版权信息', 'system.site.copyright', 'TEXT', NULL, NULL, '登录页与后台页脚的版权信息，留空沿用部署配置', 1, NULL),
-    (5, '系统 Logo', 'system.site.logo', 'IMAGE', NULL, NULL, '登录页与导航使用的标志，清空后恢复默认 Logo', 1, NULL);
+    (5, '系统 Logo', 'system.site.logo', 'IMAGE', NULL, NULL, '登录页与导航使用的标志，清空后恢复默认 Logo', 1, NULL),
+    (6, '登录验证方式', 'system.captcha.types', 'TEXT', NULL, 'SLIDER,ROTATE,CONCAT,WORD_CLICK,ICON_CLICK',
+     '单选固定题型，多选随机出题。仅在登录验证码开启时生效。', 1, NULL);
+
+INSERT INTO sys_file_storage (id, name, platform, base_path, secret_cipher, default_flag)
+VALUES (1, '本地存储', 'local', '/opt/data/file/', '', 1);
+
+-- 最大时长为 0 时不逐级延长。保留已停用的增强验证策略，供历史事件关联。
+INSERT INTO sys_security_policy
+    (id, rule_code, rule_name, window_minutes, trigger_count, action_type, duration_minutes, rate_per_minute,
+     max_duration_minutes, enabled, revision)
+VALUES
+    (1, 'MULTI_FAILURE', '多账号登录失败', 5, 8, 'BLOCK', 30, 5, 120, TRUE, 0),
+    (2, 'ACCOUNT_FAILURE', '单账号验证失败', 10, 6, 'COOLDOWN', 5, 3, 20, TRUE, 0),
+    (3, 'LOGIN_RATE', '登录请求频繁', 1, 60, 'REJECT', 10, 5, 0, TRUE, 0),
+    (4, 'CAPTCHA_RATE', '验证码请求频繁', 1, 60, 'REJECT', 10, 3, 0, TRUE, 0),
+    (5, 'CAPTCHA_BURST_RATE', '验证码短时刷新', 1, 5, 'REJECT', 1, 3, 0, TRUE, 0),
+    (6, 'CAPTCHA_FAILURE', '验证码连续错误', 5, 5, 'COOLDOWN', 2, 2, 8, TRUE, 0),
+    (7, 'CAPTCHA_RISK', '登录异常增强验证（历史）', 10, 3, 'CHALLENGE', 10, 3, 0, FALSE, 1),
+    (8, 'LOGIN_NAME_RATE', '登录名请求频率', 1, 10, 'REJECT', 1, 5, 0, TRUE, 0),
+    (9, 'TWO_FACTOR_RATE', '账号两步验证频率', 1, 8, 'REJECT', 1, 3, 0, TRUE, 0);
 
 -- 先建立导航树，再在对应页面下注册可以单独授予的操作。
 INSERT INTO sys_permission
@@ -708,12 +1042,20 @@ VALUES
     (200, 100, 'LogManagement', '日志管理', NULL, 1, '/logs', NULL, 0, 0, 110, 'scroll-text', 1, NULL, NULL),
     (3100, 200, 'SysLoginLog', '登录日志', 'system:loginLog:page', 2, '/system/loginLog', 'system/loginLog/index', 0, 0, 0, 'log-in', 1, NULL, NULL),
     (3200, 200, 'SysOperLog', '操作日志', 'system:operLog:page', 2, '/system/operLog', 'system/operLog/index', 0, 0, 1, 'list', 1, NULL, NULL),
+    (2600, 0, 'Security', '安全管理', NULL, 1, '/security', NULL, 0, 0, 9, 'shield', 1, NULL, NULL),
+    (2610, 2600, 'SecurityPolicy', '防护策略', 'system:securityPolicy:page', 2, '/security/policy', 'security/policy/index', 0, 0, 1, 'sliders-horizontal', 1, NULL, NULL),
+    (2620, 2600, 'SecurityEvent', '安全事件', 'system:securityEvent:page', 2, '/security/event', 'security/event/index', 0, 0, 2, 'activity', 1, NULL, NULL),
+    (2630, 2600, 'SecurityBan', '封禁管理', 'system:securityBan:page', 2, '/security/ban', 'security/ban/index', 0, 0, 3, 'ban', 1, NULL, NULL),
     (300, 0, 'Monitor', '系统监控', NULL, 1, '/monitor', NULL, 0, 0, 10, 'activity', 1, NULL, NULL),
     (4100, 300, 'MonitorOnlineUser', '在线用户', 'monitor:onlineUser:page', 2, '/monitor/onlineUser', 'monitor/onlineUser/index', 0, 0, 0, 'users', 1, NULL, NULL),
     (4200, 300, 'MonitorCache', '缓存监控', 'monitor:cache:query', 2, '/monitor/cache', 'monitor/cache/index', 0, 0, 1, 'database', 1, NULL, NULL),
     (4300, 300, 'MonitorServer', '服务器监控', 'monitor:server:query', 2, '/monitor/server', 'monitor/server/index', 0, 0, 2, 'server', 1, NULL, NULL),
     (4400, 300, 'MonitorApi', '接口监控', 'monitor:api:query', 2, '/monitor/api', 'monitor/api/index', 0, 0, 3, 'activity', 1, NULL, NULL),
-    (4500, 300, 'MonitorDatabase', '数据库监控', 'monitor:database:query', 2, '/monitor/database', 'monitor/database/index', 0, 0, 4, 'database', 1, NULL, NULL);
+    (4500, 300, 'MonitorDatabase', '数据库监控', 'monitor:database:query', 2, '/monitor/database', 'monitor/database/index', 0, 0, 4, 'database', 1, NULL, NULL),
+    (4600, 300, 'MonitorPlugin', '插件监控', 'monitor:plugin:query', 2, '/monitor/plugin', 'plugin/monitor/index', 0, 0, 5, 'activity', 1, NULL, NULL),
+    (4700, 300, NULL, '任务调度中心', NULL, 5, 'http://127.0.0.1:8800/snail-job/', NULL, 0, 0, 6, 'clock', 1, NULL, NULL),
+    (2499, 0, 'PluginRoot', '插件', NULL, 1, '/plugins', NULL, 0, 0, 104, 'puzzle', 1, NULL, NULL),
+    (2400, 0, 'InstalledPlugins', '插件市场', 'system:plugin:page', 2, '/plugin/installed', 'plugin/installed/index', 0, 0, 105, 'package', 1, NULL, NULL);
 
 INSERT INTO sys_permission
     (id, parent_id, menu_name, perms, menu_type, sort, built_in, create_by)
@@ -772,10 +1114,20 @@ VALUES
     (1901, 1900, '新增自定义配置', 'system:config:create', 3, 1, 1, NULL),
     (1902, 1900, '修改配置', 'system:config:update', 3, 2, 1, NULL),
     (1903, 1900, '删除自定义配置', 'system:config:delete', 3, 3, 1, NULL),
+    (1904, 1900, '刷新配置缓存', 'system:config:refreshCache', 3, 4, 1, NULL),
     (2101, 2100, '公告详情', 'system:notice:detail', 3, 1, 1, NULL),
     (2102, 2100, '新增公告', 'system:notice:add', 3, 2, 1, NULL),
     (2103, 2100, '修改公告', 'system:notice:update', 3, 3, 1, NULL),
     (2104, 2100, '删除公告', 'system:notice:delete', 3, 4, 1, NULL),
+    (2401, 2400, '插件详情', 'system:plugin:detail', 3, 1, 1, NULL),
+    (2402, 2400, '本地安装插件', 'system:plugin:install', 3, 2, 1, NULL),
+    (2403, 2400, '管理插件启停和授权', 'system:plugin:configure', 3, 3, 1, NULL),
+    (2404, 2400, '卸载插件版本', 'system:plugin:uninstall', 3, 4, 1, NULL),
+    (2611, 2610, '修改防护策略', 'system:securityPolicy:update', 3, 1, 1, NULL),
+    (2621, 2620, '清空安全事件历史', 'system:securityEvent:clean', 3, 1, 1, NULL),
+    (2631, 2630, '手动封禁', 'system:securityBan:create', 3, 1, 1, NULL),
+    (2632, 2630, '提前解封', 'system:securityBan:release', 3, 2, 1, NULL),
+    (2633, 2630, '清空封禁历史', 'system:securityBan:clean', 3, 3, 1, NULL),
     (3101, 3100, '导出登录日志', 'system:loginLog:export', 3, 1, 1, NULL),
     (3102, 3100, '删除登录日志', 'system:loginLog:delete', 3, 2, 1, NULL),
     (3103, 3100, '清空登录日志', 'system:loginLog:clean', 3, 3, 1, NULL),
@@ -783,7 +1135,8 @@ VALUES
     (3202, 3200, '导出操作日志', 'system:operLog:export', 3, 2, 1, NULL),
     (3203, 3200, '删除操作日志', 'system:operLog:delete', 3, 3, 1, NULL),
     (3204, 3200, '清空操作日志', 'system:operLog:clean', 3, 4, 1, NULL),
-    (4101, 4100, '强制下线', 'monitor:onlineUser:kickout', 3, 0, 1, NULL);
+    (4101, 4100, '强制下线', 'monitor:onlineUser:kickout', 3, 0, 1, NULL),
+    (4601, 4600, '解除插件熔断', 'monitor:plugin:reset', 3, 1, 1, NULL);
 
 -- 默认首页复用内置首页菜单，访问路径为 /index。
 INSERT INTO sys_home_page (id, target_type, target_id, path, component, menu_id, priority, status)
@@ -792,7 +1145,7 @@ VALUES (1, 4, 0, '/index', 'home/index', 90, 0, 0);
 INSERT INTO sys_dict_type
     (id, name, type, remark, create_by)
 VALUES
-    (2000, '菜单类型', 'sys_menu_type', '对应菜单类型编码：1目录，2菜单，3按钮，4外链', 1),
+    (2000, '菜单类型', 'sys_menu_type', '对应菜单类型编码：1目录，2菜单，3按钮，4外链，5内嵌页面', 1),
     (2001, '通用状态', 'sys_common_status', '通用启停状态：0启用，1停用，供菜单、部门、岗位、用户等业务共用', 1),
     (2002, '显示状态', 'sys_visible_status', '通用显示状态：0显示，1隐藏，供可见性配置共用', 1),
     (2003, '菜单缓存状态', 'sys_menu_cache', '对应页面缓存配置：0不缓存，1缓存', 1),
@@ -805,7 +1158,13 @@ VALUES
     (2010, '公告类型', 'sys_notice_type', NULL, NULL),
     (2011, '公告状态', 'sys_notice_status', NULL, NULL),
     (2012, '配置值类型', 'sys_config_value_type', NULL, NULL),
-    (2300, '首页关联类型', 'sys_home_target_type', NULL, NULL);
+    (2300, '首页关联类型', 'sys_home_target_type', NULL, NULL),
+    (2610, '安全处置方式', 'sys_security_action', '防护策略及安全事件共用的处置动作', NULL),
+    (2611, '安全事件风控状态', 'sys_security_restriction_status', '本次安全事件的处置状态', NULL),
+    (2612, '封禁状态', 'sys_security_ban_status', '全站 IP 封禁的当前状态', NULL),
+    (2613, '封禁来源', 'sys_security_ban_source', '自动策略或人工封禁', NULL),
+    (2614, '封禁期限类型', 'sys_security_ban_duration', '对应永久封禁标志', NULL),
+    (2620, '登录验证方式', 'sys_captcha_type', '登录验证码允许随机签发的题型', NULL);
 
 INSERT INTO sys_dict_data
     (id, type, label, value, list_class, sort, create_by)
@@ -814,6 +1173,7 @@ VALUES
     (20001, 'sys_menu_type', '菜单', '2', 'success', 1, 1),
     (20002, 'sys_menu_type', '按钮', '3', 'warning', 2, 1),
     (20003, 'sys_menu_type', '外链', '4', 'primary', 3, 1),
+    (20004, 'sys_menu_type', 'iframe', '5', 'info', 4, 1),
     (20010, 'sys_common_status', '启用', '0', 'success', 0, 1),
     (20011, 'sys_common_status', '停用', '1', 'error', 1, 1),
     (20020, 'sys_visible_status', '显示', '0', 'success', 0, 1),
@@ -856,6 +1216,34 @@ VALUES
     (23001, 'sys_home_target_type', '用户', '1', 'info', 1, NULL),
     (23002, 'sys_home_target_type', '角色', '2', 'primary', 2, NULL),
     (23003, 'sys_home_target_type', '部门', '3', 'success', 3, NULL),
-    (23004, 'sys_home_target_type', '全局默认', '4', 'default', 4, NULL);
+    (23004, 'sys_home_target_type', '全局默认', '4', 'default', 4, NULL),
+    (26100, 'sys_security_action', '记录并放行', 'LOG', 'default', 0, NULL),
+    (26101, 'sys_security_action', '请求限流', 'LIMIT', 'warning', 1, NULL),
+    (26102, 'sys_security_action', '拒绝超额请求', 'REJECT', 'error', 2, NULL),
+    (26103, 'sys_security_action', '全站限时封禁来源 IP', 'BLOCK', 'error', 3, NULL),
+    (26104, 'sys_security_action', '暂停验证', 'COOLDOWN', 'warning', 4, NULL),
+    (26105, 'sys_security_action', '增强人机验证', 'CHALLENGE', 'warning', 5, NULL),
+    (26110, 'sys_security_restriction_status', '风控中', 'ACTIVE', 'warning', 0, NULL),
+    (26111, 'sys_security_restriction_status', '已结束', 'ENDED', 'default', 1, NULL),
+    (26112, 'sys_security_restriction_status', '已提前解封', 'RELEASED', 'default', 2, NULL),
+    (26113, 'sys_security_restriction_status', '已失效', 'INACTIVE', 'default', 3, NULL),
+    (26114, 'sys_security_restriction_status', '仅记录', 'NONE', 'default', 4, NULL),
+    (26115, 'sys_security_restriction_status', '状态未知', 'UNKNOWN', 'default', 5, NULL),
+    (26120, 'sys_security_ban_status', '生效中', 'ACTIVE', 'warning', 0, NULL),
+    (26121, 'sys_security_ban_status', '已解封', 'RELEASED', 'default', 1, NULL),
+    (26122, 'sys_security_ban_status', '已到期', 'EXPIRED', 'default', 2, NULL),
+    (26130, 'sys_security_ban_source', '自动策略', 'AUTO', 'info', 0, NULL),
+    (26131, 'sys_security_ban_source', '人工封禁', 'MANUAL', 'default', 1, NULL),
+    (26140, 'sys_security_ban_duration', '限时封禁', 'false', 'default', 0, NULL),
+    (26141, 'sys_security_ban_duration', '永久封禁', 'true', 'warning', 1, NULL),
+    (26200, 'sys_captcha_type', '滑块拼图', 'SLIDER', 'info', 0, NULL),
+    (26201, 'sys_captcha_type', '旋转对齐', 'ROTATE', 'info', 1, NULL),
+    (26202, 'sys_captcha_type', '滑动还原', 'CONCAT', 'info', 2, NULL),
+    (26203, 'sys_captcha_type', '文字点选', 'WORD_CLICK', 'info', 3, NULL),
+    (26204, 'sys_captcha_type', '图标点选', 'ICON_CLICK', 'info', 4, NULL);
+
+INSERT INTO plugin_app_package_platform (id, platform, create_by, create_time)
+VALUES (1, 'HARMONY', 0, CURRENT_TIMESTAMP), (2, 'IOS', 0, CURRENT_TIMESTAMP),
+       (3, 'ANDROID', 0, CURRENT_TIMESTAMP), (4, 'WINDOWS', 0, CURRENT_TIMESTAMP);
 
 COMMIT;

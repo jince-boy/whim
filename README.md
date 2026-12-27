@@ -41,11 +41,11 @@ Whim 是一个前后端分离的管理后台开发框架，基于 Java 25、Spri
 在仓库根目录执行以下命令。JAR 文件名中的版本号取自[根 POM](pom.xml) 的 `revision`。
 
 ```sh
-mvn -pl whim-start -am package
+mvn -pl whim-start -am clean package
 java -jar whim-start/target/whim-start-1.0.0.jar
 ```
 
-后端默认使用 `dev` 环境，监听 `8089` 端口。首次启动时 Flyway 自动建表并初始化数据。使用 IDE 时，也可以导入根 `pom.xml`，运行 [`WhimApplication`](whim-start/src/main/java/com/whim/WhimApplication.java)。
+后端默认使用 `dev` 环境，监听 `8089` 端口。首次启动时 Flyway 通过 [V1__init.sql](whim-start/src/main/resources/db/migration/V1__init.sql) 建表并初始化数据。使用原 V1～V41 的环境请先备份并切换到空业务库，详见[部署指南](docs/部署指南.md#72-mysql-数据库)。使用 IDE 时，也可以导入根 `pom.xml`，运行 [`WhimApplication`](whim-start/src/main/java/com/whim/WhimApplication.java)。
 
 ### 2. 启动管理端
 
