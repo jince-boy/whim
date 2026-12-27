@@ -10,8 +10,11 @@ import com.whim.file.model.MetaData;
 import com.whim.plugin.mapper.PluginAttachmentMapper;
 import com.whim.plugin.model.entity.PluginAttachment;
 import com.whim.plugin.service.IPluginAttachmentService;
+import com.whim.system.service.ISysFileService;
+import jakarta.servlet.MultipartConfigElement;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -28,6 +31,8 @@ import org.springframework.web.multipart.MultipartFile;
 public class PluginAttachmentServiceImpl extends ServiceImpl<PluginAttachmentMapper, PluginAttachment>
         implements IPluginAttachmentService {
     private final FileStorageService storage;
+    private final ISysFileService fileService;
+    private final ObjectProvider<MultipartConfigElement> multipartConfig;
 
     /**
      * 仅在插件的公开下载操作选定附件后，按归属核对业务附件索引。
@@ -51,6 +56,25 @@ public class PluginAttachmentServiceImpl extends ServiceImpl<PluginAttachmentMap
     }
 
     /**
+     * 查询宿主允许单次上传的附件大小。
+     *
+     * @return 单文件上限字节数，关闭上传时为零
+     */
+    @Override
+    public long getUploadLimit() {
+        MultipartConfigElement multipart = multipartConfig.getIfAvailable();
+        if (multipart == null) {
+            return 0;
+        }
+        // 插件一次提交完整文件，除存储上限外还受宿主 multipart 配置约束，负值表示不限。
+        long limit = fileService.getUploadLimit();
+        if (multipart.getMaxFileSize() >= 0) {
+            limit = Math.min(limit, multipart.getMaxFileSize());
+        }
+        return multipart.getMaxRequestSize() < 0 ? limit : Math.min(limit, multipart.getMaxRequestSize());
+    }
+
+    /**
      * 在操作事务内保存业务附件，回滚时清除已上传的对象。
      *
      * @param installationId 已锁定的安装记录
@@ -62,10 +86,13 @@ public class PluginAttachmentServiceImpl extends ServiceImpl<PluginAttachmentMap
         String name = file.getOriginalFilename();
         if (name == null || name.isBlank() || name.length() > 200 || name.contains("/") || name.contains("\\")
                 || name.contains(":") || name.chars().anyMatch(Character::isISOControl)
-                || file.isEmpty() || file.getSize() > 20L * 1024 * 1024) {
-            throw new IllegalArgumentException("附件文件名无效、内容为空或超过 20 MiB");
+                || file.isEmpty()) {
+            throw new IllegalArgumentException("附件文件名无效或内容为空");
         }
-        // 同一安装的写入由宿主串行化，限制每个版本可以长期占用的存储总量和对象数。
+        if (file.getSize() > getUploadLimit()) {
+            throw new IllegalArgumentException("附件大小超过宿主上传上限");
+        }
+        // 同一安装的写入由宿主串行化，限制长期保留的附件数量。
         if (lambdaQuery().eq(PluginAttachment::getInstallationId, installationId).count() >= 100) {
             throw new AccessDeniedException("该安装版本已达到 100 个附件上限");
         }

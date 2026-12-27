@@ -16,7 +16,7 @@ const capabilityNames: Record<string, string> = {
   'cache.read': '读取插件缓存',
   'cache.write': '写入插件缓存',
   'cache.delete': '清理插件缓存',
-  'files.upload': '上传附件（每个最多 20 MiB，升级后保留业务附件）',
+  'files.upload': '上传附件（大小遵循宿主设置，升级后保留业务附件）',
   'files.download': '下载经批准的公开业务附件',
   'organization.read': '在当前用户数据权限内读取组织部门',
   'plugin.public': '向未登录的客户端提供公开查询和下载',

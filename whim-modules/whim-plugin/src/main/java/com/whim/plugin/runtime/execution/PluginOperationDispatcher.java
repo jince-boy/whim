@@ -91,6 +91,7 @@ public class PluginOperationDispatcher {
         workspace.put("revision", plugin.getSha256());
         workspace.put("activation", plugin.getRuntimePage());
         workspace.put("resourceBase", headless ? "" : site.getResourceBase(plugin.getSha256()));
+        workspace.put("uploadLimit", attachments.getUploadLimit());
         workspace.put("registration", Map.of("pages", pages, "operations", operations));
         return workspace;
     }

@@ -34,7 +34,9 @@ export default definePluginConfig()
 
 ## 文件和公开地址
 
-在[独立工程](../../../tools/plugin-dev/README.md)中为需要文件的写操作登记 `transport` 为 `upload` 或 `optionalUpload`，并申请 `files.upload`。前端调用 `request('/release/add', RequestMethod.POST, { data, file })`。`file` 是独立的浏览器 File，限定为非空且最多 20 MiB。保留旧文件时省略 `file` 并使用可选上传操作。不要在 `data` 中传递 `attachment` 或存储位置。
+在[独立工程](../../../tools/plugin-dev/README.md)中为需要文件的写操作登记 `transport` 为 `upload` 或 `optionalUpload`，并申请 `files.upload`。前端调用 `request('/release/add', RequestMethod.POST, { data, file })`。`file` 是独立的非空浏览器 File。保留旧文件时省略 `file` 并使用可选上传操作。不要在 `data` 中传递 `attachment` 或存储位置。
+
+单文件上限由宿主的文件存储和 multipart 设置决定。通过 `usePluginContext().value.uploadLimit` 读取字节数，`0` 表示关闭上传。旧宿主未提供此字段时交由服务端校验。请求总大小还包含表单字段与边界。
 
 需要展示客户端访问地址时，使用 `usePluginContext().value.publicBase` 作为带网关前缀的公开地址。公开操作不进入管理页注册表。
 

@@ -26,6 +26,8 @@ export interface PluginDictionaryItem {
 /** 仅传递对当前插件公开的字段，不接收整个用户或菜单对象。 */
 export interface PluginAccess {
   publicBase?: string
+  /** 宿主单文件上传上限（字节）。旧宿主未提供时由服务端裁定。 */
+  uploadLimit?: number
   operations: string[]
   language: 'zh-CN' | 'en-US'
   theme: { dark: boolean; primaryColor: string; tableBordered: boolean }
@@ -73,7 +75,6 @@ export const responseLimit = 1024 * 1024
 export const loadTimeout = 15000
 export const requestTimeout = 30000
 export const uploadTimeout = 120000
-export const uploadLimit = 20 * 1024 * 1024
 export const maxPending = 16
 
 export function isOperation(value: PluginOperation): boolean {

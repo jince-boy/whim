@@ -21,6 +21,7 @@ export function usePluginPage(props: { pluginId: string; pageKey: string; worksp
   const container = useTemplateRef<HTMLElement>('container')
   const error = ref('')
   const loading = ref(true)
+  const uploadLimit = ref(props.workspace.uploadLimit)
   const controller = new AbortController()
   let mountedPage: ReturnType<typeof mountPluginPage> | undefined
   let timer: number | undefined
@@ -37,6 +38,7 @@ export function usePluginPage(props: { pluginId: string; pageKey: string; worksp
 
   const access = computed<PluginAccess>(() => ({
     operations: Object.keys(props.workspace.registration.operations),
+    uploadLimit: uploadLimit.value,
     publicBase: new URL((import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '') + '/pluginPublic/', location.origin).href,
     language: 'zh-CN',
     displayName: user.user?.name || user.user?.username,
@@ -64,6 +66,7 @@ export function usePluginPage(props: { pluginId: string; pageKey: string; worksp
         close('插件版本或授权已变更，请重新打开页面')
         return
       }
+      uploadLimit.value = data.uploadLimit
       timer = window.setTimeout(checkRelease, 15000)
     } catch {
       if (!controller.signal.aborted) close('当前插件已停用或连接不可用，请重新打开页面')

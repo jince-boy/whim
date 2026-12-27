@@ -22,6 +22,13 @@ public interface IPluginAttachmentService extends IService<PluginAttachment> {
     PluginAttachment getAttachment(Long installationId, String key);
 
     /**
+     * 查询宿主允许单次上传的附件大小。
+     *
+     * @return 单文件上限字节数，关闭上传时为零
+     */
+    long getUploadLimit();
+
+    /**
      * 在操作事务内保存业务附件，回滚时清除已上传的对象。
      *
      * @param installationId 已锁定的安装记录

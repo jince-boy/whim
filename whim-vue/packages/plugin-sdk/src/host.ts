@@ -16,7 +16,6 @@ import {
   requestLimit,
   requestTimeout,
   uploadTimeout,
-  uploadLimit,
   type PluginAccess,
   type PluginContext,
   type PluginIdentity,
@@ -96,6 +95,7 @@ export function mountPluginPage(container: HTMLElement, options: PluginPageOptio
       operations: [...routes.values()].filter((name) => access.operations.includes(name)),
       language: access.language,
       publicBase: access.publicBase,
+      uploadLimit: access.uploadLimit,
       theme: { dark, primaryColor, tableBordered },
       displayName: access.displayName,
       roleCode: access.roleCode?.map((code) => String(code)),
@@ -153,8 +153,10 @@ export function mountPluginPage(container: HTMLElement, options: PluginPageOptio
     const operation = routes.get(method + ' ' + path)
     if (!operation || !context.operations.includes(operation)) throw new Error('当前页面无权执行此操作')
     const transport = registration.operations[operation]?.transport
-    if (file && (!(file instanceof File) || !file.size || file.size > uploadLimit ||
+    if (file && (!(file instanceof File) || !file.size ||
       (transport !== 'upload' && transport !== 'optionalUpload'))) throw new Error('该操作不允许上传此文件')
+    if (file && context.uploadLimit !== undefined && file.size > context.uploadLimit)
+      throw new Error('附件大小超过宿主上传上限')
     if (!file && transport === 'upload') throw new Error('该操作需要上传文件')
     if (pending.size >= maxPending) throw new Error('插件并发请求过多')
     const data = decode(encode(input, requestLimit), requestLimit)

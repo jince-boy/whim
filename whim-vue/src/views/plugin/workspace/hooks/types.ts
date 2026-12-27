@@ -7,6 +7,7 @@ export interface Workspace {
   revision: string
   activation: string
   resourceBase: string
+  uploadLimit?: number
   registration: PluginRegistration
 }
 
