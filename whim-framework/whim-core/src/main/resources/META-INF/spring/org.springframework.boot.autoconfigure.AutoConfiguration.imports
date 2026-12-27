@@ -1,3 +1,4 @@
 com.whim.core.config.ThreadPoolAutoConfiguration
 com.whim.core.config.RequestEncryptionCoreAutoConfiguration
 com.whim.core.config.LoginSecurityAutoConfiguration
+com.whim.core.config.StartupBannerAutoConfiguration
