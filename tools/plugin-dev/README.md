@@ -65,11 +65,11 @@ node whim dev <名称>
 
 在仓库根目录运行 `node whim page <名称> <页面标识>`，给标准骨架添加空白页面。页面标识以小写字母开头，只含字母数字，最长 44 位。命令创建 `frontend/src/views/<页面标识>/index.vue` 和独立的 Java 权限入口，登记页面与操作，再同步注册表和请求方法。标题、父目录和排序可在 `plugin.project.json` 调整。已有页面、控制器和自定义前端入口不会被覆盖。已经安装的插件新增页面后，需要提高版本并重新安装授权。
 
-新工程的 `plugin.project.json` 包含 `navigation`。保留空对象时，每个页面作为独立顶级菜单，以 `/plugins/<插件标识>/<页面标识>` 进入。可通过 `navigation.mount` 指定宿主已启用目录的路由名称。`navigation.directories` 按标识声明目录，目录与页面都支持 `title`、`icon`、`sort` 和 `parent`。`parent` 引用本插件内的目录标识，省略时使用挂载点。最多各 32 个目录和页面，不能循环引用。
+新工程的 `plugin.project.json` 包含 `navigation`。保留空对象时，每个页面直接放在「插件」目录下，以 `/plugins/<插件标识>/<页面标识>` 进入。`navigation.directories` 按标识声明子目录，目录与页面都支持 `title`、`icon`、`sort` 和 `parent`。`parent` 只能引用本插件内的目录，省略时使用「插件」根目录。最多各 32 个目录和页面，不能循环引用。构建时请移除 `navigation.mount`，宿主会忽略旧包里的外部挂载点。
 
-每个页面的 `permission` 必须独立并包含在该页 `operations` 中。共享操作只登记一次按钮。角色按权限码显式授权，停用再启用保留菜单主键和授权，升级保留管理员改过的层级和展示属性。新骨架由 `frontend/src/main.ts` 自动收集 `views/*/index.vue`。自定义前端入口时，在 `definePluginApp` 的 `pages` 映射里按页面标识登记 Vue 组件。
+每个页面的 `permission` 必须独立并包含在该页 `operations` 中。共享操作只登记一次按钮。角色按权限码显式授权，停用再启用保留菜单主键和授权。升级按清单更新层级，保留管理员改过的标题、图标和排序。新骨架由 `frontend/src/main.ts` 自动收集 `views/*/index.vue`。自定义前端入口时，在 `definePluginApp` 的 `pages` 映射里按页面标识登记 Vue 组件。
 
-纯后端插件设置 `pages` 和 `navigation` 为空对象，保留至少一项受保护的操作。构建跳过页面产物，按钮挂在插件管理页下，不创建空白工作区菜单。
+纯后端插件设置 `pages` 和 `navigation` 为空对象，保留至少一项受保护的操作。构建跳过页面产物，按钮归入授权树的「插件」目录。仅有按钮时侧边栏不显示该目录。
 
 ## 配置与后台能力
 

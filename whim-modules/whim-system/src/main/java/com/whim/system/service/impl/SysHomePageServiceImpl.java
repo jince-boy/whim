@@ -9,6 +9,7 @@ import com.whim.core.auth.model.UserInfo;
 import com.whim.core.exception.ServiceException;
 import com.whim.core.utils.BeanConvertUtils;
 import com.whim.mybatisplus.model.vo.PageDataVO;
+import com.whim.system.config.PluginMenuProperties;
 import com.whim.system.mapper.SysHomePageMapper;
 import com.whim.system.model.dto.homepage.HomeTargetQueryDTO;
 import com.whim.system.model.dto.homepage.SysHomePageAddDTO;
@@ -58,6 +59,7 @@ public class SysHomePageServiceImpl extends ServiceImpl<SysHomePageMapper, SysHo
     private final ISysRoleService roles;
     private final ISysDeptService departments;
     private final ISysPermissionService permissions;
+    private final PluginMenuProperties pluginSettings;
 
     /**
      * 分页查询首页配置。
@@ -111,6 +113,8 @@ public class SysHomePageServiceImpl extends ServiceImpl<SysHomePageMapper, SysHo
         Long departmentId = user.getDepartmentInfo() == null ? null : user.getDepartmentInfo().getDeptId();
         // 使用登录快照中的有效角色和主部门，已绑定菜单仍须由当前账号获得授权。
         return baseMapper.getCurrentHomeRoutes(user.getUserId(), roleIds, departmentId).stream()
+                // 总开关关闭期间跳过指向插件的首页，按原优先级使用下一个可用页面。
+                .filter(route -> pluginSettings.isEnabled() || !normalizeComponent(route.getComponent()).startsWith("plugin/"))
                 .filter(route -> route.getMenuId() == null || user.isSuperAdministrator() || user.getMenuIdSet().contains(route.getMenuId()))
                 .toList();
     }

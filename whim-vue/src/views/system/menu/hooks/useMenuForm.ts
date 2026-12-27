@@ -1,7 +1,7 @@
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import type { FormInst, TreeSelectOption } from 'naive-ui'
 import { useDictStore } from '@/stores/modules/dict'
-import { MenuType, type MenuFormProps, type MenuSave, type MenuItem } from './types'
+import { isPluginMenu, MenuType, type MenuFormProps, type MenuSave, type MenuItem } from './types'
 import { createMenuRules } from './rule'
 
 /** 维护独立草稿，父级选择与类型联动遵循后端的层级和内置菜单约束。 */
@@ -29,9 +29,11 @@ export function useMenuForm(props: MenuFormProps) {
   const isIframe = computed(() => formModel.value.menuType === MenuType.IFRAME)
   const isButton = computed(() => formModel.value.menuType === MenuType.BUTTON)
   const isExternal = computed(() => formModel.value.menuType === MenuType.EXTERNAL)
-  const semanticsLocked = computed(() => props.initialModel?.builtIn === 1)
+  const plugin = computed(() => isPluginMenu(props.initialModel))
+  const semanticsLocked = computed(() => plugin.value || props.initialModel?.builtIn === 1)
   const typeLockReason = computed(() => {
-    if (props.initialModel?.builtIn === 1) return '内置菜单的类型和权限标识不可修改'
+    if (plugin.value) return '插件菜单的层级、路由、权限和启停由插件系统维护'
+    if (props.initialModel?.builtIn === 1) return '内置菜单的类型不可修改'
     return props.initialModel?.children?.length ? '存在子节点的菜单不可修改类型' : undefined
   })
   const statusLockReason = computed(() => {
@@ -45,10 +47,11 @@ export function useMenuForm(props: MenuFormProps) {
     /** 排除自身和后代，启用节点不能挂在停用分支下。 */
     function filter(nodes: MenuItem[], disabledAncestor = false): TreeSelectOption[] {
       return nodes.flatMap((node) => {
+        if (!plugin.value && node.routeName === 'PluginRoot') return []
         if (String(node.id) === String(props.initialModel?.id)) return []
-        const allowed = isButton.value
-          ? node.menuType === MenuType.MENU
-          : node.menuType === MenuType.DIRECTORY
+        const allowed = plugin.value
+          ? String(node.id) === String(props.initialModel?.parentId)
+          : node.menuType === (isButton.value ? MenuType.MENU : MenuType.DIRECTORY)
         const disabledBranch = disabledAncestor || node.status === 1
         const children = filter(node.children ?? [], disabledBranch)
         if (!allowed && !children.length) return []
@@ -128,6 +131,7 @@ export function useMenuForm(props: MenuFormProps) {
     formModel,
     rules: createMenuRules(formModel, parentValid),
     parentOptions,
+    plugin,
     semanticsLocked,
     typeLockReason,
     statusLockReason,

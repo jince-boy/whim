@@ -22,6 +22,9 @@ public class SysPermission extends BaseEntity implements Serializable {
     @Serial
     private static final long serialVersionUID = 568214924677591964L;
 
+    /** 插件专用目录，主键与初始化脚本中的 PluginRoot 菜单保持一致。 */
+    public static final Long PLUGIN_ROOT_ID = 2499L;
+
     /**
      * id
      */
@@ -125,7 +128,8 @@ public class SysPermission extends BaseEntity implements Serializable {
      * @return true表示核心菜单管理节点
      */
     public boolean isProtectedNode() {
-        return Integer.valueOf(1).equals(builtIn) && perms != null && perms.startsWith("system:menu:");
+        return PLUGIN_ROOT_ID.equals(id)
+                || Integer.valueOf(1).equals(builtIn) && perms != null && perms.startsWith("system:menu:");
     }
 
 }

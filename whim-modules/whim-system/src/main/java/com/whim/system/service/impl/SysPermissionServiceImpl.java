@@ -10,6 +10,7 @@ import com.whim.core.auth.model.RoleInfo;
 import com.whim.core.auth.model.UserInfo;
 import com.whim.core.exception.ServiceException;
 import com.whim.core.utils.BeanConvertUtils;
+import com.whim.system.config.PluginMenuProperties;
 import com.whim.system.mapper.SysPermissionMapper;
 import com.whim.system.model.dto.permission.RolePermissionDTO;
 import com.whim.system.model.dto.permission.SysMenuQueryDTO;
@@ -31,6 +32,7 @@ import com.whim.system.service.ISysRoleService;
 import com.whim.system.service.ISysUserRoleService;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -52,8 +54,10 @@ import java.util.stream.Collectors;
  * @description 菜单权限维护及登录授权查询。
  */
 @Service
+@EnableConfigurationProperties(PluginMenuProperties.class)
 @RequiredArgsConstructor
 public class SysPermissionServiceImpl extends ServiceImpl<SysPermissionMapper, SysPermission> implements ISysPermissionService {
+    private final PluginMenuProperties pluginSettings;
     private final AuthenticationContext authenticationContext;
     private final AuthenticationSession authenticationSession;
     private final ISysNoticeService noticeService;
@@ -69,11 +73,7 @@ public class SysPermissionServiceImpl extends ServiceImpl<SysPermissionMapper, S
      */
     @Override
     public SysMenuVO getMenuDetail(Long id) {
-        SysPermission permission = this.getById(id);
-        if (Objects.isNull(permission)) {
-            throw new ServiceException("菜单不存在");
-        }
-        return BeanConvertUtils.convert(permission, SysMenuVO.class);
+        return BeanConvertUtils.convert(getAvailableMenu(id), SysMenuVO.class);
     }
 
     /**
@@ -84,9 +84,7 @@ public class SysPermissionServiceImpl extends ServiceImpl<SysPermissionMapper, S
      */
     @Override
     public List<SysMenuVO> getMenuList(SysMenuQueryDTO query) {
-        List<SysPermission> permissions = this.list(new LambdaQueryWrapper<SysPermission>()
-                .orderByAsc(SysPermission::getSort, SysPermission::getId));
-        List<SysMenuVO> menus = getMenuTree(permissions);
+        List<SysMenuVO> menus = getMenuTree(getAvailableMenus(false));
         return StringUtils.isBlank(query.getMenuName()) ? menus : filterMenuTree(menus, query.getMenuName());
     }
 
@@ -98,14 +96,16 @@ public class SysPermissionServiceImpl extends ServiceImpl<SysPermissionMapper, S
     @Override
     public List<SysMenuVO> getUserMenus() {
         UserInfo userInfo = authenticationContext.getCurrentUserInfo();
-        List<SysPermission> permissions = this.list(new LambdaQueryWrapper<SysPermission>()
-                .eq(SysPermission::getStatus, 0)
-                .ne(SysPermission::getMenuType, SysMenuType.BUTTON.getCode())
-                .orderByAsc(SysPermission::getSort, SysPermission::getId));
+        List<SysPermission> permissions = getAvailableMenus(true);
         Map<Long, SysPermission> permissionMap = permissions.stream()
                 .collect(Collectors.toMap(SysPermission::getId, permission -> permission));
         Set<Long> menuIds = new HashSet<>();
         for (SysPermission permission : permissions) {
+            // 插件目录只能由已授权页面带出。只有按钮、空目录或仅授予目录时不生成导航。
+            if (SysPermission.PLUGIN_ROOT_ID.equals(permission.getId())
+                    || permission.getPluginId() != null && SysMenuType.DIRECTORY.getCode().equals(permission.getMenuType())) {
+                continue;
+            }
             if (!userInfo.isSuperAdministrator() && !userInfo.getMenuIdSet().contains(permission.getId())) {
                 continue;
             }
@@ -113,7 +113,10 @@ public class SysPermissionServiceImpl extends ServiceImpl<SysPermissionMapper, S
             SysPermission current = permission;
             while (current != null && branchIds.add(current.getId())) {
                 if (current.getParentId() == 0L) {
-                    menuIds.addAll(branchIds);
+                    // 对旧库中曾手动移动过的节点也校验最终根目录，避免跨分支展示。
+                    if (SysPermission.PLUGIN_ROOT_ID.equals(current.getId()) == (permission.getPluginId() != null)) {
+                        menuIds.addAll(branchIds);
+                    }
                     break;
                 }
                 current = permissionMap.get(current.getParentId());
@@ -129,8 +132,7 @@ public class SysPermissionServiceImpl extends ServiceImpl<SysPermissionMapper, S
      */
     @Override
     public List<SysMenuTreeVO> getMenuTreeList() {
-        return getMenuSelectTree(this.list(new LambdaQueryWrapper<SysPermission>()
-                .orderByAsc(SysPermission::getSort, SysPermission::getId)));
+        return getMenuSelectTree(getAvailableMenus(false));
     }
 
     /**
@@ -146,8 +148,7 @@ public class SysPermissionServiceImpl extends ServiceImpl<SysPermissionMapper, S
         if (Objects.isNull(role)) {
             throw new ServiceException("角色不存在");
         }
-        List<SysPermission> permissions = this.list(new LambdaQueryWrapper<SysPermission>()
-                .orderByAsc(SysPermission::getSort, SysPermission::getId));
+        List<SysPermission> permissions = getAvailableMenus(false);
         Set<Long> grantedIds = getMenuIdsByRoleIds(Set.of(roleId));
         SysRoleMenuTreeVO tree = new SysRoleMenuTreeVO();
         tree.setMenus(getMenuSelectTree(permissions));
@@ -179,6 +180,9 @@ public class SysPermissionServiceImpl extends ServiceImpl<SysPermissionMapper, S
      */
     @Override
     public SysPermission getPermissionByCode(String permissionCode) {
+        if (isPluginPermissionDisabled(permissionCode)) {
+            return null;
+        }
         return lambdaQuery()
                 .eq(SysPermission::getPerms, permissionCode)
                 .eq(SysPermission::getStatus, 0)
@@ -204,6 +208,9 @@ public class SysPermissionServiceImpl extends ServiceImpl<SysPermissionMapper, S
         Map<String, Set<Long>> permissionRoleIds = new LinkedHashMap<>();
         // 每项功能仅来自真实角色授权关系，不按角色名称生成额外权限。
         for (RolePermissionDTO permission : baseMapper.getRolePermissionsByRoleIds(roleIds)) {
+            if (isPluginPermissionDisabled(permission.getPermissionCode())) {
+                continue;
+            }
             permissionRoleIds.computeIfAbsent(permission.getPermissionCode(), key -> new LinkedHashSet<>())
                     .add(permission.getRoleId());
         }
@@ -244,13 +251,16 @@ public class SysPermissionServiceImpl extends ServiceImpl<SysPermissionMapper, S
             throw new ServiceException("角色不存在");
         }
         Set<Long> requested = new LinkedHashSet<>(parameter.getPermissionIds());
-        if (!requested.isEmpty() && this.lambdaQuery().in(SysPermission::getId, requested).count() != requested.size()) {
-            throw new ServiceException("部分菜单权限已被删除，请重新加载后选择");
-        }
         Set<Long> current = getMenuIdsByRoleIds(Set.of(role.getId()));
+        Set<Long> available = getAvailableMenus(false).stream().map(SysPermission::getId).collect(Collectors.toSet());
+        if (!available.containsAll(requested)) {
+            throw new ServiceException("部分菜单权限已不可用，请重新加载后选择");
+        }
+        // 总开关关闭时角色表单没有插件分支，保存其他菜单不能撤销暂时隐藏的授权。
         Set<Long> added = new LinkedHashSet<>(requested);
         added.removeAll(current);
         Set<Long> removed = new LinkedHashSet<>(current);
+        removed.retainAll(available);
         removed.removeAll(requested);
         if (added.isEmpty() && removed.isEmpty()) {
             return;
@@ -290,12 +300,25 @@ public class SysPermissionServiceImpl extends ServiceImpl<SysPermissionMapper, S
     @Override
     public void updateMenu(SysMenuUpdateDTO parameter) {
         Long id = parameter.getId();
-        SysPermission oldPermission = this.getById(id);
-        if (Objects.isNull(oldPermission)) {
-            throw new ServiceException("菜单不存在");
+        SysPermission oldPermission = getAvailableMenu(id);
+        if (SysPermission.PLUGIN_ROOT_ID.equals(id)) {
+            throw new ServiceException("插件根目录由系统维护，不能修改");
         }
         SysPermission permission = BeanConvertUtils.convert(parameter, SysPermission.class);
         permission.setBuiltIn(oldPermission.getBuiltIn());
+        // 外部表单只允许调整插件菜单的展示，不能伪造归属、替换入口或绕过插件生命周期。
+        if (oldPermission.getPluginId() != null && permission.getPluginId() == null) {
+            if (!Objects.equals(oldPermission.getParentId(), permission.getParentId())
+                    || !Objects.equals(oldPermission.getMenuType(), permission.getMenuType())
+                    || !Objects.equals(oldPermission.getRouteName(), permission.getRouteName())
+                    || !Objects.equals(oldPermission.getPath(), permission.getPath())
+                    || !Objects.equals(oldPermission.getComponent(), permission.getComponent())
+                    || !Objects.equals(oldPermission.getPerms(), permission.getPerms())
+                    || !Objects.equals(oldPermission.getStatus(), permission.getStatus())) {
+                throw new ServiceException("插件菜单的层级、路由、权限和启停由插件系统维护");
+            }
+            permission.setPluginId(oldPermission.getPluginId());
+        }
         validateMenu(permission);
         boolean definitionChanged = !Objects.equals(oldPermission.getMenuType(), permission.getMenuType())
                 || !Objects.equals(oldPermission.getPerms(), permission.getPerms());
@@ -330,9 +353,32 @@ public class SysPermissionServiceImpl extends ServiceImpl<SysPermissionMapper, S
     @Transactional(rollbackFor = Exception.class)
     @Override
     public void deleteMenu(Long id) {
-        SysPermission permission = this.getById(id);
-        if (Objects.isNull(permission)) {
-            throw new ServiceException("菜单不存在");
+        deleteMenuByOwner(id, null);
+    }
+
+    /**
+     * 插件卸载或升级时只移除归属于本插件的菜单。
+     *
+     * @param id 菜单主键
+     * @param pluginId 插件标识
+     */
+    @Override
+    @Lock4j(name = "system:organization")
+    @Transactional(rollbackFor = Exception.class)
+    public void deletePluginMenu(Long id, String pluginId) {
+        deleteMenuByOwner(id, pluginId);
+    }
+
+    /**
+     * 在组织锁和事务内校验菜单归属，清理角色授权并使旧会话失效。
+     *
+     * @param id 菜单主键
+     * @param pluginId 插件标识，系统菜单为空
+     */
+    private void deleteMenuByOwner(Long id, String pluginId) {
+        SysPermission permission = getAvailableMenu(id);
+        if (!Objects.equals(permission.getPluginId(), pluginId)) {
+            throw new ServiceException("插件菜单只能由所属插件移除");
         }
         if (permission.getBuiltIn() == 1 && "system:home:view".equals(permission.getPerms())) {
             throw new ServiceException("系统内置首页不能删除");
@@ -350,6 +396,61 @@ public class SysPermissionServiceImpl extends ServiceImpl<SysPermissionMapper, S
             throw new ServiceException("删除菜单失败");
         }
         authenticationSession.kickoutAfterCommit(AuthUserType.SYSTEM, userIds);
+    }
+
+    /**
+     * 判断权限码是否随插件系统一起停用。
+     *
+     * @param code 权限码
+     * @return 是否需要排除该权限
+     */
+    private boolean isPluginPermissionDisabled(String code) {
+        return !pluginSettings.isEnabled() && code != null
+                && (code.startsWith("plugin:") || code.startsWith("system:plugin:") || code.startsWith("monitor:plugin:"));
+    }
+
+    /**
+     * 校验菜单详情和写操作的目标，关闭插件后禁止通过已有主键操作隐藏节点。
+     *
+     * @param id 菜单主键
+     * @return 可维护的菜单
+     */
+    private SysPermission getAvailableMenu(Long id) {
+        SysPermission menu = getById(id);
+        if (menu == null || isMenuDisabled(menu)) {
+            throw new ServiceException("菜单不存在");
+        }
+        return menu;
+    }
+
+    /**
+     * 判断菜单是否属于随插件系统关闭的管理页面、监控入口或插件业务节点。
+     *
+     * @param menu 菜单定义
+     * @return 是否因插件总开关关闭而不可用
+     */
+    private boolean isMenuDisabled(SysPermission menu) {
+        return !pluginSettings.isEnabled() && (menu.getPluginId() != null
+                || SysPermission.PLUGIN_ROOT_ID.equals(menu.getId()) || isPluginPermissionDisabled(menu.getPerms())
+                || menu.getComponent() != null && menu.getComponent().startsWith("plugin/"));
+    }
+
+    /**
+     * 查询当前系统开放的菜单，管理和授权时保留停用节点及纯后端插件的按钮。
+     *
+     * @param routesOnly 是否仅查询启用的路由
+     * @return 按排序值和主键升序排列的菜单
+     */
+    private List<SysPermission> getAvailableMenus(boolean routesOnly) {
+        List<SysPermission> menus = lambdaQuery()
+                .eq(routesOnly, SysPermission::getStatus, 0)
+                .ne(routesOnly, SysPermission::getMenuType, SysMenuType.BUTTON.getCode())
+                .orderByAsc(SysPermission::getSort, SysPermission::getId).list();
+        menus.removeIf(this::isMenuDisabled);
+        if (menus.stream().noneMatch(menu -> menu.getPluginId() != null)) {
+            menus.removeIf(menu -> SysPermission.PLUGIN_ROOT_ID.equals(menu.getId()));
+        }
+        return menus;
     }
 
     /**
@@ -453,6 +554,14 @@ public class SysPermissionServiceImpl extends ServiceImpl<SysPermissionMapper, S
                 throw new ServiceException("内嵌地址格式无效");
             }
         }
+        if (isMenuDisabled(permission)) {
+            throw new ServiceException("插件系统已关闭");
+        }
+        if (permission.getPluginId() == null && ("plugin/workspace/index".equals(permission.getComponent())
+                || permission.getPath() != null && permission.getPath().startsWith("/plugins/")
+                || permission.getPerms() != null && permission.getPerms().startsWith("plugin:"))) {
+            throw new ServiceException("插件页面和操作权限只能通过插件系统登记");
+        }
         if (!page) {
             permission.setParam(null);
             permission.setIsCache(0);
@@ -485,16 +594,27 @@ public class SysPermissionServiceImpl extends ServiceImpl<SysPermissionMapper, S
         boolean button = permission.getMenuType().equals(SysMenuType.BUTTON.getCode());
         Long parentId = permission.getParentId();
         if (parentId == 0L) {
+            if (permission.getPluginId() != null) {
+                throw new ServiceException("插件菜单必须位于插件目录下");
+            }
             if (button) {
                 throw new ServiceException("按钮必须挂在页面下");
             }
             return;
         }
         Map<Long, SysPermission> parents = this.list(new LambdaQueryWrapper<SysPermission>()
-                        .select(SysPermission::getId, SysPermission::getParentId, SysPermission::getMenuType, SysPermission::getStatus))
+                        .select(SysPermission::getId, SysPermission::getParentId, SysPermission::getPluginId,
+                                SysPermission::getPerms, SysPermission::getComponent,
+                                SysPermission::getMenuType, SysPermission::getStatus))
                 .stream().collect(Collectors.toMap(SysPermission::getId, menu -> menu));
         SysPermission parent = parents.get(parentId);
-        Integer expectedParentType = button ? SysMenuType.PAGE.getCode() : SysMenuType.DIRECTORY.getCode();
+        // 纯后端插件的操作直接归入专用目录，其他按钮仍须属于本插件或本系统的页面。
+        boolean pluginRoot = SysPermission.PLUGIN_ROOT_ID.equals(parentId);
+        if (pluginRoot ? permission.getPluginId() == null
+                : parent != null && !Objects.equals(parent.getPluginId(), permission.getPluginId())) {
+            throw new ServiceException("系统菜单与不同插件的菜单不能相互挂载");
+        }
+        Integer expectedParentType = button && !pluginRoot ? SysMenuType.PAGE.getCode() : SysMenuType.DIRECTORY.getCode();
         if (parent == null || !parent.getMenuType().equals(expectedParentType)) {
             throw new ServiceException("按钮的上级必须是页面，其他菜单的上级必须是目录");
         }
@@ -507,7 +627,7 @@ public class SysPermissionServiceImpl extends ServiceImpl<SysPermissionMapper, S
                 throw new ServiceException("上级菜单不能是自身或其子孙节点");
             }
             parent = parents.get(parentId);
-            if (parent == null) {
+            if (parent == null || isMenuDisabled(parent)) {
                 throw new ServiceException("上级菜单层级不完整");
             }
             if (permission.getStatus() == 0 && parent.getStatus() != 0) {

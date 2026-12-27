@@ -111,4 +111,12 @@ public interface ISysPermissionService extends IService<SysPermission> {
      * @param id 菜单id
      */
     void deleteMenu(Long id);
+
+    /**
+     * 插件升级或卸载时按所属插件移除菜单和关联授权。
+     *
+     * @param id 菜单主键
+     * @param pluginId 所属插件标识
+     */
+    void deletePluginMenu(Long id, String pluginId);
 }

@@ -10,6 +10,7 @@ import { useDictStore } from '@/stores/modules/dict'
 import { renderDictionaryTag } from '@/utils/dictionary'
 import { fetchMenuList, fetchMenuDetail, insertMenu, updateMenu, deleteMenu } from './api'
 import {
+  isPluginMenu,
   MenuType,
   type MenuId,
   type MenuItem,
@@ -113,6 +114,8 @@ export function useMenu() {
         key: 'action',
         width: 120,
         render: (row) => {
+          if (row.routeName === 'PluginRoot') return '系统维护'
+          const plugin = isPluginMenu(row)
           const node = catalog.value.byId.get(String(row.id))!
           const deleteReason =
             row.builtIn === 1 && row.perms === 'system:home:view'
@@ -123,7 +126,7 @@ export function useMenu() {
                   ? '请先删除所有子节点'
                   : undefined
           return h(NSpace, { size: 6, wrap: false }, () => [
-            canAdd.value && (row.menuType === MenuType.DIRECTORY || row.menuType === MenuType.MENU)
+            !plugin && canAdd.value && (row.menuType === MenuType.DIRECTORY || row.menuType === MenuType.MENU)
               ? h(TableAction, {
                   label: '新增',
                   icon: 'plus',
@@ -141,7 +144,7 @@ export function useMenu() {
                   onClick: () => openEditDialog(row.id),
                 })
               : null,
-            canDelete.value
+            !plugin && canDelete.value
               ? h(TableAction, {
                   label: '删除',
                   icon: 'trash-2',

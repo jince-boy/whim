@@ -178,6 +178,8 @@ whim:
     challenge-seconds: ${WHIM_LOGIN_CHALLENGE_SECONDS:180}
     require-admin-two-factor: false
   plugin:
+    # 插件系统总开关。关闭后重启生效，保留安装记录、授权和业务数据。
+    enabled: ${WHIM_PLUGIN_ENABLED:true}
     # 进入业务事务前按插件限制并发。业务请求协作式超时，生命周期回调超时请求中断。
     runtime:
       max-concurrent-requests: 32

@@ -71,24 +71,11 @@ public class PluginMenuSynchronizer {
         Long fallback;
         if (manifest.path("pages").isEmpty()) {
             // 纯后端仅登记可独立授权的按钮，不生成空白页面或授予插件管理权限。
-            SysPermission management = permissions.getPermissionByCode("system:plugin:page");
-            if (management == null) {
-                throw new IllegalArgumentException("请先启用插件管理菜单");
-            }
-            fallback = management.getId();
+            fallback = SysPermission.PLUGIN_ROOT_ID;
         } else {
             Map<String, Long> parents = new HashMap<>();
-            Long root = 0L;
-            if (navigation.has("mount")) {
-                String name = navigation.get("mount").asString();
-                SysPermission mount = permissions.lambdaQuery().eq(SysPermission::getRouteName, name).one();
-                if (mount == null || mount.getMenuType() != 1 || mount.getPluginId() != null
-                        || !name.equals(mount.getRouteName()) || mount.getStatus() != 0) {
-                    throw new IllegalArgumentException("宿主挂载目录不存在或已停用：" + name);
-                }
-                root = mount.getId();
-            }
-            parents.put("", root);
+            // 旧版清单可能声明 mount，统一忽略外部挂载点，只解析插件自己的目录。
+            parents.put("", SysPermission.PLUGIN_ROOT_ID);
             Map<String, JsonNode> pending = new LinkedHashMap<>();
             navigation.path("directories").properties().forEach(item -> pending.put(item.getKey(), item.getValue()));
             while (!pending.isEmpty()) {
@@ -185,14 +172,10 @@ public class PluginMenuSynchronizer {
                 .put("title", title).put("icon", symbol).put("sort", order);
         if (previous != null) {
             JsonNode defaultsBeforeUpdate = mapper.readTree(previous.getPluginDefaults());
-            // 升级只调整仍与上次登记值一致的属性，管理员的移动和重命名优先。
-            if (previous.getMenuType() == type) {
-                if (defaultsBeforeUpdate.path("parent").asLong() != previous.getParentId()) {
-                    parent = previous.getParentId();
-                }
-                if (!Objects.equals(defaultsBeforeUpdate.path("icon").asString(null), previous.getIcon())) {
-                    symbol = previous.getIcon();
-                }
+            // 目录结构由清单决定，保留管理员调整过的标题、图标和顺序。
+            if (previous.getMenuType() == type
+                    && !Objects.equals(defaultsBeforeUpdate.path("icon").asString(null), previous.getIcon())) {
+                symbol = previous.getIcon();
             }
             if (!defaultsBeforeUpdate.path("title").asString().equals(previous.getMenuName())) {
                 title = previous.getMenuName();
@@ -201,6 +184,8 @@ public class PluginMenuSynchronizer {
                 order = previous.getSort();
             }
         }
+        menu.setPluginId(id);
+        menu.setPluginDefaults(defaults.toString());
         menu.setParentId(parent);
         menu.setMenuName(title);
         menu.setMenuType(type);
@@ -213,17 +198,11 @@ public class PluginMenuSynchronizer {
         if (path != null && (previous == null || menu.getRouteName() == null || !Objects.equals(path, previous.getPath()))) {
             menu.setRouteName("Plugin" + DigestUtils.sha256Hex(path));
         }
-        Long permissionId = menu.getId();
         if (previous == null) {
-            permissionId = permissions.addMenu(menu);
-        } else {
-            permissions.updateMenu(menu);
+            return permissions.addMenu(menu);
         }
-        if (!permissions.lambdaUpdate().eq(SysPermission::getId, permissionId)
-                .set(SysPermission::getPluginId, id).set(SysPermission::getPluginDefaults, defaults.toString()).update()) {
-            throw new IllegalStateException("保存插件菜单归属失败");
-        }
-        return permissionId;
+        permissions.updateMenu(menu);
+        return menu.getId();
     }
 
     /**
@@ -270,7 +249,7 @@ public class PluginMenuSynchronizer {
                     if (node.getPerms() != null) {
                         permissions.lambdaUpdate().eq(SysPermission::getId, node.getId()).set(SysPermission::getPerms, null).update();
                     }
-                    permissions.deleteMenu(node.getId());
+                    permissions.deletePluginMenu(node.getId(), node.getPluginId());
                 } else if (node.getStatus() == 0) {
                     SysMenuUpdateDTO menu = BeanConvertUtils.convert(node, SysMenuUpdateDTO.class);
                     menu.setStatus(1);

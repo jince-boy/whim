@@ -1,5 +1,6 @@
 package com.whim.system.model.dto.permission;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.whim.system.model.entity.SysPermission;
 import io.github.linpeilie.annotations.AutoMapper;
 import jakarta.validation.constraints.Max;
@@ -18,6 +19,14 @@ import lombok.Data;
 @Data
 @AutoMapper(target = SysPermission.class, reverseConvertGenerate = false)
 public class SysMenuSaveDTO {
+    /** 仅允许宿主同步菜单时登记插件归属，外部请求不能指定。 */
+    @JsonIgnore
+    private String pluginId;
+
+    /** 插件清单的展示默认值，供升级时保留管理员的展示设置。 */
+    @JsonIgnore
+    private String pluginDefaults;
+
     /** 上级菜单ID，0表示顶级。 */
     @NotNull(message = "上级菜单不能为空")
     @PositiveOrZero(message = "上级菜单ID不能小于0")

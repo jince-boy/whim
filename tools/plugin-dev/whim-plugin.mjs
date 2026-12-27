@@ -268,9 +268,9 @@ function generate() {
   }
   const headless = !Object.keys(pages).length
   requireValue(navigation && typeof navigation === 'object' && !Array.isArray(navigation) &&
-    (!headless || Object.keys(navigation).length === 0) &&
-    (navigation.mount === undefined || /^[A-Za-z][A-Za-z0-9]{0,127}$/.test(navigation.mount)),
-  '请检查 navigation.mount，纯后端插件须设置 navigation 为 {}')
+    (!headless || Object.keys(navigation).length === 0),
+  'navigation 须为对象，纯后端插件须设置 navigation 为 {}')
+  requireValue(navigation.mount === undefined, '插件菜单统一归入「插件」目录，请移除 navigation.mount')
   const directories = navigation.directories ?? {}
   requireValue(typeof directories === 'object' && !Array.isArray(directories) && Object.keys(directories).length <= 32,
     'navigation.directories 最多登记 32 个目录')

@@ -35,3 +35,8 @@ export interface MenuFormProps {
   menus: MenuItem[]
   dictionaryOptions: MenuDictionaryOptions
 }
+
+/** 插件目录和页面使用独立路由，纯后端操作只登记权限码。 */
+export function isPluginMenu(menu?: MenuItem) {
+  return !!(menu?.path?.startsWith('/plugins/') || menu?.perms?.startsWith('plugin:'))
+}
