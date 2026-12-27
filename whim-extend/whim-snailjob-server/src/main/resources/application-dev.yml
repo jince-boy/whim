@@ -1,0 +1,9 @@
+spring:
+  config:
+    activate:
+      on-profile: "dev & !prod"
+  datasource:
+    url: jdbc:mysql://${WHIM_SNAIL_DB_HOST:${MYSQL_HOST:127.0.0.1}}:${WHIM_SNAIL_DB_PORT:${MYSQL_PORT:3306}}/${WHIM_SNAIL_DB_NAME:whim_snail_job}?useUnicode=true&characterEncoding=utf8&sslMode=${WHIM_SNAIL_DB_SSL_MODE:${MYSQL_SSL_MODE:REQUIRED}}&serverTimezone=UTC
+    username: ${WHIM_SNAIL_DB_USER:${MYSQL_USER:root}}
+    password: ${WHIM_SNAIL_DB_PASSWORD:${MYSQL_PASSWORD:root}}
+

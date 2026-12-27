@@ -8,6 +8,7 @@ WORKDIR /workspace
 
 COPY pom.xml ./
 COPY whim-framework ./whim-framework
+COPY whim-extend ./whim-extend
 COPY whim-modules ./whim-modules
 COPY whim-start ./whim-start
 

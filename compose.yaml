@@ -24,6 +24,11 @@ services:
       SPRING_PROFILES_ACTIVE: prod
       SERVER_PORT: "8089"
       WHIM_PLUGIN_ENABLED: "${WHIM_PLUGIN_ENABLED:-true}"
+      WHIM_SNAIL_ENABLED: "${WHIM_SNAIL_ENABLED:-false}"
+      WHIM_SNAIL_NAMESPACE: prod
+      WHIM_SNAIL_SERVER_HOST: "${WHIM_SNAIL_SERVER_HOST:-snail-job}"
+      WHIM_SNAIL_CLIENT_HOST: "${WHIM_SNAIL_CLIENT_HOST:-whim-api}"
+      WHIM_SNAIL_TOKEN: "${WHIM_SNAIL_TOKEN:-}"
       WHIM_BAN_SNAPSHOT_SECONDS: "${WHIM_BAN_SNAPSHOT_SECONDS:-30}"
       WHIM_LOGIN_CHALLENGE_SECONDS: "${WHIM_LOGIN_CHALLENGE_SECONDS:-180}"
       WHIM_CAPTCHA_SECONDS: "${WHIM_CAPTCHA_SECONDS:-120}"
@@ -136,6 +141,58 @@ services:
       frontend:
         aliases:
           - whim-api
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  # 仅启用 snail-job 配置时启动调度中心，普通后端部署无需准备调度库。
+  snail-job:
+    profiles: [snail-job]
+    image: whim-snailjob-server:local
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: whim-extend/whim-snailjob-server/Dockerfile
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 45s
+    # 只挂载调度中心自己的凭据目录，处理首次挂载权限后以非特权身份运行。
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        install -d -m 0700 -o 10001 -g 10001 /opt/data/keys/snail-job
+        exec setpriv --reuid=10001 --regid=10001 --clear-groups -- java -jar /app/app.jar
+    volumes:
+      - type: bind
+        source: /opt/data/keys/snail-job
+        target: /opt/data/keys/snail-job
+        bind:
+          create_host_path: true
+    environment:
+      WHIM_SNAIL_DB_HOST: "${WHIM_SNAIL_DB_HOST:-mysql8.2}"
+      WHIM_SNAIL_DB_PORT: "${WHIM_SNAIL_DB_PORT:-3306}"
+      WHIM_SNAIL_DB_NAME: "${WHIM_SNAIL_DB_NAME:-whim_snail_job}"
+      WHIM_SNAIL_DB_USER: "${WHIM_SNAIL_DB_USER:-}"
+      WHIM_SNAIL_DB_PASSWORD: "${WHIM_SNAIL_DB_PASSWORD:-}"
+      WHIM_SNAIL_DB_SSL_MODE: "${WHIM_SNAIL_DB_SSL_MODE:-REQUIRED}"
+      WHIM_SNAIL_PROD_TOKEN: "${WHIM_SNAIL_TOKEN:-}"
+    ports:
+      # 管理控制台只绑定宿主机回环地址，RPC 与执行器回调均走容器网络。
+      - "127.0.0.1:8800:8800"
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/17888 && exec 4<>/dev/tcp/127.0.0.1/8800"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
+    networks:
+      - frontend
+    mem_limit: 1g
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: json-file
       options:

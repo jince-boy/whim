@@ -17,6 +17,7 @@ Whim 是一个前后端分离的管理后台开发框架，基于 Java 25、Spri
 | 目录 | 职责 |
 | --- | --- |
 | [`whim-framework/`](whim-framework/) | 公共组件和 Spring Boot 自动配置，集成 Sa-Token、MyBatis-Plus、Redis 等 |
+| [`whim-extend/`](whim-extend/) | 独立部署的扩展服务，包含可选的 [SnailJob 调度中心](docs/SnailJob定时任务.md) |
 | [`whim-modules/`](whim-modules/) | 业务实现，包含系统管理和插件管理，按业务领域组织服务、实体和数据访问代码 |
 | [`whim-start/`](whim-start/) | Spring Boot 应用入口、控制器、环境配置和 Flyway 数据库迁移 |
 | [`whim-vue/`](whim-vue/) | 管理端，使用 Vue 3、TypeScript、Vite、Pinia 和 Naive UI |
@@ -31,7 +32,7 @@ Whim 是一个前后端分离的管理后台开发框架，基于 Java 25、Spri
 
 ### 1. 启动后端
 
-在 MySQL 中创建空的开发库，默认库名为 `whim`。根据[开发环境配置](whim-start/src/main/resources/application-dev.yml) 设置连接参数。MySQL 连接默认要求 TLS。
+在 MySQL 中创建空的开发库，默认库名为 `whim`。[后端开发配置](whim-start/src/main/resources/application-dev.yml) 和 [SnailJob 开发配置](whim-extend/whim-snailjob-server/src/main/resources/application-dev.yml) 各自提供默认连接，可通过相同的 MySQL 环境变量覆盖，默认要求 TLS。启用调度中心时另建空库 `whim_snail_job`，按 [SnailJob 启动说明](docs/SnailJob定时任务.md) 登录控制台。
 
 | 服务 | 环境变量 |
 | --- | --- |
@@ -66,6 +67,7 @@ pnpm dev
 | 服务 | 初始密码文件 | 首次改密后 |
 | --- | --- | --- |
 | Whim | `/opt/data/keys/whim/initial-admin-1.txt` | 系统自动删除临时密码文件，请用新密码重新登录 |
+| SnailJob | `/opt/data/keys/snail-job/initial-admin.txt` | 请手动删除该文件 |
 
 已完成初始化的账号沿用现有密码。升级时仍未改密的账号，请将原有的临时密码文件移到新目录，重启不会补发密码。
 

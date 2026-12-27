@@ -1,0 +1,42 @@
+server:
+  port: 8800
+  servlet:
+    context-path: /snail-job
+  shutdown: graceful
+
+spring:
+  application:
+    name: whim-snailjob-server
+  profiles:
+    active: '@profiles_active@'
+  web:
+    resources:
+      static-locations: classpath:admin/
+  flyway:
+    locations: classpath:db/snailjob
+    baseline-on-migrate: false
+    clean-disabled: true
+    validate-migration-naming: true
+    fail-on-missing-locations: true
+
+# 仅供独立调度库首次初始化，令牌缺省时按环境随机生成，可在控制台执行器组查看。
+whim:
+  snailjob:
+    initial-password-file: /opt/data/keys/snail-job/initial-admin.txt
+    dev-token: ${WHIM_SNAIL_DEV_TOKEN:${random.uuid}}
+    prod-token: ${WHIM_SNAIL_PROD_TOKEN:${random.uuid}}
+
+# 仅应用于 SnailJob 官方表结构，不加载 Whim 的业务持久化配置。
+mybatis-plus:
+  type-aliases-package: com.aizuda.snailjob.template.datasource.persistence.po
+  global-config:
+    db-config:
+      where-strategy: NOT_EMPTY
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+snail-job:
+  server-port: ${WHIM_SNAIL_SERVER_PORT:17888}
+  server-token: ${WHIM_SNAIL_SERVER_TOKEN:${random.uuid}}
+  rpc-type: grpc
+  log-storage: 7

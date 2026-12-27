@@ -20,6 +20,7 @@
 
     <modules>
         <module>whim-framework</module>
+        <module>whim-extend</module>
         <module>whim-start</module>
         <module>whim-modules</module>
     </modules>
@@ -42,6 +43,7 @@
         <lock4j.version>2.2.7</lock4j.version>
         <sa-token-version>1.46.0</sa-token-version>
         <mybatis-plus-version>3.5.15</mybatis-plus-version>
+        <snail-job.version>2.0.2</snail-job.version>
         <p6spy.version>2.0.0</p6spy.version>
         <minio.version>9.0.3</minio.version>
         <okhttp.version>5.3.2</okhttp.version>
@@ -56,6 +58,27 @@
 
     <dependencyManagement>
         <dependencies>
+            <!-- 调度中心与业务执行器使用同一版本的通信协议。 -->
+            <dependency>
+                <groupId>com.aizuda</groupId>
+                <artifactId>snail-job-server-starter</artifactId>
+                <version>${snail-job.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.aizuda</groupId>
+                <artifactId>snail-job-client-starter</artifactId>
+                <version>${snail-job.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.aizuda</groupId>
+                <artifactId>snail-job-client-job-core</artifactId>
+                <version>${snail-job.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.whim</groupId>
+                <artifactId>whim-snailjob</artifactId>
+                <version>${revision}</version>
+            </dependency>
             <dependency>
                 <groupId>com.github.oshi</groupId>
                 <artifactId>oshi-core-ffm</artifactId>

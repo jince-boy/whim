@@ -27,6 +27,7 @@
         <module>whim-captcha</module>
         <module>whim-satoken</module>
         <module>whim-sse</module>
+        <module>whim-snailjob</module>
         <module>whim-mybatisplus</module>
     </modules>
 </project>

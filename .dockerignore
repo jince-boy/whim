@@ -3,6 +3,8 @@
 !pom.xml
 !whim-framework/
 !whim-framework/**
+!whim-extend/
+!whim-extend/**
 !whim-modules/
 !whim-modules/**
 !whim-start/

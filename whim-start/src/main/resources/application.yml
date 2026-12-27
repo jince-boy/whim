@@ -7,6 +7,21 @@ server:
       # 本机 Vite 使用回环连接；容器部署仅信任前端代理的固定地址。
       internal-proxies: ${WHIM_TRUSTED_PROXY_ADDRESSES:127.0.0.1/32,::1/128}
 
+# 默认关闭分布式调度，本地采样和插件调度仍由 Spring 执行。
+snail-job:
+  enabled: ${WHIM_SNAIL_ENABLED:false}
+  namespace: ${WHIM_SNAIL_NAMESPACE:${spring.profiles.active}}
+  group: ${WHIM_SNAIL_GROUP:whim}
+  token: ${WHIM_SNAIL_TOKEN:}
+  server:
+    host: ${WHIM_SNAIL_SERVER_HOST:127.0.0.1}
+    port: ${WHIM_SNAIL_SERVER_PORT:17888}
+  openapi:
+    port: ${WHIM_SNAIL_WEB_PORT:8800}
+  # 调度中心须能回连此地址，多网卡或跨容器网络时显式指定。
+  host: ${WHIM_SNAIL_CLIENT_HOST:}
+  port: ${WHIM_SNAIL_CLIENT_PORT:17889}
+
 # 文件存储：由 whim-file 自动绑定和校验，业务模块直接使用
 file:
   storage:

@@ -1,0 +1,10 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="SnailJob 调度中心" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot">
+    <module name="whim-snailjob-server" />
+    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$" />
+    <option name="SPRING_BOOT_MAIN_CLASS" value="com.whim.snailjob.server.WhimSnailJobServerApplication" />
+    <method v="2">
+      <option name="Make" enabled="false" />
+    </method>
+  </configuration>
+</component>
