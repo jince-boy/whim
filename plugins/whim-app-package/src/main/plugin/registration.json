@@ -1,0 +1,89 @@
+{
+  "pages": {
+    "releases": {
+      "entry": "frontend/index.js",
+      "title": "软件包管理",
+      "icon": "package",
+      "permission": "page",
+      "operations": [
+        "page",
+        "applications",
+        "addApp",
+        "updateApp",
+        "add",
+        "update",
+        "publish",
+        "withdraw",
+        "delete",
+        "expand"
+      ]
+    }
+  },
+  "operations": {
+    "page": {
+      "title": "查询版本",
+      "method": "GET",
+      "path": "/release/page"
+    },
+    "applications": {
+      "title": "查看应用目录",
+      "method": "GET",
+      "path": "/application/list"
+    },
+    "addApp": {
+      "title": "新增应用",
+      "method": "POST",
+      "path": "/application/add"
+    },
+    "updateApp": {
+      "title": "修改应用名称",
+      "method": "POST",
+      "path": "/application/update"
+    },
+    "add": {
+      "title": "新增草稿",
+      "method": "POST",
+      "path": "/release/add",
+      "transport": "optionalUpload"
+    },
+    "update": {
+      "title": "修改草稿",
+      "method": "POST",
+      "path": "/release/update",
+      "transport": "optionalUpload"
+    },
+    "publish": {
+      "title": "上架版本",
+      "method": "POST",
+      "path": "/release/publish"
+    },
+    "withdraw": {
+      "title": "下架版本",
+      "method": "POST",
+      "path": "/release/withdraw"
+    },
+    "delete": {
+      "title": "删除版本",
+      "method": "POST",
+      "path": "/release/delete"
+    },
+    "expand": {
+      "title": "扩大灰度范围",
+      "method": "POST",
+      "path": "/release/expand"
+    },
+    "checkUpdate": {
+      "title": "检查更新",
+      "method": "GET",
+      "path": "/release/checkUpdate",
+      "transport": "publicQuery"
+    },
+    "download": {
+      "title": "下载软件包",
+      "method": "GET",
+      "path": "/release/download",
+      "transport": "publicDownload"
+    }
+  },
+  "navigation": {}
+}

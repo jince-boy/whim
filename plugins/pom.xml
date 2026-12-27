@@ -13,7 +13,7 @@
     <description>本地插件工作区，共用仓库 SDK、编译和归档配置</description>
 
     <modules>
-        <!-- 由 whim create 登记本地开发工程，不扫描其他目录或安装包。 -->
+        <module>whim-app-package</module>
     </modules>
 
     <properties>

@@ -1,0 +1,24 @@
+{
+  "generateClient": true,
+  "navigation": {},
+  "pages": {
+    "releases": {
+      "entry": "frontend/index.js", "title": "软件包管理", "icon": "package", "permission": "page",
+      "operations": ["page", "applications", "addApp", "updateApp", "add", "update", "publish", "withdraw", "delete", "expand"]
+    }
+  },
+  "operations": {
+    "page": { "title": "查询版本" },
+    "applications": { "title": "查看应用目录" },
+    "addApp": { "title": "新增应用" },
+    "updateApp": { "title": "修改应用名称" },
+    "add": { "title": "新增草稿", "transport": "optionalUpload" },
+    "update": { "title": "修改草稿", "transport": "optionalUpload" },
+    "publish": { "title": "上架版本" },
+    "withdraw": { "title": "下架版本" },
+    "delete": { "title": "删除版本" },
+    "expand": { "title": "扩大灰度范围" },
+    "checkUpdate": { "title": "检查更新", "handler": "ReleaseController.checkUpdate", "transport": "publicQuery" },
+    "download": { "title": "下载软件包", "handler": "ReleaseController.getDownload", "transport": "publicDownload" }
+  }
+}

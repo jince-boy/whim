@@ -1,0 +1,13 @@
+{
+  "pluginId": "appPackage",
+  "name": "whim-软件包管理",
+  "version": "${project.version}",
+  "icon": "package",
+  "compatibility": { "apiVersion": "1.0.0" },
+  "backendEntry": "com.whim.plugins.apppackage.AppPackagePlugin",
+  "capabilities": {
+    "files.upload": { "required": true, "reason": "按宿主的上传设置保存管理员上传的安装文件" },
+    "plugin.public": { "required": true, "reason": "允许客户端匿名检查各应用已上架版本，获取更新说明和下载地址" },
+    "files.download": { "required": true, "reason": "按应用、平台、渠道和灰度范围公开分发已上架的本地安装包" }
+  }
+}
