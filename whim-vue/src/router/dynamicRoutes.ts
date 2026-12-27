@@ -2,6 +2,7 @@ import { defineComponent, h, type Component } from 'vue'
 import type { LocationQueryRaw, RouteLocationRaw, RouteRecordRaw } from 'vue-router'
 import { MenuType, type HomeRoute, type UserMenu } from '@/stores/modules/permission/types'
 import type { BreadcrumbItem, NavigationNode } from '@/types/navigation'
+import { isMenuHttpUrl } from '@/utils/menu'
 
 // 按菜单填写的文件路径加载业务页面，账号入口和异常页由固定路由加载。
 const pageLoaders = import.meta.glob<{ default: Component }>([
@@ -71,9 +72,15 @@ export function buildNavigation(
         if (ids.has(id)) throw new Error('菜单节点重复，请检查菜单配置')
         ids.add(id)
         const external = menu.menuType === MenuType.EXTERNAL
-        const key = external ? `external:${id}` : menu.routeName
+        const iframe = menu.menuType === MenuType.IFRAME
+        // 每个内嵌菜单都有独立标签，修改目标网址时仍使用同一条站内路由。
+        const key = iframe ? `Iframe-${id}` : external ? `external:${id}` : menu.routeName
         if (!key || !menu.path) throw new Error('菜单缺少路由名称或地址')
-        const path = external || menu.path.startsWith('/') ? menu.path : `/${menu.path}`
+        const path = iframe
+          ? `/iframe/${id}`
+          : external || menu.path.startsWith('/')
+            ? menu.path
+            : `/${menu.path}`
         if (names.has(key)) throw new Error('菜单路由名称重复')
         names.add(key)
         if (!external) {
@@ -89,12 +96,16 @@ export function buildNavigation(
           ? resolveNodes(menu.children ?? [], breadcrumbs, visible ? key : visibleParentKey)
           : []
         // 兼容数据库已有的首页组件标识。
-        const configuredPath = menu.component?.replace(/\.vue$/, '')
+        const configuredPath = iframe
+          ? 'common/iframe/index'
+          : menu.component?.replace(/\.vue$/, '')
         const componentPath =
           configuredPath === 'layout/default/index' ? 'home/index' : configuredPath
         const loader = componentPath ? pageLoaders[`/src/views/${componentPath}.vue`] : undefined
+        // 内嵌地址只取自已授权的菜单，避免通过浏览器查询参数替换页面内容。
+        const frameSrc = iframe && isMenuHttpUrl(menu.path) ? menu.path : undefined
         const query: LocationQueryRaw = Object.create(null)
-        new URLSearchParams(menu.param || '').forEach((value, name) => {
+        new URLSearchParams(iframe ? '' : menu.param || '').forEach((value, name) => {
           const previous = query[name]
           query[name] =
             previous === undefined
@@ -137,7 +148,13 @@ export function buildNavigation(
         const pathKey = path.toLowerCase()
         if (!menusByPath.has(pathKey))
           menusByPath.set(pathKey, { id, path, viewPath: directory ? undefined : viewPath, target })
-        const signature = JSON.stringify([path, meta, directory, directory ? target : viewPath])
+        const signature = JSON.stringify([
+          path,
+          meta,
+          directory,
+          directory ? target : viewPath,
+          frameSrc,
+        ])
         const previous = previousByName.get(key)
         const sameMenu = previous?.menuId === id ? previous : undefined
         if (sameMenu?.signature === signature) {
@@ -164,7 +181,7 @@ export function buildNavigation(
             signature,
             viewPath,
             component: component ?? createPageComponent(key, loader),
-            props: true,
+            props: iframe ? { frameSrc, frameTitle: menu.menuName } : true,
             meta,
           })
         }

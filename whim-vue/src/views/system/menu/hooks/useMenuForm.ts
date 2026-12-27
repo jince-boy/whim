@@ -26,6 +26,7 @@ export function useMenuForm(props: MenuFormProps) {
   }
   const formModel = ref<MenuSave>({ ...defaults })
   const isPage = computed(() => formModel.value.menuType === MenuType.MENU)
+  const isIframe = computed(() => formModel.value.menuType === MenuType.IFRAME)
   const isButton = computed(() => formModel.value.menuType === MenuType.BUTTON)
   const isExternal = computed(() => formModel.value.menuType === MenuType.EXTERNAL)
   const semanticsLocked = computed(() => props.initialModel?.builtIn === 1)
@@ -83,8 +84,10 @@ export function useMenuForm(props: MenuFormProps) {
     const internal = type === MenuType.DIRECTORY || type === MenuType.MENU
     const wasInternal = previous === MenuType.DIRECTORY || previous === MenuType.MENU
     if (!internal) formModel.value.routeName = null
-    if (!internal || !wasInternal) formModel.value.path = type === MenuType.BUTTON ? null : ''
-    if (type === MenuType.DIRECTORY || type === MenuType.EXTERNAL) formModel.value.perms = null
+    // 外链和 iframe 共用网址，切换打开方式时保留已填写的地址。
+    if (type === MenuType.BUTTON) formModel.value.path = null
+    else if (internal !== wasInternal || previous === MenuType.BUTTON) formModel.value.path = ''
+    if (type !== MenuType.MENU && type !== MenuType.BUTTON) formModel.value.perms = null
     if (type !== MenuType.MENU) {
       formModel.value.component = null
       formModel.value.param = null
@@ -129,6 +132,7 @@ export function useMenuForm(props: MenuFormProps) {
     typeLockReason,
     statusLockReason,
     isPage,
+    isIframe,
     isButton,
     isExternal,
     changeType,

@@ -15,7 +15,8 @@ public enum SysMenuType {
     DIRECTORY(1, "目录"),
     PAGE(2, "页面"),
     BUTTON(3, "按钮"),
-    EXTERNAL_LINK(4, "外链");
+    EXTERNAL_LINK(4, "外链"),
+    IFRAME(5, "iframe");
 
     private final Integer code;
     private final String description;

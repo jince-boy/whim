@@ -28,17 +28,17 @@ public class SysMenuSaveDTO {
     @Size(max = 64, message = "菜单名称不能超过64个字符")
     private String menuName;
 
-    /** 类型：1目录、2页面、3按钮、4外链。 */
+    /** 类型：1目录、2页面、3按钮、4外链、5内嵌页面。 */
     @NotNull(message = "菜单类型不能为空")
     @Min(value = 1, message = "菜单类型无效")
-    @Max(value = 4, message = "菜单类型无效")
+    @Max(value = 5, message = "菜单类型无效")
     private Integer menuType;
 
     /** 目录和页面的唯一路由名称。 */
     @Size(max = 128, message = "路由名称不能超过128个字符")
     private String routeName;
 
-    /** 前端路由路径或外链地址，格式由前端校验。 */
+    /** 前端路由路径、外链地址或 iframe 内嵌地址。 */
     @Size(max = 255, message = "路由地址不能超过255个字符")
     private String path;
 

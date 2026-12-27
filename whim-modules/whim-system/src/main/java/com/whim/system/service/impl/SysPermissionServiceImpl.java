@@ -34,6 +34,8 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -436,6 +438,21 @@ public class SysPermissionServiceImpl extends ServiceImpl<SysPermissionMapper, S
         permission.setRouteName(directory || page ? StringUtils.trimToNull(permission.getRouteName()) : null);
         permission.setPath(button ? null : StringUtils.trimToNull(permission.getPath()));
         permission.setComponent(page ? StringUtils.trimToNull(permission.getComponent()) : null);
+        // 内嵌页面只保存目标网址，站内路由由前端根据菜单 ID 生成。
+        if (SysMenuType.IFRAME.getCode().equals(permission.getMenuType())) {
+            if (permission.getPath() == null) {
+                throw new ServiceException("请输入内嵌地址");
+            }
+            try {
+                URI address = new URI(permission.getPath());
+                if (!("http".equalsIgnoreCase(address.getScheme()) || "https".equalsIgnoreCase(address.getScheme()))
+                        || address.getHost() == null || address.getRawUserInfo() != null || address.getPort() > 65535) {
+                    throw new ServiceException("内嵌地址须为不含账号密码的 HTTP 或 HTTPS 网址");
+                }
+            } catch (URISyntaxException exception) {
+                throw new ServiceException("内嵌地址格式无效");
+            }
+        }
         if (!page) {
             permission.setParam(null);
             permission.setIsCache(0);

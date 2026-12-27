@@ -15,6 +15,17 @@ export type SafeMenuOption = Omit<MenuOption, 'children'> & {
 
 const { createIcon } = useIcon()
 
+/** 外链和内嵌地址只允许不含账号密码的 HTTP 或 HTTPS 网址。 */
+export function isMenuHttpUrl(value?: string | null): value is string {
+  if (!value || !/^https?:\/\/[^/\s?#]+/i.test(value) || /[\s\\]/.test(value)) return false
+  try {
+    const address = new URL(value)
+    return !address.username && !address.password
+  } catch {
+    return false
+  }
+}
+
 /** 仅负责将已解析导航转成菜单组件选项，所有入口共享同一导航目标。 */
 export function buildNavigationMenus(nodes: NavigationNode[]): SafeMenuOption[] {
   return nodes.map((node) => ({

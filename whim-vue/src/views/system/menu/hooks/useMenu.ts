@@ -71,7 +71,7 @@ export function useMenu() {
         render: (row) => renderDictionaryTag(dictionary.getDictData('sys_menu_type', row.menuType)),
       },
       {
-        title: '路由地址',
+        title: '菜单地址',
         key: 'path',
         ellipsis: { tooltip: true },
         render: (row) => row.path || '—',

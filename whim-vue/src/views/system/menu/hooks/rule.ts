@@ -1,5 +1,6 @@
 import type { Ref } from 'vue'
 import type { FormRules } from 'naive-ui'
+import { isMenuHttpUrl } from '@/utils/menu'
 import { MenuType, type MenuSave } from './types'
 
 /** 校验当前菜单类型的输入及父级选择，唯一性和并发修改由后端校验。 */
@@ -15,7 +16,13 @@ export function createMenuRules(
     menuType: [
       {
         type: 'enum',
-        enum: [MenuType.DIRECTORY, MenuType.MENU, MenuType.BUTTON, MenuType.EXTERNAL],
+        enum: [
+          MenuType.DIRECTORY,
+          MenuType.MENU,
+          MenuType.BUTTON,
+          MenuType.EXTERNAL,
+          MenuType.IFRAME,
+        ],
         required: true,
         message: '请选择菜单类型',
         trigger: 'change',
@@ -55,25 +62,21 @@ export function createMenuRules(
         validator: () => {
           if (model.value.menuType === MenuType.BUTTON) return true
           const path = model.value.path?.trim()
-          if (!path || path.length > 255) return false
-          if (model.value.menuType !== MenuType.EXTERNAL) {
-            return /^\/(?:[A-Za-z][A-Za-z0-9]*|:[a-z][A-Za-z0-9]*)(?:\/(?:[A-Za-z][A-Za-z0-9]*|:[a-z][A-Za-z0-9]*))*$/.test(
-              path,
-            )
-          }
-          try {
-            const address = new URL(path)
+          if (!path || path.length > 255) return new Error('请填写菜单地址，最多255个字符')
+          if (
+            model.value.menuType === MenuType.IFRAME ||
+            model.value.menuType === MenuType.EXTERNAL
+          ) {
             return (
-              ['http:', 'https:'].includes(address.protocol) &&
-              !address.username &&
-              !address.password
+              isMenuHttpUrl(path) || new Error('请输入有效的 HTTP 或 HTTPS 地址，不能包含账号密码')
             )
-          } catch {
-            return false
           }
+          return (
+            /^\/(?:[A-Za-z][A-Za-z0-9]*|:[a-z][A-Za-z0-9]*)(?:\/(?:[A-Za-z][A-Za-z0-9]*|:[a-z][A-Za-z0-9]*))*$/.test(
+              path,
+            ) || new Error('路由须以 / 开头，路径段使用字母数字或 :参数名')
+          )
         },
-        message:
-          '路由须以 / 开头，路径段使用字母数字或 :参数名；外链须为有效的 HTTP 或 HTTPS 地址，最多255个字符',
         trigger: 'blur',
       },
     ],

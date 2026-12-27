@@ -22,11 +22,11 @@ public class SysMenuVO {
     private Long parentId;
     /** 菜单名称。 */
     private String menuName;
-    /** 类型：1目录、2页面、3按钮、4外链。 */
+    /** 类型：1目录、2页面、3按钮、4外链、5内嵌页面。 */
     private Integer menuType;
     /** 路由名称。 */
     private String routeName;
-    /** 路由地址或外链。 */
+    /** 前端路由路径、外链地址或 iframe 内嵌地址。 */
     private String path;
     /** 页面组件路径。 */
     private String component;

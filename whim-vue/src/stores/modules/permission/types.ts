@@ -7,6 +7,7 @@ export enum MenuType {
   MENU = 2,
   BUTTON = 3,
   EXTERNAL = 4,
+  IFRAME = 5,
 }
 
 /** 当前用户菜单接口中的导航字段，独立于菜单管理页面。 */

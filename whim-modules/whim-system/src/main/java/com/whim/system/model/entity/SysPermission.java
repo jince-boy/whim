@@ -59,12 +59,12 @@ public class SysPermission extends BaseEntity implements Serializable {
     private Long parentId;
 
     /**
-     * 类型(1-目录 2-菜单 3-按钮 4-外链)
+     * 类型(1-目录 2-菜单 3-按钮 4-外链 5-内嵌页面)
      */
     private Integer menuType;
 
     /**
-     * 前端路由路径
+     * 前端路由路径、外链地址或 iframe 内嵌地址
      */
     @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String path;

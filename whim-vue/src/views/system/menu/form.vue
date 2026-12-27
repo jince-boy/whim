@@ -6,7 +6,7 @@ import IconPicker from '@/components/iconPicker/IconPicker.vue'
 const props = defineProps<MenuFormProps>()
 const {
   formRef, formModel, rules, parentOptions,
-  semanticsLocked, typeLockReason, statusLockReason, isPage, isButton, isExternal,
+  semanticsLocked, typeLockReason, statusLockReason, isPage, isIframe, isButton, isExternal,
   changeType,
 } = useMenuForm(props)
 
@@ -44,11 +44,14 @@ defineExpose({ formRef, formModel })
       <n-form-item-gi v-if="!isButton" label="菜单图标" path="icon" :span="24">
         <IconPicker v-model="formModel.icon" />
       </n-form-item-gi>
-      <n-form-item-gi v-if="!isButton && !isExternal" label="路由名称" path="routeName" span="24 560:12">
+      <n-form-item-gi v-if="!isButton && !isExternal && !isIframe" label="路由名称" path="routeName" span="24 560:12">
         <n-input v-model:value="formModel.routeName" placeholder="例如 SysMenu，须以字母开头" :maxlength="128" />
       </n-form-item-gi>
-      <n-form-item-gi v-if="!isButton" :label="isExternal ? '外链地址' : '路由地址'" path="path" :span="isExternal ? 24 : '24 560:12'">
-        <n-input v-model:value="formModel.path" :placeholder="isExternal ? 'https://example.com' : '例如 /system/menu'" :maxlength="255" />
+      <n-form-item-gi v-if="isIframe || isExternal" :label="isIframe ? '内嵌地址' : '外链地址'" path="path" :span="24">
+        <n-input v-model:value="formModel.path" placeholder="请输入完整的 HTTP 或 HTTPS 地址" :maxlength="255" clearable />
+      </n-form-item-gi>
+      <n-form-item-gi v-else-if="!isButton" label="路由地址" path="path" span="24 560:12">
+        <n-input v-model:value="formModel.path" placeholder="例如 /system/menu" :maxlength="255" />
       </n-form-item-gi>
       <n-form-item-gi v-if="isPage" label="页面组件" path="component" :span="24">
         <n-input v-model:value="formModel.component" placeholder="相对于 src/views 的路径，例如 system/user/UserList" :maxlength="255" clearable />
