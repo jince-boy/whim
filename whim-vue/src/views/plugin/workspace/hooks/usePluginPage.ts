@@ -97,6 +97,10 @@ export function usePluginPage(props: { pluginId: string; pageKey: string; worksp
     if (!element || controller.signal.aborted) return
     loading.value = true
     const workspace = props.workspace
+    // 已运行的宿主仍负责安装、授权及版本核验。联调管理端仅替换本次验包的同摘要前端。
+    const localPage = location.origin === 'http://localhost:5173' &&
+      workspace.revision === import.meta.env.VITE_WHIM_DEV_DIGEST &&
+      workspace.resourceBase === '/pluginPublic/assets/' + workspace.revision + '/'
     try {
       mountedPage = mountPluginPage(element, {
         pluginId: props.pluginId,
@@ -104,7 +108,7 @@ export function usePluginPage(props: { pluginId: string; pageKey: string; worksp
         onReady: () => { loading.value = false },
         digest: workspace.revision,
         apiBase: import.meta.env.VITE_API_BASE_URL,
-        resourceBase: workspace.resourceBase,
+        resourceBase: localPage ? 'http://127.0.0.1:5174/' : workspace.resourceBase,
         render: component => { nativePage.value = component },
         notify: (level, content) => message[level](workspace.name + ' · ' + content),
         confirm: (content, signal) => new Promise<boolean>((resolve) => {

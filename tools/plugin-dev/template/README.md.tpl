@@ -12,7 +12,7 @@ node whim check __DIRECTORY__
 node whim build __DIRECTORY__
 ```
 
-`build` 的输出在本插件 `target/` 下，包含 ZIP 和对应的 SHA-256。联调前填写本插件 `.whim/dev.env` 中的独立开发库信息。启动时会执行 Flyway。
+`build` 的输出在本插件 `target/` 下，包含 ZIP 和对应的 SHA-256。联调时优先复用本机后端，未启动时沿用宿主 dev 配置并执行 Flyway。需要覆盖配置时可编辑本插件的 `.whim/dev.env`。
 
 ```sh
 node whim dev __DIRECTORY__

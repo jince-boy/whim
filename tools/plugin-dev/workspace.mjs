@@ -114,7 +114,7 @@ export async function uninstallProject([name, ...options]) {
 }
 
 // 从受版本管理的源码构建 SDK 和联调管理端，输入未变时复用本地构建结果。
-export function prepareFrontend(run, offline, admin) {
+export function prepareFrontend(run, offline) {
   if (!existsSync(join(vue, 'node_modules/vite/bin/vite.js')) || !existsSync(join(vue, 'node_modules/vue-tsc/bin/vue-tsc.js'))) {
     run('pnpm', ['install', '--frozen-lockfile', ...(offline ? ['--offline'] : [])], vue)
   }
@@ -136,12 +136,17 @@ export function prepareFrontend(run, offline, admin) {
     run(process.execPath, ['packages/plugin-sdk/scripts/build.mjs'], vue)
     writeFileSync(stamp, version)
   }
-  if (!admin) return
+  return version
+}
+
+// 复用普通宿主时，只有本次验包通过且已安装的同摘要版本可使用本机 Vue 入口。
+export function prepareAdmin(run, frontendVersion, developmentDigest) {
+  const version = frontendVersion + ':' + developmentDigest
   const marker = join(vue, 'target/plugin-admin.sha256')
   if (existsSync(marker) && read(marker) === version && existsSync(join(vue, 'target/plugin-admin/index.html'))) return
   // 仅在本次构建进程内补足必填文案，保留开发者已有的 .env 和生产构建目录。
   const defaults = parseEnv(read(join(vue, '.env.example')))
-  const env = { VITE_API_BASE_URL: '/api' }
+  const env = { VITE_API_BASE_URL: '/api', VITE_WHIM_DEV_DIGEST: developmentDigest }
   for (const key of ['VITE_APP_TITLE', 'VITE_APP_DESCRIPTION', 'VITE_APP_COPYRIGHT']) {
     env[key] = process.env[key] ?? defaults[key]
   }

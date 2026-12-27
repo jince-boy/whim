@@ -480,16 +480,17 @@ async function runWorkspace() {
   if (!workspace.openProject(command, args, init)) return
   if (command === 'page') addPage(args[1])
   const settings = command === 'dev' ? localSettings() : undefined
-  if (settings) await checkLocal(settings, debug)
   const headless = !Object.keys(json(projectFile).pages ?? {}).length
+  if (settings) await checkLocal(settings, debug, headless)
+  let frontendVersion
   if (!process.env.WHIM_REBUILD_LOCAL) {
-    if (settings || !headless) workspace.prepareFrontend(run, offline, !!settings)
+    if (settings || !headless) frontendVersion = workspace.prepareFrontend(run, offline)
     prepareDependencies()
   }
   if (args.includes('--reuse')) checkExistingArchive()
   else build()
   if (command === 'create') {
-    console.log('已准备好 IDEA 工程。在 .whim/dev.env 填写独立开发库配置后执行 node whim dev ' + args[0])
+    console.log('工程已就绪，执行 node whim dev ' + args[0] + ' 开始联调')
   }
   if (!['build', 'dev'].includes(command)) return
   const jar = workspace.getHostJar(getPlatform().hostVersion, run, offline)
@@ -498,6 +499,7 @@ async function runWorkspace() {
   run(java, ['-jar', jar, '--plugin-runner', path, hash, '--inspect'])
   console.log('宿主验包通过')
   if (settings) {
+    workspace.prepareAdmin(run, frontendVersion, settings.attached && !headless ? hash : '')
     await serve({ adminRoot: workspace.adminRoot, java, jar, hash, settings,
       debug, headless, zip: archive(), sdkDist: workspace.sdkDist, rebuild: [join(here, 'whim-plugin.mjs'), 'build',
         basename(process.cwd()), ...(offline ? ['--offline'] : [])] })
