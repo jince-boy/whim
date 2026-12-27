@@ -20,6 +20,9 @@ export function usePluginInstall(
   onScopeDispose(() => lifetime.abort())
 
   const file = computed(() => source.value instanceof File ? source.value : undefined)
+  // 接口按文件名返回脚本映射，展示时按版本号排序，避免 V10 排在 V2 前面。
+  const migrations = computed(() => Object.entries(preview.value?.migrations ?? {})
+    .sort(([left], [right]) => left.localeCompare(right, 'en', { numeric: true })))
   const plugin = computed(() => {
     const current = source.value
     return current && current !== 'local' && !(current instanceof File) ? current : undefined
@@ -79,5 +82,5 @@ export function usePluginInstall(
     }
   }
 
-  return { visible, preview, inspecting, file, plugin, phase, error, acceptRisk, canInstall, install }
+  return { visible, preview, migrations, inspecting, file, plugin, phase, error, acceptRisk, canInstall, install }
 }
