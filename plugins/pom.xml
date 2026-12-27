@@ -14,7 +14,6 @@
 
     <modules>
         <!-- 由 whim create 登记本地开发工程，不扫描其他目录或安装包。 -->
-        <module>test</module>
     </modules>
 
     <properties>
