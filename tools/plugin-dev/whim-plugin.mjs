@@ -99,7 +99,6 @@ function maven(...goals) {
 
 function checkId(id) {
   requireValue(typeof id === 'string' && idPattern.test(id), '请使用小写字母开头、最多 64 位的字母数字插件标识')
-  requireValue(id !== 'appPackage' && !id.startsWith('whim'), '插件标识 ' + id + ' 由官方保留，请使用自己的标识')
 }
 
 function install() {

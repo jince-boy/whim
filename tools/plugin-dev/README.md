@@ -13,6 +13,8 @@ node whim create <名称>
 
 创建命令会生成空白页面、Spring 入口、页面访问权限和项目说明。插件工程在 `plugins/<名称>/`，新模块登记到 `plugins/pom.xml`。项目不会扫描已有 ZIP 或将示例目录加入 Maven。已存在的同名目录和同标识插件不会被覆盖。
 
+官方工程名、ZIP 文件名、插件清单的 `name` 和市场名称约定以 `whim-` 开头。菜单标题独立配置，例如 `whim-app-package` 在市场展示为「whim-软件包管理」，菜单为「软件包管理」。工程改名时保留已发布的 `pluginId`，以维持权限、数据和客户端地址的兼容性。第三方也可以使用该前缀，宿主只通过实际安装渠道判断来源。
+
 **不用发布 Whim SDK。** Java 工程继承 [plugins/pom.xml](../../plugins/pom.xml)，通过 Maven 直接引用仓库里的 [Java SDK](../../whim-framework/whim-plugin-sdk/README.md)。前端以 `file:` 依赖关联 [Vue SDK](../../whim-vue/packages/plugin-sdk/README.md)，工具先在本地生成该包导出的 JS、样式和类型声明。Maven、pnpm 和 npm 仍需解析第三方依赖。首次构建需要可用的依赖源，缓存齐全时可追加 `--offline`。
 
 ## 在 IDEA 中开发

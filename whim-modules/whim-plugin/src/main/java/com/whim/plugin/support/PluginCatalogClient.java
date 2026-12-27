@@ -25,8 +25,6 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -46,30 +44,8 @@ public class PluginCatalogClient {
     private final JsonMapper mapper;
     private final RestClient client = RestClientUtils.createRestClient(HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(2)).followRedirects(HttpClient.Redirect.NEVER).build(), Duration.ofSeconds(4));
-    private final Set<String> reservedIds = ConcurrentHashMap.newKeySet();
     private final RestClient downloads = RestClientUtils.createRestClient(HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build(), Duration.ofSeconds(60));
-
-    /**
-     * 读取宿主指定的官方仓库。来源一经安装即固定，不再随清单变化。
-     *
-     * @return 校验后的清单
-     */
-    public PluginMarketVO refreshCatalog() {
-        PluginMarketVO market = getRepositoryCatalog();
-        market.getPlugins().forEach(item -> reservedIds.add(item.getPluginId()));
-        return market;
-    }
-
-    /**
-     * 本地安装不依赖网络。保留历史官方标识及官方命名空间。
-     *
-     * @param pluginId 包内标识
-     * @return 是否为市场专用标识
-     */
-    public boolean isReserved(String pluginId) {
-        return "appPackage".equals(pluginId) || pluginId.startsWith("whim") || reservedIds.contains(pluginId);
-    }
 
     /**
      * 仅下载后端重新核验的清单文件，不接受客户端地址或跳转。
@@ -113,7 +89,7 @@ public class PluginCatalogClient {
      *
      * @return 仓库地址和经校验的版本列表
      */
-    private PluginMarketVO getRepositoryCatalog() {
+    public PluginMarketVO refreshCatalog() {
         String configured = properties.getMarketRepository();
         Matcher repository = REPOSITORY.matcher(configured == null ? "" : configured.strip());
         if (!repository.matches()) {

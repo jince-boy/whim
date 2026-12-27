@@ -168,7 +168,13 @@ export function openProject(command, args, init) {
   if (!lstatSync(plugins).isDirectory()) throw new Error('plugins 必须是仓库内的普通目录')
   if (command === 'create') {
     const key = name.replaceAll('-', '').toLowerCase()
-    if (names.some(existing => existing.replaceAll('-', '').toLowerCase() === key)) throw new Error('已有同标识插件，不能重复创建')
+    // 工程可以改名，已发布的插件仍沿用清单中的标识。
+    for (const existing of names) {
+      checkName(existing)
+      const manifest = join(plugins, existing, 'src/main/plugin/whim-plugin.json')
+      const id = existsSync(manifest) ? JSON.parse(read(manifest)).pluginId : existing.replaceAll('-', '')
+      if (id.toLowerCase() === key) throw new Error('插件标识与已有工程 ' + existing + ' 冲突，不能重复创建')
+    }
     init(directory, name)
     register(name)
     console.log('已登记 plugins/' + name + '，请在 IDEA 重新加载 Maven 项目。依赖准备中，失败可执行 node whim sync ' + name + ' 重试。')

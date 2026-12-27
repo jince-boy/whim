@@ -161,6 +161,7 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
     public PluginPreviewVO getPluginPreview(MultipartFile file) {
         return inspectPackage(file, null, inspection -> {
             InstalledPlugin plugin = inspection.plugin;
+            validateInstallSource(plugin.getPluginId(), plugin.getInstallSource());
             InstalledPlugin current = lambdaQuery().select(InstalledPlugin::getManifest)
                     .eq(InstalledPlugin::getActivePluginId, plugin.getPluginId()).one();
             JsonNode source = inspection.candidate.getManifest();
@@ -316,7 +317,29 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
      */
     @Override
     public Long installMarketPlugin(MarketInstallDTO request) {
+        // 在联网下载前提示本机已有的第三方插件，避免被网络或市场版本错误掩盖。
+        validateInstallSource(request.getPluginId(), "market");
         return inspectPackage(null, request, this::savePackage);
+    }
+
+    /**
+     * 按本机实际安装和数据归属检查标识冲突，同一来源允许安装新版本。
+     *
+     * @param pluginId 插件标识
+     * @param source 本次安装来源
+     */
+    private void validateInstallSource(String pluginId, String source) {
+        InstalledPlugin conflict = baseMapper.getSourceConflict(pluginId, source);
+        if (conflict == null) {
+            return;
+        }
+        String owner = conflict.isOfficial() ? "官方插件" : "第三方插件";
+        String reason = switch (conflict.getDataState()) {
+            case "retained" -> owner + "已卸载，但仍保留业务数据";
+            case "purging" -> owner + "的业务数据正在清理，请稍后重试";
+            case null, default -> "已安装同标识的" + owner + "（" + conflict.getVersion() + "）";
+        };
+        throw new IllegalArgumentException("插件标识「" + pluginId + "」冲突，无法跨来源安装。" + reason);
     }
 
     /**
@@ -446,10 +469,8 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
             transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
             try {
                 transaction.executeWithoutResult(status -> {
-                    // 两个入口共享安装锁，不能用另一渠道的新版本继承原版本的权限、业务表或附件。
-                    if (baseMapper.hasSourceConflict(plugin.getPluginId(), plugin.getInstallSource())) {
-                        throw new IllegalArgumentException("插件来源与已有版本或保留数据不一致，禁止跨渠道覆盖");
-                    }
+                    // 在同一标识的安装锁内复查，避免预览或下载期间另一来源抢先安装。
+                    validateInstallSource(plugin.getPluginId(), plugin.getInstallSource());
                     if (!save(plugin)) {
                         throw new ServiceException("保存插件安装记录失败");
                     }
@@ -518,8 +539,6 @@ public class InstalledPluginServiceImpl extends ServiceImpl<InstalledPluginMappe
                 if (!market.getPluginId().equals(plugin.getPluginId()) || !market.getVersion().equals(plugin.getVersion())) {
                     throw new ServiceException("官方安装包标识或版本与市场清单不一致");
                 }
-            } else if (catalog.isReserved(plugin.getPluginId())) {
-                throw new IllegalArgumentException("此标识由官方市场保留，请通过插件市场安装或更新");
             }
             plugin.setName(manifest.get("name").asString());
             plugin.setPackageSize(Files.size(archive));
