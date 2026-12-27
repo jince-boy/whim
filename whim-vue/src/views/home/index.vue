@@ -18,7 +18,7 @@ defineOptions({ name: 'HomePage' })
               <h1>{{ systemSetting.title }} · 通用后台框架</h1>
               <p><n-text depth="2">{{ systemSetting.description }}。基于 Vue 和 Spring Boot，集成组织权限、文件服务和运行监控。</n-text></p>
             </div>
-            <n-tag size="small" round :bordered="false">后端 v0.0.1</n-tag>
+            <n-tag size="small" round :bordered="false">后端 v1.0.0</n-tag>
           </header>
 
           <section aria-label="技术栈">

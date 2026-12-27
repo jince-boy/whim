@@ -1,6 +1,6 @@
 {
   "name": "@whim/plugin-sdk",
-  "version": "0.7.0-dev.0",
+  "version": "1.0.0",
   "description": "Whim 原生 Vue 插件页面、宿主接口与 Vite 构建工具",
   "type": "module",
   "private": true,

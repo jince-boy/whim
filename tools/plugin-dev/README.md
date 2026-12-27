@@ -124,8 +124,8 @@ SQL 使用逻辑表名，避免手写宿主分配的前缀。已发布脚本不�
 {
   "compatibility": {
     "apiVersion": "1.0.0",
-    "minHostVersion": "0.0.1",
-    "maxHostVersion": "1.0.0"
+    "minHostVersion": "1.0.0",
+    "maxHostVersion": "2.0.0"
   }
 }
 ```

@@ -42,7 +42,7 @@ Whim 是一个前后端分离的管理后台开发框架，基于 Java 25、Spri
 
 ```sh
 mvn -pl whim-start -am package
-java -jar whim-start/target/whim-start-0.0.1.jar
+java -jar whim-start/target/whim-start-1.0.0.jar
 ```
 
 后端默认使用 `dev` 环境，监听 `8089` 端口。首次启动时 Flyway 自动建表并初始化数据。使用 IDE 时，也可以导入根 `pom.xml`，运行 [`WhimApplication`](whim-start/src/main/java/com/whim/WhimApplication.java)。

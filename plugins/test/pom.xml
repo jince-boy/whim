@@ -8,7 +8,7 @@
     </parent>
     <groupId>dev.whim.plugins</groupId>
     <artifactId>test</artifactId>
-    <version>0.1.0</version>
+    <version>1.0.0</version>
     <profiles>
         <profile>
             <id>plugin-archive</id>
