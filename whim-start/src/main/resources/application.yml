@@ -31,7 +31,7 @@ file:
     # 本地目录不自动映射为公开静态资源。
     local:
       - name: local
-        base-path: ${FILE_STORAGE_PATH:./data/files}
+        base-path: ${FILE_STORAGE_PATH:/opt/data/file/}
 
 # Actuator 监控端点配置
 management:

@@ -28,6 +28,7 @@ RUN timeout 180 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Ac
     && groupadd --gid 10001 whim \
     && useradd --uid 10001 --gid whim --no-create-home --shell /usr/sbin/nologin whim \
     && mkdir -p /app/data/files /app/data/keys /app/logs \
+    && install -d -m 0750 -o 10001 -g 10001 /opt/data/file \
     && install -d -m 0700 -o 10001 -g 10001 /opt/data/keys/whim \
     && chmod 0700 /app/data/keys \
     && chown -R whim:whim /app
@@ -36,7 +37,7 @@ COPY --from=build --chown=whim:whim /output/app.jar /app/app.jar
 
 ENV TZ=Asia/Shanghai \
     SPRING_PROFILES_ACTIVE=prod \
-    FILE_STORAGE_PATH=/app/data/files \
+    FILE_STORAGE_PATH=/opt/data/file/ \
     JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75.0 -XX:+ExitOnOutOfMemoryError -Djava.awt.headless=true -Dfile.encoding=UTF-8"
 
 USER 10001:10001

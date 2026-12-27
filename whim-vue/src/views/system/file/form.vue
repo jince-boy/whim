@@ -10,7 +10,7 @@ defineExpose({ formRef, formModel })
     <n-alert v-if="props.initialModel" type="info" :show-icon="false" class="form-hint">已有文件时可修改名称和凭据；更换存储位置请新增配置。</n-alert>
     <n-form-item label="配置名称" path="name"><n-input v-model:value="formModel.name" :maxlength="64" placeholder="例如：业务附件" /></n-form-item>
     <n-form-item label="存储类型" path="platform"><n-select v-model:value="formModel.platform" :options="platformOptions" /></n-form-item>
-    <n-form-item :label="isLocal ? '本地目录' : '对象前缀'" path="basePath"><n-input v-model:value="formModel.basePath" :maxlength="512" :placeholder="isLocal ? '后端服务器上的目录，例如 /app/data/files' : '可选，例如 uploads，不带首尾斜杠'" /></n-form-item>
+    <n-form-item :label="isLocal ? '本地目录' : '对象前缀'" path="basePath"><n-input v-model:value="formModel.basePath" :maxlength="512" :placeholder="isLocal ? '后端服务器上的目录，例如 /opt/data/file/' : '可选，例如 uploads，不带首尾斜杠'" /></n-form-item>
     <template v-if="!isLocal">
       <n-form-item label="服务地址" path="endpoint"><n-input v-model:value="formModel.endpoint" :maxlength="512" placeholder="https://存储服务地址" /></n-form-item>
       <n-grid :cols="2" :x-gap="16">

@@ -17,6 +17,16 @@ import java.nio.file.Path;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class StoragePath {
     /**
+     * 判断是否为各部署环境共用的内置上传目录，兼容保存时去掉末尾斜杠的路径。
+     *
+     * @param basePath 本地存储目录
+     * @return 是否为内置上传目录
+     */
+    public static boolean isDefaultLocalRoot(String basePath) {
+        return "/opt/data/file/".equals(basePath) || "/opt/data/file".equals(basePath);
+    }
+
+    /**
      * 解析当前操作系统可用的本地根目录，拒绝将其他系统的路径误当成相对目录。
      *
      * @param basePath 本地存储目录
@@ -29,8 +39,8 @@ public final class StoragePath {
         }
         try {
             Path path = Path.of(basePath);
-            // Windows 的 /app/files、\\files 和 C:files 均依赖当前盘符，不能作为可迁移的根目录。
-            if (path.getRoot() != null && !path.isAbsolute()) {
+            // 仅内置目录在 Windows 下按启动盘解析，其他缺少盘符或盘内根路径的目录仍拒绝。
+            if (path.getRoot() != null && !path.isAbsolute() && !isDefaultLocalRoot(basePath)) {
                 throw new FileStorageException("本地存储目录缺少完整根路径，请使用当前系统的绝对目录或普通相对目录");
             }
             return path.toAbsolutePath().normalize();

@@ -11,7 +11,7 @@ export function useStorageForm(props: StorageFormProps) {
   const defaults: StorageSave = {
     name: '',
     platform: 'local',
-    basePath: './data/files',
+    basePath: '/opt/data/file/',
     endpoint: '',
     bucket: '',
     region: '',
@@ -35,7 +35,7 @@ export function useStorageForm(props: StorageFormProps) {
   watch(
     () => formModel.value.platform,
     (platform) => {
-      formModel.value.basePath = platform === 'local' ? './data/files' : ''
+      formModel.value.basePath = platform === 'local' ? defaults.basePath : ''
       formModel.value.secretKey = ''
       formRef.value?.restoreValidation()
     },

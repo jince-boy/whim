@@ -927,7 +927,10 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
             if (config.getBasePath().isBlank()) {
                 throw new ServiceException("本地存储目录不能为空");
             }
-            config.setBasePath(StoragePath.resolveLocalRoot(config.getBasePath()).toString());
+            // 保留内置目录的跨平台写法，避免仅修改配置名称时因盘符或末尾斜杠变化被判定为迁移文件。
+            if (!StoragePath.isDefaultLocalRoot(config.getBasePath())) {
+                config.setBasePath(StoragePath.resolveLocalRoot(config.getBasePath()).toString());
+            }
             config.setEndpoint("");
             config.setBucket("");
             config.setRegion("");

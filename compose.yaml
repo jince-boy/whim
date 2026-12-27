@@ -15,7 +15,7 @@ services:
     entrypoint: ["/bin/sh", "-ec"]
     command:
       - |
-        install -d -m 0750 -o 10001 -g 10001 /app/data/files /app/logs
+        install -d -m 0750 -o 10001 -g 10001 /opt/data/file /app/data/files /app/logs
         install -d -m 0700 -o 10001 -g 10001 /app/data/keys /opt/data/keys/whim
         install -d -m 0700 -o 10001 -g 10001 /app/data/pluginFiles
         exec setpriv --reuid=10001 --regid=10001 --init-groups -- java -jar /app/app.jar
@@ -54,7 +54,7 @@ services:
       # JWT 使用固定随机密钥。
       SATOKEN_JWTSECRETKEY: "c66ccaf919c71f1548a55f8b75a4e9638d7efd3755559d034b9e48487ce3c6e66eb49d3f6728c9162c6f45362e091eed2692d7a35cab425bfbc339fe852a0eb9"
 
-      FILE_STORAGE_PATH: /app/data/files
+      FILE_STORAGE_PATH: /opt/data/file/
       # 云存储凭据加密主密钥，从宿主环境或 .env 注入并持久保管。
       FILE_STORAGE_SECRET_KEY: ${FILE_STORAGE_SECRET_KEY:-}
       # 文件总大小限制与单次 HTTP 上传限制分别配置，分片上传无需一次接收整个文件。
@@ -102,6 +102,12 @@ services:
         target: /app/data/keys
         bind:
           create_host_path: true
+      - type: bind
+        source: /opt/data/file
+        target: /opt/data/file
+        bind:
+          create_host_path: true
+      # 已有存储配置和文件仍使用原挂载。
       - type: bind
         source: /opt/whim/backend/files
         target: /app/data/files
