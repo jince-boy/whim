@@ -14,6 +14,8 @@
 - 在本地启动应用：`mvn -pl whim-start spring-boot:run`
 - 跳过测试进行构建：`mvn clean package -DskipTests`
 
+构建产物放在实际构建的子模块中，保持仓库根目录和纯聚合模块下没有 `target` 目录。临时联调和验证使用系统临时目录（Windows 下的 `%TEMP%`）中的独立工作目录，日志、PID 文件、临时凭据和前端副本均存放在该目录内，验证结束后清理。
+
 ## 仓库结构
 
 本项目是基于 Java 25 的 Maven 多模块 Spring Boot 4 项目。根目录的 `pom.xml` 聚合了三个顶层模块：

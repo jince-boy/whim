@@ -29,14 +29,4 @@
         <module>whim-sse</module>
         <module>whim-mybatisplus</module>
     </modules>
-
-    <build>
-        <plugins>
-            <plugin>
-                <groupId>org.codehaus.mojo</groupId>
-                <artifactId>flatten-maven-plugin</artifactId>
-            </plugin>
-        </plugins>
-    </build>
-
 </project>
