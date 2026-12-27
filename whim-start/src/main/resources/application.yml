@@ -173,7 +173,7 @@ whim:
     min-drag-millis: ${WHIM_CAPTCHA_MIN_DRAG_MILLIS:120}
     render-concurrency: ${WHIM_CAPTCHA_RENDER_CONCURRENCY:4}
   security:
-    initial-password-directory: ${WHIM_INITIAL_PASSWORD_DIRECTORY:./data/keys}
+    initial-password-directory: ${WHIM_INITIAL_PASSWORD_DIRECTORY:/opt/data/keys/whim}
     ban-snapshot-seconds: ${WHIM_BAN_SNAPSHOT_SECONDS:30}
     challenge-seconds: ${WHIM_LOGIN_CHALLENGE_SECONDS:180}
     require-admin-two-factor: false

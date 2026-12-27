@@ -16,14 +16,13 @@ services:
     command:
       - |
         install -d -m 0750 -o 10001 -g 10001 /app/data/files /app/logs
-        install -d -m 0700 -o 10001 -g 10001 /app/data/keys
+        install -d -m 0700 -o 10001 -g 10001 /app/data/keys /opt/data/keys/whim
         install -d -m 0700 -o 10001 -g 10001 /app/data/pluginFiles
         exec setpriv --reuid=10001 --regid=10001 --init-groups -- java -jar /app/app.jar
     environment:
       TZ: Asia/Shanghai
       SPRING_PROFILES_ACTIVE: prod
       SERVER_PORT: "8089"
-      WHIM_INITIAL_PASSWORD_DIRECTORY: /app/data/keys
       WHIM_BAN_SNAPSHOT_SECONDS: "${WHIM_BAN_SNAPSHOT_SECONDS:-30}"
       WHIM_LOGIN_CHALLENGE_SECONDS: "${WHIM_LOGIN_CHALLENGE_SECONDS:-180}"
       WHIM_CAPTCHA_SECONDS: "${WHIM_CAPTCHA_SECONDS:-120}"
@@ -88,6 +87,11 @@ services:
       # 宿主机使用 9192；同网络的前端仍通过 whim-api:8089 访问后端。
       - "9192:8089"
     volumes:
+      - type: bind
+        source: /opt/data/keys/whim
+        target: /opt/data/keys/whim
+        bind:
+          create_host_path: true
       - type: bind
         source: /opt/whim/backend/pluginFiles
         target: /app/data/pluginFiles

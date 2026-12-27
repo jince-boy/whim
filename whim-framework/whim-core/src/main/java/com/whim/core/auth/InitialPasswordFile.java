@@ -31,24 +31,42 @@ public final class InitialPasswordFile {
     public String createInitialPassword(Long userId) {
         String password = RandomStringUtils.randomAlphaNumeric(32);
         String hash = BCryptUtils.encode(password);
-        Path target = getPasswordFile(userId);
+        writeInitialPassword(getPasswordFile(userId), password);
+        return hash;
+    }
+
+    /**
+     * 将首次登录密码写入指定的私有文件，允许各应用使用各自的密码摘要协议。
+     *
+     * @param target 临时凭据文件路径
+     * @param password 首次登录密码
+     */
+    public static void writeInitialPassword(Path target, String password) {
+        Path passwordFile = target.toAbsolutePath().normalize();
+        Path directory = passwordFile.getParent();
         try {
-            Files.createDirectories(directory);
+            // 新建的凭据目录仅允许所属账号访问，不修改已有挂载目录的权限。
+            boolean posix = directory.getFileSystem().supportedFileAttributeViews().contains("posix");
+            if (posix) {
+                Files.createDirectories(directory,
+                        PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+            } else {
+                Files.createDirectories(directory);
+            }
             // 在同一目录中先完整写入再替换，支持 POSIX 权限时只允许文件所有者读写。
-            Path temporary = Files.getFileStore(directory).supportsFileAttributeView("posix")
+            Path temporary = posix
                     ? Files.createTempFile(directory, ".initial-", ".tmp",
                             PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
                     : Files.createTempFile(directory, ".initial-", ".tmp");
             try {
                 Files.writeString(temporary, password);
-                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+                Files.move(temporary, passwordFile, StandardCopyOption.REPLACE_EXISTING);
             } finally {
                 Files.deleteIfExists(temporary);
             }
-            log.info("管理员首次登录凭据已写入私有文件，路径={}", target.toAbsolutePath());
-            return hash;
+            log.info("管理员首次登录凭据已写入私有文件，路径={}", passwordFile);
         } catch (IOException exception) {
-            throw new ServiceException("无法写入管理员临时凭据，请检查私有目录权限");
+            throw new ServiceException("无法写入管理员临时凭据，请检查目录权限，路径=" + directory, exception);
         }
     }
 

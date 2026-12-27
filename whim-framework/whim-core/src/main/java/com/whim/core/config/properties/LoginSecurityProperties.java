@@ -20,7 +20,7 @@ import java.nio.file.Path;
 @ConfigurationProperties("whim.security")
 public class LoginSecurityProperties {
     /** 首次登录凭据的私有存放目录。 */
-    private Path initialPasswordDirectory = Path.of("data", "keys");
+    private Path initialPasswordDirectory = Path.of("/opt/data/keys/whim");
 
     /** 超级管理员是否必须绑定手机验证器。 */
     private boolean requireAdminTwoFactor;
