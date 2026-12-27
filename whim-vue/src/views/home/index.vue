@@ -1,57 +1,63 @@
 <script setup lang="ts">
-import { NCard, NEl, NGi, NGrid, NTag, NText } from 'naive-ui'
+import { NEl } from 'naive-ui'
+import { RouterLink } from 'vue-router'
 import AppIcon from '@/components/appIcon/AppIcon.vue'
-import { pageCardThemeOverrides } from '@/config/NaiveTheme'
 import systemSetting from '@/config/SystemSetting'
-import { capabilities, technologyGroups } from './homeContent'
+import { version } from '../../../package.json'
+import FrameworkArtwork from './components/FrameworkArtwork.vue'
+import { technologyGroups } from './homeContent'
+import { useHome } from './hooks/useHome'
 
 defineOptions({ name: 'HomePage' })
+
+const { sections } = useHome()
 </script>
 
 <template>
   <div class="framework-home">
-    <n-el>
-      <n-card :theme-overrides="pageCardThemeOverrides">
-        <article class="overview">
-          <header class="introduction">
-            <div>
-              <h1>{{ systemSetting.title }} · 通用后台框架</h1>
-              <p><n-text depth="2">{{ systemSetting.description }}。基于 Vue 和 Spring Boot，集成组织权限、文件服务和运行监控。</n-text></p>
-            </div>
-            <n-tag size="small" round :bordered="false">后端 v1.0.0</n-tag>
-          </header>
+    <n-el tag="article" class="overview">
+      <header class="introduction panel">
+        <div class="intro-copy">
+          <h1>
+            <span>{{ systemSetting.title }}</span>
+            通用后台框架
+            <small>v{{ version }}</small>
+          </h1>
+          <p>{{ systemSetting.description }}。基于 Spring Boot 和 Vue 3，支持请求加密、插件扩展与分布式调度。</p>
+        </div>
+        <FrameworkArtwork class="illustration" />
+      </header>
 
-          <section aria-label="技术栈">
-            <div v-for="group in technologyGroups" :key="group.label" class="technology-band">
-              <div class="band-label" :class="group.label.toLowerCase()">
-                <span lang="en">{{ group.label }}</span>
-                <h2>{{ group.title }}</h2>
-              </div>
-              <dl class="technologies">
-                <div v-for="[technology, purpose] in group.items" :key="technology">
-                  <dt>{{ technology }}</dt>
-                  <dd><n-text depth="3">{{ purpose }}</n-text></dd>
-                </div>
-              </dl>
+      <section class="panel capabilities" aria-label="框架能力与快捷入口">
+        <h2>框架能力</h2>
+        <div class="feature-grid">
+          <section v-for="item in sections" :key="item.title" class="feature">
+            <h3>
+              <span class="feature-icon"><AppIcon :name="item.icon" :size="19" /></span>
+              {{ item.title }}
+            </h3>
+            <p>{{ item.description }}</p>
+            <div v-if="item.links.length" class="shortcuts">
+              <RouterLink v-for="link in item.links" :key="link.key" :to="link.target">
+                {{ link.name }}
+                <AppIcon v-if="item.links.length === 1" name="arrow-right" :size="14" />
+              </RouterLink>
             </div>
           </section>
+        </div>
+      </section>
 
-          <section class="capabilities">
-            <h2>框架内置能力</h2>
-            <n-grid cols="1 440:2 820:3" :x-gap="10" :y-gap="10">
-              <n-gi v-for="item in capabilities" :key="item.title">
-                <div class="capability">
-                  <AppIcon :name="item.icon" :size="18" />
-                  <div>
-                    <h3>{{ item.title }}</h3>
-                    <p><n-text depth="2">{{ item.description }}</n-text></p>
-                  </div>
-                </div>
-              </n-gi>
-            </n-grid>
-          </section>
-        </article>
-      </n-card>
+      <section class="panel technologies" aria-label="技术栈">
+        <section v-for="group in technologyGroups" :key="group.title" class="technology-group">
+          <h2><AppIcon :name="group.icon" :size="18" />{{ group.title }}</h2>
+          <dl>
+            <div v-for="[technology, purpose] in group.items" :key="technology">
+              <dt>{{ technology }}</dt>
+              <dd>{{ purpose }}</dd>
+            </div>
+          </dl>
+        </section>
+      </section>
     </n-el>
   </div>
 </template>
@@ -63,126 +69,294 @@ defineOptions({ name: 'HomePage' })
 }
 
 .overview {
-  padding: clamp(2px, 1.4cqw, 18px);
+  --inset: clamp(16px, 1.8cqw, 24px);
+  --accent: color-mix(in srgb, var(--primary-color) 74%, var(--text-color-1));
+  --tint: color-mix(in srgb, var(--primary-color) 10%, var(--card-color));
+  display: grid;
+  gap: 12px;
+  color: var(--text-color-1);
   overflow-wrap: anywhere;
 }
 
-.overview h1, .overview h2, .overview h3, .overview p, .technologies, .technologies dd {
-  margin: 0;
+.panel {
+  min-width: 0;
+  padding: var(--inset);
+  border: 1px solid var(--divider-color);
+  border-radius: 8px;
+  background: var(--card-color);
 }
 
 .introduction {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 18px;
-  margin-bottom: 18px;
+  gap: 16px;
+  padding-block: 0;
+  overflow: hidden;
+  background: linear-gradient(105deg, var(--card-color) 30%, var(--tint));
 }
 
-.introduction h1 {
-  font-size: clamp(22px, 2.6cqw, 32px);
-  line-height: 1.28;
-  letter-spacing: -0.035em;
+.intro-copy {
+  padding-block: clamp(20px, 2cqw, 36px);
+}
+
+h1, h2, h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+h1 {
+  flex-wrap: wrap;
+  font-size: clamp(22px, 2.35cqw, 32px);
+  letter-spacing: -0.02em;
+}
+
+h1 span {
+  color: var(--accent);
+  font-weight: 750;
+}
+
+h1 small {
+  padding: 3px 8px;
+  border-radius: 6px;
+  color: var(--accent);
+  background: var(--tint);
+  font: 500 12px/1.45 var(--app-font-family-mono);
+  letter-spacing: normal;
+}
+
+p {
+  color: var(--text-color-2);
+  line-height: 1.75;
 }
 
 .introduction p {
-  margin-top: 6px;
+  margin-top: 10px;
+  max-width: 46em;
+  text-wrap: pretty;
+  font-size: clamp(14px, 1.2cqw, 16px);
 }
 
-.technology-band {
+h2 {
+  font-size: 18px;
+}
+
+.feature-grid, .technologies {
   display: grid;
-  grid-template-columns: clamp(112px, 16cqw, 172px) minmax(0, 1fr);
-  gap: clamp(12px, 2cqw, 28px);
-  border-top: 1px solid var(--divider-color);
-  padding: 13px 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-.band-label {
-  --band-color: var(--success-color);
+.feature-grid {
+  margin-top: 16px;
+  gap: clamp(12px, 1cqw, 16px);
+}
+
+.feature {
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  padding: 12px 14px;
-  border-radius: 7px;
-  background-color: color-mix(in srgb, var(--band-color) 12%, var(--card-color));
+  align-items: flex-start;
+  gap: 10px;
+  padding: clamp(14px, 1.4cqw, 20px);
+  border-radius: 8px;
+  border: 1px solid var(--divider-color);
 }
 
-.band-label.backend {
-  --band-color: var(--info-color);
+h3 {
+  font-size: 16px;
 }
 
-.band-label.infra {
-  --band-color: color-mix(in srgb, var(--info-color) 60%, var(--error-color));
+.feature-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--tint);
+  color: var(--accent);
 }
 
-.band-label span {
-  font: 600 11px/1.5 var(--app-font-family-mono);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: color-mix(in srgb, var(--band-color) 70%, var(--text-color-1));
+.feature p {
+  font-size: clamp(13px, 1cqw, 14px);
+  text-wrap: pretty;
 }
 
-.overview h2 {
-  font-size: 18px;
-  line-height: 1.5;
+.shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px clamp(10px, 1.35cqw, 22px);
+  margin-top: auto;
+}
+
+.shortcuts a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-block: 3px;
+  border-radius: 4px;
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--accent);
+  transition: color 150ms, transform 150ms, background-color 150ms;
+}
+
+.shortcuts a:hover {
+  color: var(--primary-color);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  transform: translateY(-1px);
+}
+
+.shortcuts a:active {
+  transform: scale(0.97);
+}
+
+.shortcuts a:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 3px;
 }
 
 .technologies {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  align-content: center;
-  gap: 12px 16px;
+  column-gap: var(--inset);
 }
 
-.technologies dt, .capability h3 {
-  font-size: 14px;
-  font-weight: 600;
+.technology-group + .technology-group {
+  padding-left: var(--inset);
+  border-left: 1px solid var(--divider-color);
 }
 
-.technologies dd {
-  font-size: 12px;
+.technology-group .whim-icon {
+  color: var(--accent);
 }
 
-.capabilities {
-  border-top: 1px solid var(--divider-color);
-  padding-top: 18px;
-}
-
-.capabilities h2 {
-  margin-bottom: 12px;
-}
-
-.capability {
-  box-sizing: border-box;
-  display: flex;
-  align-items: flex-start;
-  height: 100%;
-  gap: 10px;
-  padding: 14px;
-  border-radius: 7px;
-  background: var(--action-color);
-}
-
-.capability > .whim-icon {
-  color: var(--primary-color);
-  margin-top: 2px;
-}
-
-.capability p {
-  margin-top: 4px;
+dl {
+  margin-top: 14px;
   font-size: 13px;
 }
 
-@container (max-width: 760px) {
-  .technologies { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+dl > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding-block: 5px;
 }
 
-@container (max-width: 540px) {
-  .technology-band { grid-template-columns: 80px minmax(0, 1fr); gap: 10px; }
-  .band-label { padding: 8px; }
-  .band-label h2 { font-size: 15px; }
-  .band-label span { font-size: 10px; letter-spacing: 0.02em; }
-  .technologies { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+dt {
+  font-weight: 500;
+}
+
+dd {
+  color: var(--text-color-2);
+  text-align: right;
+}
+
+@container (min-width: 1770px) {
+  dl {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 32px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .panel {
+    animation: enter 240ms ease-out backwards;
+  }
+
+  .capabilities {
+    animation-delay: 45ms;
+  }
+
+  .technologies {
+    animation-delay: 90ms;
+  }
+
+  @keyframes enter {
+    from {
+      transform: translateY(5px);
+      opacity: 0;
+    }
+  }
+}
+
+@container (max-width: 940px) {
+  .feature-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .feature:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .technologies {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .technology-group + .technology-group {
+    border: 0;
+    padding: 0;
+  }
+
+  dl {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 32px;
+  }
+}
+
+@container (max-width: 630px) {
+  .illustration {
+    display: none;
+  }
+
+  .feature-grid, dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+}
+
+@container (max-width: 300px) {
+  .overview {
+    --inset: 10px;
+  }
+
+  .feature {
+    padding: 12px 0;
+    border: 0;
+    border-top: 1px solid var(--divider-color);
+    border-radius: 0;
+  }
+
+  .feature-grid, h1 {
+    gap: 4px;
+  }
+
+  h1, h2, h3 {
+    flex-wrap: wrap;
+    font-size: 16px;
+  }
+
+  .feature-icon {
+    display: none;
+  }
+
+  dl > div {
+    display: block;
+  }
+
+  dd {
+    text-align: left;
+  }
+}
+
+@media (pointer: coarse), (max-width: 760px) {
+  .shortcuts a {
+    box-sizing: border-box;
+    min-height: 44px;
+  }
 }
 </style>
