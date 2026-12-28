@@ -37,14 +37,34 @@
   cursor: zoom-in;
 }
 
-.whim-intro .whim-screenshot:is(:hover, :focus-visible) {
+.whim-intro .whim-screenshot:is(:hover, :focus-within) {
   border-color: var(--vp-c-brand-1);
 }
 
 .whim-intro .whim-screenshot img {
+  display: block;
   width: 100%;
   height: auto;
   margin: 0;
+}
+
+.whim-intro .whim-gallery {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px clamp(8px, 2vw, 16px);
+  margin-top: 20px;
+}
+
+.whim-intro .whim-gallery figure {
+  margin: 0;
+}
+
+.whim-intro .whim-gallery figcaption {
+  margin-top: 6px;
+  color: var(--vp-c-text-2);
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
 }
 
 .whim-intro .vp-doc table {
