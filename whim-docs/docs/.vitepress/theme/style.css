@@ -25,43 +25,102 @@
   letter-spacing: 0;
 }
 
-.whim-manual {
-  --manual-width: 74rem;
-  --manual-muted: #59645f;
-  --manual-line: #e3e9e5;
-  --manual-green: #087552;
-  --manual-button: #087552;
-  --manual-hover: #056044;
-  --manual-panel: #fff;
-  --vp-c-text-1: #192723;
-  --vp-c-text-2: var(--manual-muted);
-  --vp-c-brand-1: var(--manual-green);
-  --vp-c-bg-alt: #f4f7f5;
-  --vp-c-divider: var(--manual-line);
+.whim-intro .whim-stack {
+  margin-block: 18px 22px;
+}
+
+/* 各组功能表保持相同列宽，方便逐行对照技术和用途。 */
+.whim-intro .vp-doc table {
+  display: table;
+  width: 100%;
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+}
+
+.whim-intro .vp-doc :is(th, td) {
+  padding: 10px 12px;
+  vertical-align: top;
+  line-height: 1.65;
+}
+
+.whim-intro .vp-doc th:first-child {
+  width: 20%;
+}
+
+.whim-intro .vp-doc th:nth-child(2) {
+  width: 27%;
+}
+
+.whim-intro .vp-doc td:first-child {
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .whim-intro .vp-doc thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .whim-intro .vp-doc tbody tr {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 6px 12px;
+    padding: 14px 12px;
+  }
+
+  .whim-intro .vp-doc td {
+    border: 0;
+    padding: 0;
+  }
+
+  .whim-intro .vp-doc td:nth-child(2) {
+    color: var(--vp-c-text-2);
+    text-align: right;
+  }
+
+  .whim-intro .vp-doc td:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.whim-home {
+  --home-width: 73rem;
+  --home-action: #007f60;
+  --home-action-text: #fff;
+  --home-tint: #ecf9f4;
+  --vp-c-text-1: #122c2b;
+  --vp-c-text-2: #516562;
+  --vp-c-brand-1: #00785b;
+  --vp-c-bg: #fcfefd;
+  --vp-c-bg-alt: #f0f6f3;
+  --vp-c-divider: #dce8e3;
   --vp-nav-home-bg-color: var(--vp-c-bg);
   --vp-nav-screen-bg-color: var(--vp-c-bg);
-  --vp-nav-divider-color: var(--manual-line);
+  --vp-nav-divider-color: var(--vp-c-divider);
   color: var(--vp-c-text-1);
   background: var(--vp-c-bg);
 }
 
-.dark .whim-manual {
-  --manual-muted: #b0beb7;
-  --manual-line: #303e38;
-  --manual-green: #79deb1;
-  --manual-button: #87e5bc;
-  --manual-hover: #a3f1cf;
-  --manual-panel: #1b2723;
-  --vp-c-text-1: #f0f6f3;
-  --vp-c-bg: #131c19;
-  --vp-c-bg-alt: #20302a;
+.dark .whim-home {
+  --home-action: #62e4bd;
+  --home-action-text: #092820;
+  --home-tint: #132e29;
+  --vp-c-text-1: #eff8f6;
+  --vp-c-text-2: #aec3bf;
+  --vp-c-brand-1: #62e4bd;
+  --vp-c-bg: #0c1719;
+  --vp-c-bg-alt: #152627;
+  --vp-c-divider: #23383a;
   --vp-nav-bg-color: var(--vp-c-bg);
 }
 
-.whim-manual .VPNavBar .container {
-  max-width: var(--manual-width);
+.whim-home .VPNavBar .container {
+  max-width: var(--home-width);
 }
 
-.whim-manual .VPNavBar .divider-line {
-  background-color: var(--manual-line);
+.whim-home .VPNavBar .divider-line {
+  background-color: var(--vp-c-divider);
 }

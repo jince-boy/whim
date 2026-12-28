@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 500" fill="none" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#24ad9b"/>
+      <stop offset=".04" stop-color="#a8f6df"/>
+      <stop offset=".46" stop-color="#41c3a7"/>
+      <stop offset=".5" stop-color="#87f6ce"/>
+      <stop offset=".55" stop-color="#159d86"/>
+      <stop offset=".96" stop-color="#0f776e"/>
+      <stop offset="1" stop-color="#54e1c0"/>
+    </linearGradient>
+    <linearGradient id="glass" x1=".1" y1="0" x2=".8" y2="1">
+      <stop stop-color="#f7fffe"/>
+      <stop offset=".45" stop-color="#92edd6" stop-opacity=".88"/>
+      <stop offset="1" stop-color="#e1fff5"/>
+    </linearGradient>
+    <linearGradient id="surface" x1="0" y1="0" x2=".85" y2="1">
+      <stop stop-color="#55efbe"/>
+      <stop offset=".5" stop-color="#04bc91"/>
+      <stop offset="1" stop-color="#058b75"/>
+    </linearGradient>
+    <linearGradient id="jade" x1=".2" y1="0" x2=".6" y2="1">
+      <stop stop-color="#16c397"/>
+      <stop offset="1" stop-color="#00725e"/>
+    </linearGradient>
+    <linearGradient id="shade" x1="0" y1="0" x2="1" y2=".85">
+      <stop stop-color="#003d42"/>
+      <stop offset="1" stop-color="#059a7a"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#1ae5ab" stop-opacity=".24"/>
+      <stop offset="1" stop-color="#1ae5ab" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="fade">
+      <stop stop-color="white"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="80" height="44" patternUnits="userSpaceOnUse">
+      <path d="M0 0 80 44M80 0 0 44" stroke="#32b29a" stroke-width=".8"/>
+    </pattern>
+    <mask id="vignette">
+      <ellipse cx="320" cy="260" rx="320" ry="245" fill="url(#fade)"/>
+    </mask>
+    <filter id="soft" x="-40%" y="-60%" width="180%" height="220%">
+      <feGaussianBlur stdDeviation="13"/>
+    </filter>
+    <path id="plate" d="M-178-8-16-97Q0-106 16-97L178-8Q193 0 178 8L16 97Q0 106-16 97L-178 8Q-193 0-178-8Z"/>
+    <g id="layer">
+      <path d="M-185.5 0V17Q-185.5 21-178 25L-16 114Q0 123 16 114L178 25Q185.5 21 185.5 17V0Z" fill="url(#edge)" stroke="#74e9c7"/>
+      <use href="#plate" stroke="#9debd6" stroke-width="1.5"/>
+      <use href="#plate" transform="scale(.93)" fill="none" stroke="#fff" stroke-opacity=".65"/>
+    </g>
+    <g id="block" stroke="#9ef4dc" stroke-width=".8">
+      <path d="M-26 0 0-15 26 0 0 15Z" fill="url(#glass)"/>
+      <path d="M-26 0 0 15V45L-26 30Z" fill="url(#jade)"/>
+      <path d="M26 0 0 15V45L26 30Z" fill="url(#surface)"/>
+    </g>
+  </defs>
+
+  <ellipse cx="320" cy="250" rx="309" ry="240" fill="url(#halo)"/>
+  <rect width="640" height="500" fill="url(#grid)" mask="url(#vignette)" opacity=".6"/>
+  <g stroke="#29af93" stroke-width="1.5" opacity=".7">
+    <path d="m26 259 57-31 101 55m-19 50-74 41m353-175 95-52 45 25m-101 138 67-37 66 37"/>
+    <path d="M88 164v67m451-118v34m11 57v69M228 97l-53-29-45 25m348 268 61 34" stroke-dasharray="4 5"/>
+    <g fill="#b0f8de">
+      <circle cx="84" cy="228" r="4"/>
+      <circle cx="91" cy="374" r="4"/>
+      <circle cx="539" cy="147" r="4"/>
+      <circle cx="550" cy="273" r="4"/>
+      <circle cx="539" cy="395" r="4"/>
+    </g>
+  </g>
+  <use href="#block" transform="translate(85 153) scale(.92)"/>
+  <use href="#block" transform="translate(539 82) scale(.6)"/>
+  <use href="#block" transform="translate(550 208) scale(.82)"/>
+
+  <g transform="translate(320 350)">
+    <use href="#plate" y="23" fill="#035b51" opacity=".22" filter="url(#soft)"/>
+    <use href="#layer" fill="url(#glass)" opacity=".78"/>
+    <use href="#plate" y="-24" fill="#06564e" opacity=".45" filter="url(#soft)"/>
+    <use href="#layer" y="-48" fill="url(#surface)"/>
+    <use href="#plate" y="-73" fill="#06443e" opacity=".66" filter="url(#soft)"/>
+    <use href="#layer" y="-96" fill="url(#glass)"/>
+    <use href="#plate" transform="translate(0 -96) scale(.83)" fill="#f5fffc" fill-opacity=".65"/>
+    <ellipse cy="-101" rx="86" ry="31" fill="#036b58" opacity=".41" filter="url(#soft)"/>
+  </g>
+
+  <!-- 沿用 Whim 标志的正面轮廓，补齐顶面和内侧。 -->
+  <g transform="translate(192 22) scale(.5)" stroke="#c3ffeb" stroke-opacity=".45" stroke-width="1.5">
+    <path d="m16 96 48-28 96 55-48 28Zm480 0-48-28-96 55 48 28Z" fill="url(#glass)"/>
+    <path d="m112 151 48-28v171l-48 28Zm288 0-48-28v171l48 28Z" fill="url(#shade)"/>
+    <path d="m112 322 48-28 96 55 96-55 48 28-144 83Z" fill="url(#surface)"/>
+    <path d="m16 96 96 55v171l-96 55Z" fill="url(#jade)"/>
+    <path d="m496 96-96 55v171l96 55Z" fill="url(#surface)"/>
+    <path d="m16 377 96-55 96 55v111Z" fill="url(#shade)"/>
+    <path d="m496 377-96-55-96 55v111Z" fill="url(#jade)"/>
+    <path d="m208 206 48-28 48 28-48 28Z" fill="url(#glass)"/>
+    <path d="m208 206 48 28v215l-48 39Z" fill="url(#jade)"/>
+    <path d="m304 206-48 28v215l48 39Z" fill="url(#surface)"/>
+    <path d="m136 93 120-69 120 69-120 69Z" fill="url(#surface)"/>
+    <path d="m136 93 120 69v22l-120-69Z" fill="url(#jade)"/>
+    <path d="m376 93-120 69v22l120-69Z" fill="url(#shade)"/>
+  </g>
+</svg>

@@ -8,6 +8,10 @@
   },
   "license": "ISC",
   "devDependencies": {
-    "vitepress": "2.0.0-alpha.21"
+    "@css-render/vue3-ssr": "0.15.14",
+    "@lucide/vue": "1.61.0",
+    "naive-ui": "2.45.3",
+    "vitepress": "2.0.0-alpha.21",
+    "vue": "3.5.46"
   }
 }

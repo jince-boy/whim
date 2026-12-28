@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitepress'
-import { guideSections } from './catalog.mts'
+import { developmentSidebar, guides } from './catalog.mts'
 
 const base = '/'
 
@@ -25,14 +25,27 @@ export default defineConfig({
   base,
   lang: 'zh-CN',
   title: 'Whim 文档',
-  description: '查阅 Whim 的部署、组织与权限管理、插件开发与安装、请求加密和 SSE 推送指南。',
+  description: 'Whim 模块化后台开发框架的快速开始、开发文档、常见问题和更新日志。',
+  postRender(context) {
+    // 在应用挂载前输出组件样式，直接打开文档时也能看到完整布局。
+    const styles = context.collectNaiveStyles?.()
+    if (styles) {
+      context.teleports ??= {}
+      context.teleports.body = styles + (context.teleports.body ?? '')
+    }
+  },
   markdown: {
     config(md) {
-      // 引用的 Markdown 也在仓库中独立阅读。仅在文档站将模块源码和 SDK 链接指向 GitHub。
+      // 仓库文档保留相对路径，文档站将源码目录和文件分别链接到 GitHub。
       const normalizeLink = md.normalizeLink
-      md.normalizeLink = url => normalizeLink(
-        url.replace(/^(?:\.\.\/)+(?=(?:plugins|whim-framework|whim-vue)\/)/, 'https://github.com/jince-boy/whim/blob/main/')
-      )
+      md.normalizeLink = url => {
+        const source = url.replace(/^(?:\.\.\/)+/, '')
+        if (source !== url && /^(?:whim-[\w-]+\/|plugins\/|(?:compose\.yaml|pom\.xml|\.env\.example)$)/.test(source)) {
+          const view = source.endsWith('/') ? 'tree' : 'blob'
+          return normalizeLink(`https://github.com/jince-boy/whim/${view}/main/${source}`)
+        }
+        return normalizeLink(url)
+      }
     }
   },
   head: [
@@ -44,11 +57,14 @@ export default defineConfig({
     logo: { src: '/whim-mark.png', alt: '' },
     nav: [
       { text: '首页', link: '/' },
-      ...guideSections.map(({ text, items }) =>
-        items.length === 1 ? { text, link: items[0].link } : { text, items }
-      )
+      guides.start,
+      guides.development,
+      guides.faq,
+      guides.changelog
     ],
-    sidebar: guideSections,
+    sidebar: {
+      '/guide/开发文档/': developmentSidebar
+    },
     outline: { label: '本页目录', level: [2, 3] },
     docFooter: { prev: '上一篇', next: '下一篇' },
     sidebarMenuLabel: '文档目录',

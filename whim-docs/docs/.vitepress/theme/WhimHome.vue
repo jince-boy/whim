@@ -1,425 +1,276 @@
 <script setup lang="ts">
-import { withBase } from 'vitepress'
+import { useData, withBase } from 'vitepress'
 import { VPIcon } from 'vitepress/theme'
 import { guides } from '../catalog.mts'
-import HomeOverview from './HomeOverview.vue'
-import workstation from './assets/whim-workstation.webp'
+import architecture from './assets/whim-architecture.svg'
 
-const questions = [
-  {
-    title: '部署时要单独准备 MySQL 和 Redis 吗？',
-    answer: '需要。项目的 Compose 配置只启动前端和后端。请先准备好 MySQL 和 Redis，再在后端环境变量中填写连接信息。',
-    guide: guides.deployment,
-    section: '一、部署前准备'
-  },
-  {
-    title: '分配岗位后，为什么仍然没有操作权限？',
-    answer: '岗位只记录任职关系。请在用户管理中为账号分配角色，并确认角色已获得对应的操作权限，数据范围也覆盖目标记录。',
-    guide: guides.users,
-    section: '关系和授权约束'
-  },
-  {
-    title: '为什么在插件市场找不到第三方插件？',
-    answer: '市场只提供 Whim 官方插件。第三方插件由开发者直接交付 ZIP。管理员选择「本地安装」，阅读风险提示并确认愿意承担后果，安装包通过校验后即可安装。',
-    guide: guides.plugins,
-    section: '安装第三方插件'
-  },
-  {
-    title: '重新打包前端需要更换加密公钥吗？',
-    answer: '不需要。前端在首次发送加密请求前自动获取公钥。后端默认复用已保存的私钥，升级容器时请保留密钥目录。',
-    guide: guides.encryption,
-    section: '密钥管理'
-  },
-  {
-    title: 'SSE 重连后会补发离线消息吗？',
-    answer: '服务端不保存事件历史。客户端重新连接成功后，应调用业务查询接口获取最新状态，再继续处理实时事件。',
-    guide: guides.events,
-    section: '发布'
-  }
-]
+const { frontmatter, page } = useData()
 </script>
 
 <template>
-  <main class="manual">
-    <section class="intro" aria-labelledby="manual-title">
-      <div class="copy">
-        <h1 id="manual-title">
-          Whim
-          <span>
-            文档
-            <svg viewBox="0 0 176 18" aria-hidden="true">
-              <path d="M3 13Q75 -4 170 7Q174 8 172 11Q168 13 158 12Q84 6 11 17Q0 18 3 13Z" />
-            </svg>
-          </span>
+  <main class="home">
+    <section class="hero" aria-labelledby="home-title">
+      <div class="intro">
+        <h1 id="home-title">
+          <span>{{ frontmatter.hero.name }}</span>
+          {{ frontmatter.hero.text }}
         </h1>
-        <p>基于 Spring Boot 4 和 Vue 3 的管理后台，支持角色授权、请求加密和实时消息推送。</p>
+        <p>{{ page.description }}</p>
         <div class="actions">
-          <a class="action primary" :href="withBase(guides.deployment.link)">
-            开始部署 <span class="vpi-arrow-right" aria-hidden="true" />
+          <a class="start" :href="withBase(guides.start.link)">
+            {{ guides.start.text }} <span class="vpi-arrow-right" aria-hidden="true" />
           </a>
-          <a
-            class="action source"
-            href="https://github.com/jince-boy/whim"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="在 GitHub 查看源码（新窗口打开）"
-          >
-            <VPIcon icon="simple-icons:github" aria-hidden="true" /> 查看源码
+          <a href="https://github.com/jince-boy/whim" target="_blank" rel="noopener noreferrer" aria-label="在 GitHub 查看 Whim 源码（新窗口打开）">
+            <VPIcon icon="simple-icons:github" aria-hidden="true" /> GitHub
           </a>
         </div>
       </div>
-
-      <div class="workstation" aria-hidden="true">
-        <img :src="workstation" width="1536" height="1024" alt="" fetchpriority="high" />
-        <svg class="sleep" viewBox="0 0 84 65" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
-          <path d="m58 51 11-3-8 12 12-3" />
-          <path d="m32 30 16 2-17 14 16 2" />
-          <path d="m4 10 20-6-14 25 21-6" />
-        </svg>
-        <svg class="spark" viewBox="0 0 56 54" fill="currentColor">
-          <path d="M22 8Q23 28 43 30Q24 32 22 52Q19 33 1 30Q19 28 22 8ZM46 0Q47 10 56 11Q47 12 46 22Q45 12 36 11Q45 10 46 0Z" />
-        </svg>
+      <div class="artwork" aria-hidden="true">
+        <img :src="architecture" width="640" height="500" alt="" fetchpriority="high" />
       </div>
     </section>
 
-    <HomeOverview />
-
-    <section id="questions" class="questions" aria-labelledby="questions-title">
-      <h2 id="questions-title">常见问题</h2>
-      <div>
-        <details v-for="question in questions" :key="question.title">
-          <summary>
-            {{ question.title }}
-            <span class="vpi-plus" aria-hidden="true" />
-          </summary>
-          <p>{{ question.answer }}</p>
-          <a :href="withBase(question.guide.link) + '#' + question.section">
-            {{ question.guide.text }} · {{ question.section }}
-            <span class="vpi-arrow-right" aria-hidden="true" />
-          </a>
-        </details>
+    <section class="features" aria-label="框架功能">
+      <div v-for="feature in frontmatter.features" :key="feature.title">
+        <h2>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <g v-if="feature.icon === 'permissions'">
+              <path d="M12 2c3 2 6 3 8 3v6q0 7-8 11-8-4-8-11V5q4 0 8-3Z" />
+              <path d="m8.5 11.7 2.5 2.5 4.8-5" />
+            </g>
+            <g v-else-if="feature.icon === 'modules'">
+              <rect x="3" y="4" width="7" height="7" rx="1.5" />
+              <rect x="3" y="15" width="7" height="7" rx="1.5" />
+              <rect x="14" y="15" width="7" height="7" rx="1.5" />
+              <path d="m14 6 4-4 4 4-4 4Z" />
+            </g>
+            <g v-else-if="feature.icon === 'monitor'">
+              <rect x="2" y="4" width="20" height="14" rx="2.5" />
+              <path d="M6 11h3l2-4 2 8 2-4h3m-6 7v3m-4 0h8" />
+            </g>
+            <g v-else-if="feature.icon === 'security'">
+              <rect x="4" y="10" width="16" height="12" rx="2.5" />
+              <path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2" />
+            </g>
+            <g v-else-if="feature.icon === 'data'">
+              <ellipse cx="12" cy="5.5" rx="8.5" ry="3.5" />
+              <path d="M3.5 5.5v13c0 4.7 17 4.7 17 0v-13M3.5 12c0 4.7 17 4.7 17 0" />
+            </g>
+            <g v-else-if="feature.icon === 'release'">
+              <path d="M3 10a9 9 0 0 1 15.4-4.4L21 8m0-5v5h-5M21 14a9 9 0 0 1-15.4 4.4L3 16m0 5v-5h5" />
+              <path d="m9 12 2 2 4-4" />
+            </g>
+          </svg>
+          {{ feature.title }}
+        </h2>
+        <p>{{ feature.details }}</p>
       </div>
     </section>
-
-    <footer>
-      <span>Whim Docs</span>
-      <a href="#VPContent">回到顶部 <span class="vpi-arrow-up" aria-hidden="true" /></a>
-    </footer>
   </main>
 </template>
 
 <style scoped>
-.manual {
-  width: min(var(--manual-width), 100% - 3rem);
-  margin-inline: auto;
+.home {
+  width: min(var(--home-width), 100% - 3rem);
+  margin: auto;
 }
 
-.intro {
+.hero {
   display: grid;
   align-items: center;
-  gap: 2.25rem;
-  padding-block: 3rem 2.25rem;
-}
-
-.copy {
+  padding-block: 3rem 1rem;
+  gap: 1rem;
   text-align: center;
 }
 
 h1 {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: .2em;
-  font-size: clamp(2.8rem, 14vw, 4.5rem);
-  font-weight: 790;
-  letter-spacing: -.036em;
-  line-height: 1.1;
+  font-weight: 750;
+  font-size: clamp(1.5rem, 7.5vw, 3rem);
+  line-height: 1.3;
+  letter-spacing: -.035em;
 }
 
 h1 span {
-  position: relative;
-  font-size: .82em;
-  color: var(--manual-green);
-  letter-spacing: -.025em;
+  display: block;
+  margin-bottom: .16em;
+  color: var(--vp-c-brand-1);
+  font-size: 2em;
+  font-weight: 800;
+  letter-spacing: -.04em;
+  line-height: 1.06;
 }
 
-h1 svg {
-  position: absolute;
-  left: -4%;
-  bottom: -.23em;
-  width: 110%;
-  fill: #85dfb0;
-}
-
-.copy p {
-  max-width: 26em;
-  margin: 1.75rem auto 0;
-  font-size: 1rem;
+p {
+  color: var(--vp-c-text-2);
   line-height: 1.85;
-  color: var(--manual-muted);
+  text-wrap: pretty;
+}
+
+.intro p {
+  max-width: 29em;
+  margin: 1.25rem auto 0;
+  font-size: clamp(1rem, 1.45vw, 1.1875rem);
   text-wrap: balance;
 }
 
 .actions,
-.action {
+.actions a {
   display: flex;
   justify-content: center;
   align-items: center;
 }
 
 .actions {
+  flex-wrap: wrap;
   gap: .875rem;
-  margin-top: 1.75rem;
+  margin-top: 1.875rem;
 }
 
-.action {
-  gap: .625rem;
-  padding-inline: clamp(.875rem, 4vw, 1.5rem);
+.actions a {
   min-height: 3rem;
+  padding-inline: clamp(.875rem, 3vw, 1.625rem);
+  gap: .625rem;
   border-radius: .75rem;
+  border: 1px solid var(--vp-c-divider);
+  font-size: 1rem;
   font-weight: 600;
-  font-size: .9375rem;
-  transition: transform .18s, background-color .18s, border-color .18s;
+  transition: background-color .2s, border-color .2s, transform .2s;
 }
 
-.action span {
+.actions span {
   font-size: 1.25rem;
 }
 
-.primary {
-  color: var(--vp-c-bg);
-  background: var(--manual-button);
-  box-shadow: 0 3px 6px rgb(7 89 63 / 12%);
-}
-
-.source {
-  background: var(--manual-panel);
-  border: 1px solid var(--vp-c-divider);
-  box-shadow: 0 2px 4px rgb(16 48 36 / 4%);
-}
-
-.primary:hover {
-  background: var(--manual-hover);
-}
-
-.source:hover {
-  border-color: var(--manual-green);
-}
-
-.action:hover {
+.actions a:hover {
+  background: var(--home-tint);
+  border-color: var(--vp-c-brand-1);
   transform: translateY(-2px);
 }
 
-.action:active {
+.actions a:active {
   transform: scale(.97);
 }
 
-.workstation {
-  position: relative;
-  width: min(90%, 21rem);
-  margin: auto;
-  isolation: isolate;
-}
-
-.workstation::before,
-.workstation::after {
-  content: '';
-  position: absolute;
-  z-index: -1;
-}
-
-.workstation::before {
-  inset: -9% -7%;
-  background:
-    radial-gradient(circle, rgb(82 155 115 / 29%) 1px, transparent 1.2px) center / 18px 18px,
-    radial-gradient(ellipse, rgb(137 229 179 / 34%), transparent 73%);
-  mask-image: radial-gradient(ellipse, #000 25%, transparent 73%);
-}
-
-.workstation::after {
-  inset: 61% 0 -6%;
-  background: radial-gradient(ellipse, rgb(26 55 37 / 23%), transparent 69%);
-}
-
-.sleep,
-.spark {
-  position: absolute;
-  width: 13%;
-  top: 4%;
-  left: 14%;
-  color: var(--manual-green);
-}
-
-.spark {
-  left: 82%;
-  top: 15%;
-  width: 8%;
-  color: #f6a039;
-}
-
-.questions {
-  display: grid;
-  gap: 1rem;
-  padding-block: clamp(2.5rem, 5vw, 4rem);
-  scroll-margin-top: var(--vp-nav-height);
-}
-
-h2 {
-  font-size: 1.5rem;
-  line-height: 1.4;
-  font-weight: 700;
-}
-
-details {
-  border-bottom: 1px solid var(--manual-line);
-}
-
-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding-block: 1.2rem;
-  font-weight: 550;
-  line-height: 1.6;
-  cursor: pointer;
-  list-style: none;
-  text-wrap: balance;
-}
-
-summary::-webkit-details-marker {
-  display: none;
-}
-
-.vpi-plus {
-  flex: none;
-  font-size: 1.125rem;
-  color: var(--manual-muted);
-  transition: transform .2s;
-}
-
-details[open] .vpi-plus {
-  transform: rotate(45deg);
-}
-
-details p {
-  color: var(--manual-muted);
-  font-size: .9375rem;
-  line-height: 1.85;
-}
-
-details a,
-footer a {
-  display: inline-flex;
-  align-items: center;
-  gap: .5rem;
-  min-height: 2.75rem;
-  font-size: .875rem;
-}
-
-details a,
-summary:hover,
-details[open] summary,
-footer a:hover {
-  color: var(--manual-green);
-}
-
-details a {
-  margin-block: .25rem .75rem;
-  font-weight: 550;
-}
-
-details a:hover {
-  text-decoration: underline;
-  text-underline-offset: .25em;
-}
-
-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding-block: 1rem 1.5rem;
-  color: var(--manual-muted);
-  font-weight: 600;
-  font-size: .875rem;
-}
-
-.manual :deep(:focus-visible) {
-  outline: 3px solid var(--manual-green);
+.actions a:focus-visible {
+  outline: 3px solid var(--vp-c-brand-1);
   outline-offset: 4px;
 }
 
+.actions .start {
+  color: var(--home-action-text);
+  background: var(--home-action);
+  border-color: transparent;
+  box-shadow: 0 5px 14px rgb(0 140 100 / 14%);
+}
+
+.actions .start:hover {
+  background: color-mix(in srgb, var(--home-action) 88%, var(--vp-c-text-1));
+  border-color: transparent;
+}
+
+.artwork {
+  width: min(100%, 24rem);
+  margin-inline: auto;
+  background: radial-gradient(ellipse, var(--home-tint), transparent 70%);
+}
+
+.artwork img {
+  width: 100%;
+  height: auto;
+}
+
+.features {
+  display: grid;
+  row-gap: clamp(2.75rem, 5.5vw, 4.5rem);
+  column-gap: clamp(1.5rem, 4.5vw, 4.5rem);
+  border-top: 1px solid var(--vp-c-divider);
+  padding-block: clamp(3rem, 5.5vw, 5rem) clamp(4rem, 7vw, 6.5rem);
+}
+
+h2 {
+  display: flex;
+  align-items: center;
+  gap: .875rem;
+  font-size: clamp(1.125rem, 1.6vw, 1.25rem);
+  font-weight: 650;
+  line-height: 1.5;
+}
+
+h2 svg {
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: .5rem;
+  border-radius: .75rem;
+  color: var(--vp-c-brand-1);
+  background: var(--home-tint);
+}
+
+.features p {
+  margin-top: 1rem;
+  font-size: .9375rem;
+}
+
+@media (min-width: 40rem) {
+  .features {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (min-width: 48rem) {
-  .manual {
-    width: min(var(--manual-width), 100% - 4rem);
+  .home {
+    width: min(var(--home-width), 100% - 4rem);
   }
 
-  .intro {
+  .hero {
     grid-template-columns: 1fr 1fr;
-    padding-block: clamp(3.25rem, 5vw, 4.75rem);
-    gap: 1rem;
-  }
-
-  .copy {
+    padding-block: clamp(3.75rem, 7vh, 6rem);
     text-align: left;
   }
 
-  h1,
-  .actions {
-    justify-content: start;
-  }
-
   h1 {
-    font-size: clamp(3.75rem, 6.25vw, 5.75rem);
+    font-size: clamp(2.2rem, 4.2vw, 3.375rem);
   }
 
-  .copy p {
-    margin: 2rem 0 0;
-    font-size: clamp(1rem, 1.4vw, 1.1875rem);
+  .intro p {
+    margin-inline: 0;
   }
 
   .actions {
-    margin-top: 2.125rem;
+    justify-content: flex-start;
   }
 
-  .action {
-    font-size: 1rem;
+  .artwork {
+    width: 100%;
   }
+}
 
-  .workstation {
-    width: min(95%, 32rem);
-  }
-
-  .questions {
-    grid-template-columns: 1fr 2.2fr;
-    margin-top: clamp(3rem, 5vw, 4rem);
-    padding-block: 2.75rem;
-    border-top: 1px solid var(--manual-line);
-  }
-
-  h2 {
-    padding-top: .875rem;
+@media (min-width: 60rem) {
+  .features {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .copy,
-  .workstation {
-    animation: enter .4s ease-out backwards;
+  .intro, .artwork, .features {
+    animation: arrive .42s ease-out backwards;
   }
 
-  .workstation {
-    animation-delay: 80ms;
+  .artwork {
+    animation-delay: 70ms;
   }
 
-  @keyframes enter {
-    from { opacity: 0; transform: translateY(8px); }
+  .features {
+    animation-delay: 130ms;
+  }
+
+  @keyframes arrive {
+    from { transform: translateY(6px); opacity: 0; }
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .action,
-  .vpi-plus {
+  .actions a {
     transition: none;
   }
 }
