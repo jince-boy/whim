@@ -29,7 +29,24 @@
   margin-block: 18px 22px;
 }
 
-/* 各组功能表保持相同列宽，方便逐行对照技术和用途。 */
+.whim-intro .whim-screenshot {
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 8px;
+  cursor: zoom-in;
+}
+
+.whim-intro .whim-screenshot:is(:hover, :focus-visible) {
+  border-color: var(--vp-c-brand-1);
+}
+
+.whim-intro .whim-screenshot img {
+  width: 100%;
+  height: auto;
+  margin: 0;
+}
+
 .whim-intro .vp-doc table {
   display: table;
   width: 100%;
@@ -37,53 +54,8 @@
   overflow-wrap: anywhere;
 }
 
-.whim-intro .vp-doc :is(th, td) {
-  padding: 10px 12px;
-  vertical-align: top;
-  line-height: 1.65;
-}
-
 .whim-intro .vp-doc th:first-child {
-  width: 20%;
-}
-
-.whim-intro .vp-doc th:nth-child(2) {
-  width: 27%;
-}
-
-.whim-intro .vp-doc td:first-child {
-  font-weight: 600;
-}
-
-@media (max-width: 640px) {
-  .whim-intro .vp-doc thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  .whim-intro .vp-doc tbody tr {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 6px 12px;
-    padding: 14px 12px;
-  }
-
-  .whim-intro .vp-doc td {
-    border: 0;
-    padding: 0;
-  }
-
-  .whim-intro .vp-doc td:nth-child(2) {
-    color: var(--vp-c-text-2);
-    text-align: right;
-  }
-
-  .whim-intro .vp-doc td:last-child {
-    grid-column: 1 / -1;
-  }
+  width: clamp(8rem, 28%, 13rem);
 }
 
 .whim-home {

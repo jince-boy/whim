@@ -23,7 +23,7 @@ const { sections } = useHome()
             通用后台框架
             <small>v{{ version }}</small>
           </h1>
-          <p>{{ systemSetting.description }}。基于 Spring Boot 和 Vue 3，支持请求加密、插件扩展与分布式调度。</p>
+          <p>{{ systemSetting.description }}。基于 Spring Boot 4 和 Vue 3，支持请求加密、插件扩展与分布式调度。</p>
         </div>
         <FrameworkArtwork class="illustration" />
       </header>
