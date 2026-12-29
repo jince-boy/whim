@@ -3,7 +3,6 @@ package com.whim.system.service.impl;
 import com.baomidou.lock.annotation.Lock4j;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import com.baomidou.mybatisplus.extension.toolkit.Db;
 import com.whim.core.auth.AuthenticationContext;
 import com.whim.core.auth.AuthenticationSession;
 import com.whim.core.auth.constants.AuthUserType;
@@ -37,8 +36,10 @@ import com.whim.system.service.ISysRoleDeptService;
 import com.whim.system.service.ISysRolePermissionService;
 import com.whim.system.service.ISysRoleService;
 import com.whim.system.service.ISysUserRoleService;
+import com.whim.system.service.ISysUserService;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -58,6 +59,8 @@ public class SysRoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impl
     private final ISysRoleDeptService roleDeptService;
     private final ISysRolePermissionService rolePermissionService;
     private final ISysUserRoleService userRoleService;
+    // 用户服务依赖角色服务，仅在校验角色成员时获取用户服务。
+    private final ObjectProvider<ISysUserService> userServiceProvider;
     private final AuthenticationSession authenticationSession;
     private final ISysNoticeService noticeService;
     private final SysDeptMapper deptMapper;
@@ -390,8 +393,8 @@ public class SysRoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impl
         if (userIds.contains(authenticationContext.getUserId())) {
             throw new ServiceException("不能修改当前账号的角色");
         }
-        // 用户服务已依赖角色服务，复用框架查询完成批量校验，避免循环注入。
-        List<SysUser> users = Db.lambdaQuery(SysUser.class)
+        // 在本次角色授权的数据范围内批量校验成员，缺少任一用户时拒绝整批操作。
+        List<SysUser> users = userServiceProvider.getObject().lambdaQuery()
                 .select(SysUser::getId, SysUser::getDeptId, SysUser::getStatus, SysUser::getSuperAdministrator)
                 .in(SysUser::getId, userIds).list();
         if (users.size() != userIds.size()) {

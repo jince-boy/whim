@@ -6,7 +6,6 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import com.baomidou.mybatisplus.extension.toolkit.Db;
 import com.nimbusds.jose.EncryptionMethod;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWEAlgorithm;
@@ -54,6 +53,9 @@ import com.whim.system.model.vo.file.SysFileUploadTaskVO;
 import com.whim.system.model.vo.file.SysFileVO;
 import com.whim.system.service.ISysDictDataService;
 import com.whim.system.service.ISysFileService;
+import com.whim.system.service.ISysFileStorageService;
+import com.whim.system.service.ISysFileUploadTaskService;
+import com.whim.system.service.ISysUserService;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -100,7 +102,11 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
     private static final int MAXIMUM_UPLOAD_PART_COUNT = 10000;
     private final AuthenticationContext authenticationContext;
     private final ISysDictDataService dictDataService;
+    private final ISysFileStorageService fileStorageService;
+    private final ISysFileUploadTaskService fileUploadTaskService;
     private final FileStorageProperties storageProperties;
+    // 用户服务依赖文件服务上传头像，仅在文件分页需要展示上传人时获取用户服务。
+    private final ObjectProvider<ISysUserService> userServiceProvider;
     // 按需取得本服务的类代理，使内部阶段的锁和事务注解生效，也避免构造器循环依赖。
     private final ObjectProvider<SysFileServiceImpl> fileServiceProvider;
 
@@ -134,9 +140,9 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
                 .orderByDesc(SysFile::getId)).convert(row -> BeanConvertUtils.convert(row, SysFileVO.class)));
         Set<Long> uploaderIds = result.getData().stream().map(SysFileVO::getCreateBy)
                 .filter(Objects::nonNull).collect(Collectors.toSet());
-        // 仅批量读取当前页上传人的展示字段，避免头像上传时用户服务与文件服务循环注入。
+        // 仅批量读取当前页上传人的展示字段。
         Map<Long, String> uploaderNames = uploaderIds.isEmpty() ? Map.of()
-                : Db.lambdaQuery(SysUser.class)
+                : userServiceProvider.getObject().lambdaQuery()
                 .select(SysUser::getId, SysUser::getName, SysUser::getUsername)
                 .in(SysUser::getId, uploaderIds).list().stream()
                 .collect(Collectors.toMap(SysUser::getId,
@@ -237,7 +243,7 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
      */
     @Override
     public List<SysFileStorageVO> getStorageList() {
-        return BeanConvertUtils.convertList(Db.lambdaQuery(SysFileStorage.class)
+        return BeanConvertUtils.convertList(fileStorageService.lambdaQuery()
                 .orderByAsc(SysFileStorage::getId).list(), SysFileStorageVO.class);
     }
 
@@ -351,7 +357,7 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
         }
         String contentType = MediaType.parseMediaType(parameter.getContentType()).toString();
         Long userId = authenticationContext.getUserId();
-        SysFileUploadTask task = Db.lambdaQuery(SysFileUploadTask.class)
+        SysFileUploadTask task = fileUploadTaskService.lambdaQuery()
                 .eq(SysFileUploadTask::getCreateBy, userId)
                 .eq(SysFileUploadTask::getRequestId, parameter.getRequestId()).one();
         if (task != null) {
@@ -434,7 +440,7 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
                 }
             }
             task.setExpiresAt(LocalDateTime.now().plusDays(1));
-            if (!Db.updateById(task)) throw new ServiceException("更新上传任务失败");
+            if (!fileUploadTaskService.updateById(task)) throw new ServiceException("更新上传任务失败");
         } catch (RuntimeException exception) {
             throw exception;
         } catch (Exception exception) {
@@ -455,10 +461,10 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
     public void addStorage(SysFileStorageAddDTO parameter) {
         SysFileStorage config = BeanConvertUtils.convert(parameter, SysFileStorage.class);
         validateStorage(config, parameter.getSecretKey(), null);
-        if (!Db.lambdaQuery(SysFileStorage.class).eq(SysFileStorage::getDefaultFlag, 1).exists()) {
+        if (!fileStorageService.lambdaQuery().eq(SysFileStorage::getDefaultFlag, 1).exists()) {
             config.setDefaultFlag(1);
         }
-        if (!Db.save(config)) {
+        if (!fileStorageService.save(config)) {
             throw new ServiceException("保存存储配置失败");
         }
     }
@@ -477,7 +483,7 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
         validateStorage(config, parameter.getSecretKey(), previous);
         // 先查任务再查文件，避免在上传完成提交的瞬间漏掉从任务转为文件的引用。
         // 下载始终解析上传时的配置；目录、桶、地域及平台变化会令历史对象不可达。
-        if ((Db.lambdaQuery(SysFileUploadTask.class)
+        if ((fileUploadTaskService.lambdaQuery()
                 .eq(SysFileUploadTask::getStorageId, config.getId()).eq(SysFileUploadTask::getCancelled, false)
                 .isNull(SysFileUploadTask::getFileId).exists()
                 || exists(new LambdaQueryWrapper<SysFile>().eq(SysFile::getStorageId, config.getId())))
@@ -488,7 +494,7 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
                 || !Objects.equals(previous.getRegion(), config.getRegion()))) {
             throw new ServiceException("该配置已有文件或未完成的上传任务，不能更改存储位置，请新增配置后切换默认存储");
         }
-        if (!Db.updateById(config)) {
+        if (!fileStorageService.updateById(config)) {
             throw new ServiceException("修改存储配置失败");
         }
     }
@@ -504,12 +510,12 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
     public void updateDefaultStorage(Long id) {
         getStorage(id);
         // Lock4j切面位于事务外层，独立事务提交后才释放配置写锁，避免出现多个默认项。
-        Db.update(new SysFileStorage(), new LambdaUpdateWrapper<>(SysFileStorage.class)
+        fileStorageService.update(new SysFileStorage(), new LambdaUpdateWrapper<>(SysFileStorage.class)
                 .eq(SysFileStorage::getDefaultFlag, 1).set(SysFileStorage::getDefaultFlag, null));
         SysFileStorage config = new SysFileStorage();
         config.setId(id);
         config.setDefaultFlag(1);
-        if (!Db.updateById(config)) {
+        if (!fileStorageService.updateById(config)) {
             throw new ServiceException("切换默认存储失败");
         }
     }
@@ -550,7 +556,7 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
             throw new ServiceException("默认存储不能删除，请先切换默认存储");
         }
         // 先查任务再查文件，覆盖上传完成时的引用转换；暂停或过期任务也须先清理分片。
-        if (Db.lambdaQuery(SysFileUploadTask.class)
+        if (fileUploadTaskService.lambdaQuery()
                 .eq(SysFileUploadTask::getStorageId, id).eq(SysFileUploadTask::getCancelled, false)
                 .isNull(SysFileUploadTask::getFileId).exists()) {
             throw new ServiceException("存储配置仍有未完成的上传任务，不能删除");
@@ -558,7 +564,7 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
         if (exists(new LambdaQueryWrapper<SysFile>().eq(SysFile::getStorageId, id))) {
             throw new ServiceException("存储配置仍有文件，不能删除");
         }
-        if (!Db.removeById(id, SysFileStorage.class)) {
+        if (!fileStorageService.removeById(id)) {
             throw new ServiceException("删除存储配置失败");
         }
     }
@@ -570,7 +576,7 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
     @Override
     @Scheduled(fixedDelayString = "PT1H", initialDelayString = "PT1H")
     public void deleteExpiredFileUploads() {
-        List<SysFileUploadTask> expired = Db.lambdaQuery(SysFileUploadTask.class)
+        List<SysFileUploadTask> expired = fileUploadTaskService.lambdaQuery()
                 .lt(SysFileUploadTask::getExpiresAt, LocalDateTime.now())
                 .orderByAsc(SysFileUploadTask::getExpiresAt)
                 .page(new Page<SysFileUploadTask>(1, 100, false)).getRecords();
@@ -678,7 +684,7 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
                 storage.deleteFile(task.getObjectKey());
                 if (task.getUploadId() != null) storage.abortUpload(task.getObjectKey(), task.getUploadId());
                 task.setCancelled(true);
-                if (!Db.updateById(task)) throw new ServiceException("保存安全校验拒绝状态失败");
+                if (!fileUploadTaskService.updateById(task)) throw new ServiceException("保存安全校验拒绝状态失败");
             } catch (RuntimeException cleanupException) {
                 exception.addSuppressed(cleanupException);
                 log.error("清理安全校验拒绝的文件失败，任务ID：{}", task.getId(), cleanupException);
@@ -707,7 +713,7 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
             if (task.getUploadId() != null) storage.abortUpload(task.getObjectKey(), task.getUploadId());
             storage.deleteFile(task.getObjectKey());
             task.setCancelled(true);
-            if (!Db.updateById(task)) throw new ServiceException("取消上传任务失败");
+            if (!fileUploadTaskService.updateById(task)) throw new ServiceException("取消上传任务失败");
             return getUploadTaskStatus(task);
         } finally {
             closeStorage(storage);
@@ -726,7 +732,7 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
         task.setStorageId(config.getId());
         task.setObjectKey(config.getId() + "/" + LocalDate.now()
                 + "/" + StoragePath.generateFileName(task.getOriginalName()));
-        if (!Db.save(task)) throw new ServiceException("创建上传任务失败");
+        if (!fileUploadTaskService.save(task)) throw new ServiceException("创建上传任务失败");
     }
 
     /**
@@ -761,7 +767,7 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
         if (!save(file)) throw new ServiceException("保存文件记录失败");
         task.setFileId(file.getId());
         task.setExpiresAt(LocalDateTime.now().plusDays(1));
-        if (!Db.updateById(task)) throw new ServiceException("保存上传完成状态失败");
+        if (!fileUploadTaskService.updateById(task)) throw new ServiceException("保存上传完成状态失败");
     }
 
     /**
@@ -772,7 +778,7 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
     @Lock4j(name = UPLOAD_LOCK, keys = "#p0", executor = RedissonLockExecutor.class, acquireTimeout = 5000)
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     protected void deleteExpiredFileUpload(Long id) {
-        SysFileUploadTask task = Db.getById(id, SysFileUploadTask.class);
+        SysFileUploadTask task = fileUploadTaskService.getById(id);
         if (task == null || !task.getExpiresAt().isBefore(LocalDateTime.now())) return;
         // 完成和取消都已处理存储内容，只清理仍未结束任务的分片及未入库对象。
         if (task.getFileId() == null && !task.getCancelled()) {
@@ -786,7 +792,7 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
                 closeStorage(storage);
             }
         }
-        if (!Db.removeById(id, SysFileUploadTask.class)) {
+        if (!fileUploadTaskService.removeById(id)) {
             throw new ServiceException("删除过期上传任务失败");
         }
     }
@@ -812,7 +818,7 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
      * @return 当前用户的有效任务
      */
     private SysFileUploadTask getOwnedUploadTask(Long id) {
-        SysFileUploadTask task = Db.getById(id, SysFileUploadTask.class);
+        SysFileUploadTask task = fileUploadTaskService.getById(id);
         // 任务属于创建者，拥有上传功能权限不代表可以接管他人的任务。
         if (task == null || !Objects.equals(task.getCreateBy(), authenticationContext.getUserId())) {
             throw new ServiceException("上传任务不存在或无权访问");
@@ -836,7 +842,7 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
         String uploadId = storage.initiateUpload(task.getObjectKey(), task.getContentType(), storageTaskId);
         try {
             task.setUploadId(uploadId);
-            if (!Db.updateById(task)) throw new ServiceException("保存分片会话失败");
+            if (!fileUploadTaskService.updateById(task)) throw new ServiceException("保存分片会话失败");
         } catch (RuntimeException exception) {
             try {
                 storage.abortUpload(task.getObjectKey(), uploadId);
@@ -888,7 +894,7 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
      * @return 存储配置
      */
     private SysFileStorage getStorage(Long id) {
-        SysFileStorage config = Db.getById(id, SysFileStorage.class);
+        SysFileStorage config = fileStorageService.getById(id);
         if (config == null) {
             throw new ServiceException("存储配置不存在");
         }
@@ -901,7 +907,7 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
      * @return 默认存储配置
      */
     private SysFileStorage getDefaultStorage() {
-        SysFileStorage config = Db.lambdaQuery(SysFileStorage.class)
+        SysFileStorage config = fileStorageService.lambdaQuery()
                 .eq(SysFileStorage::getDefaultFlag, 1).one();
         if (config == null) {
             throw new ServiceException("请先在存储配置中设置默认配置");

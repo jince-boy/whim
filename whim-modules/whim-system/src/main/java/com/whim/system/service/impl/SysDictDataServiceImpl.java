@@ -7,7 +7,6 @@ import com.whim.core.exception.ServiceException;
 import com.whim.core.utils.BeanConvertUtils;
 import com.whim.mybatisplus.model.vo.PageDataVO;
 import com.whim.system.mapper.SysDictDataMapper;
-import com.whim.system.mapper.SysDictTypeMapper;
 import com.whim.system.model.dto.dict.SysDictDataAddDTO;
 import com.whim.system.model.dto.dict.SysDictDataExportDTO;
 import com.whim.system.model.dto.dict.SysDictDataQueryDTO;
@@ -17,8 +16,10 @@ import com.whim.system.model.entity.SysDictType;
 import com.whim.system.model.vo.dict.SysDictDataExportVO;
 import com.whim.system.model.vo.dict.SysDictDataVO;
 import com.whim.system.service.ISysDictDataService;
+import com.whim.system.service.ISysDictTypeService;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
@@ -35,7 +36,8 @@ import java.util.Objects;
 @Service
 @RequiredArgsConstructor
 public class SysDictDataServiceImpl extends ServiceImpl<SysDictDataMapper, SysDictData> implements ISysDictDataService {
-    private final SysDictTypeMapper sysDictTypeMapper;
+    // 类型服务依赖数据服务同步类型编码，仅在新增数据项时获取类型服务。
+    private final ObjectProvider<ISysDictTypeService> dictTypeServiceProvider;
 
     /**
      * 分页查询指定字典类型的数据。
@@ -113,7 +115,7 @@ public class SysDictDataServiceImpl extends ServiceImpl<SysDictDataMapper, SysDi
     }
 
     /**
-     * 添加字典数据，校验所属类型并保持写入期间类型不被删除或改名。
+     * 确认所属字典类型存在后添加字典数据。
      *
      * @param sysDictDataAddDTO 字典数据添加参数
      */
@@ -121,10 +123,9 @@ public class SysDictDataServiceImpl extends ServiceImpl<SysDictDataMapper, SysDi
     @Transactional(rollbackFor = Exception.class)
     @Override
     public void addDictData(SysDictDataAddDTO sysDictDataAddDTO) {
-        LambdaQueryWrapper<SysDictType> lambdaQueryWrapper = new LambdaQueryWrapper<>();
-        lambdaQueryWrapper.eq(SysDictType::getType, sysDictDataAddDTO.getType());
-        SysDictType sysDictType = sysDictTypeMapper.selectOne(lambdaQueryWrapper);
-        if (Objects.isNull(sysDictType)) {
+        // 新增数据项以数据库中的有效类型为准，避免使用已失效的缓存。
+        if (!dictTypeServiceProvider.getObject().lambdaQuery()
+                .eq(SysDictType::getType, sysDictDataAddDTO.getType()).exists()) {
             throw new ServiceException("字典类型不存在");
         }
         SysDictData sysDictData = BeanConvertUtils.convert(sysDictDataAddDTO, SysDictData.class);

@@ -95,7 +95,9 @@
 
 全项目禁止直接使用 Spring 的 `JdbcTemplate`、`NamedParameterJdbcTemplate` 或通过其接口、包装类绕过持久化规范。业务读写统一遵循下文的 MyBatis-Plus 约定。框架装配和 Flyway 迁移应复用宿主数据源与事务基础设施。确需处理动态表结构或数据库元数据时，将底层连接操作限定在专用数据库组件内，不用于业务 CRUD。
 
-持久化操作默认使用 MyBatis-Plus `IService` 提供的方法及 Lambda 条件构造器。普通增删改查、存在性判断、计数、筛选、排序、分页和批量操作，只要框架能够清晰、高效地表达，就必须直接复用，不得为此新增自定义 Mapper 方法、XML SQL 或注解 SQL，也不要直接调用 Mapper 的基础 CRUD 方法。
+业务代码的普通增删改查、存在性判断、计数、筛选、排序、分页和批量操作统一使用 MyBatis-Plus `IService<T>` 提供的方法及 Lambda 条件构造器。禁止使用 `com.baomidou.mybatisplus.extension.toolkit.Db` 的静态方法（包括静态导入），禁止直接调用 Mapper 的基础 CRUD 方法。框架能够清晰、高效地表达的操作，不得为此新增自定义 Mapper 方法、XML SQL 或注解 SQL。
+
+操作当前实体时直接复用本服务继承的方法，跨实体操作时通过构造器注入目标实体的 Service。实体只有 Mapper 时，补齐继承 `IService<T>` 的业务接口和继承 `ServiceImpl<Mapper, T>` 的实现类。遇到循环依赖时优先调整服务职责和依赖方向，不得用 `Db` 或 Mapper 基础 CRUD 绕过 Service。
 
 只有条件构造器确实难以清晰或高效表达的复杂关联、聚合或批量更新，才编写必要的自定义 SQL，并就地注释说明原因。不能将 XML 中的 SQL 搬到注解、字符串拼接或大量 `apply`、`last`、`setSql` 中来规避此约定，也不要为了消除 SQL 引入循环查询或明显增加数据库往返。修改相关逻辑时，能用框架能力直接替代的手写 SQL 应一并简化。
 

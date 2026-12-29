@@ -41,6 +41,10 @@ Order service class methods consistently by business operation type:
 
 Apply the same order to service interfaces and service implementations. Keep related cache refresh, permission checks, and helper methods close to the public method only when doing so makes the flow clearer; otherwise place private helpers after public business methods.
 
+## Persistence
+
+Follow the [persistence rules](../../../AGENTS.md#持久化约定) for all routine reads and writes. Use MyBatis-Plus `IService<T>` methods and Lambda wrappers on the current service or inject the target entity's service. If only a mapper exists, add the corresponding `IService<T>` interface and `ServiceImpl` implementation. Never use `com.baomidou.mybatisplus.extension.toolkit.Db` (including static imports) or direct base Mapper CRUD calls, even to work around circular dependencies.
+
 ## Performance First
 
 Prefer speed, performance, and safety when choosing an implementation.

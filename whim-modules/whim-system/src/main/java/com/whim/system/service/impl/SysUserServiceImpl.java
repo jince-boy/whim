@@ -3,7 +3,6 @@ package com.whim.system.service.impl;
 import com.baomidou.lock.annotation.Lock4j;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import com.baomidou.mybatisplus.extension.toolkit.Db;
 import com.whim.core.auth.AuthenticationContext;
 import com.whim.core.auth.AuthenticationSession;
 import com.whim.core.auth.constants.AuthUserType;
@@ -52,6 +51,7 @@ import com.whim.system.model.vo.user.SysUserRoleOptionVO;
 import com.whim.system.model.vo.user.SysUserRolesVO;
 import com.whim.system.model.vo.user.SysUserVO;
 import com.whim.system.service.ISecurityPolicyService;
+import com.whim.system.service.ISysDeptService;
 import com.whim.system.service.ISysFileService;
 import com.whim.system.service.ISysNoticeService;
 import com.whim.system.service.ISysPermissionService;
@@ -60,8 +60,10 @@ import com.whim.system.service.ISysRoleService;
 import com.whim.system.service.ISysUserPostService;
 import com.whim.system.service.ISysUserRoleService;
 import com.whim.system.service.ISysUserService;
+import com.whim.system.service.ISysUserTwoFactorService;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.event.ApplicationStartedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpHeaders;
@@ -99,6 +101,9 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     private final ISysRoleService roleService;
     private final ISysPermissionService permissionService;
     private final ISysUserRoleService userRoleService;
+    private final ISysUserTwoFactorService userTwoFactorService;
+    // 部门服务依赖用户服务校验负责人，按需获取部门服务以避免构造器循环依赖。
+    private final ObjectProvider<ISysDeptService> deptServiceProvider;
     private final SysDeptMapper deptMapper;
     private final SysPostMapper postMapper;
     private final ISysFileService fileService;
@@ -133,9 +138,9 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                 .orderByDesc(SysUser::getCreateTime, SysUser::getId).page(query.getPage());
         Set<Long> visibleDepartmentIds = users.getRecords().stream().map(SysUser::getDeptId)
                 .filter(Objects::nonNull).collect(Collectors.toSet());
-        // 仅补齐本页已授权用户的部门名称；使用框架 Db 查询避免部门服务与用户服务循环注入。
+        // 只批量补齐当前页已授权用户的部门名称。
         Map<Long, String> departmentNames = visibleDepartmentIds.isEmpty() ? Map.of()
-                : Db.lambdaQuery(SysDept.class).select(SysDept::getId, SysDept::getDeptName)
+                : deptServiceProvider.getObject().lambdaQuery().select(SysDept::getId, SysDept::getDeptName)
                 .in(SysDept::getId, visibleDepartmentIds).list().stream()
                 .collect(Collectors.toMap(SysDept::getId, SysDept::getDeptName));
         // 仅超级管理员可恢复他人账号；按本页用户批量查询绑定标识，不读取密钥、恢复码或本人绑定。
@@ -145,7 +150,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                         .filter(id -> !id.equals(operator.getUserId())).toList()
                 : List.of();
         Map<Long, Long> visibleBindings = recoveryTargets.isEmpty() ? Map.of()
-                : Db.lambdaQuery(SysUserTwoFactor.class).select(SysUserTwoFactor::getUserId, SysUserTwoFactor::getId)
+                : userTwoFactorService.lambdaQuery().select(SysUserTwoFactor::getUserId, SysUserTwoFactor::getId)
                 .in(SysUserTwoFactor::getUserId, recoveryTargets).list().stream()
                 .collect(Collectors.toMap(SysUserTwoFactor::getUserId, SysUserTwoFactor::getId));
         return new PageDataVO<>(users.convert(user -> {
@@ -170,7 +175,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         validateManagedUser(user);
         SysUserDetailVO result = BeanConvertUtils.convert(user, SysUserDetailVO.class);
         if (user.getDeptId() != null) {
-            SysDept department = Db.lambdaQuery(SysDept.class).select(SysDept::getId, SysDept::getDeptName)
+            SysDept department = deptServiceProvider.getObject().lambdaQuery().select(SysDept::getId, SysDept::getDeptName)
                     .eq(SysDept::getId, user.getDeptId()).one();
             result.setDeptName(department == null ? null : department.getDeptName());
         }
@@ -530,7 +535,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         if (departmentChanged) {
             String content = "你的主部门归属已解除。";
             if (user.getDeptId() != null) {
-                SysDept department = Db.lambdaQuery(SysDept.class).select(SysDept::getDeptName)
+                SysDept department = deptServiceProvider.getObject().lambdaQuery().select(SysDept::getDeptName)
                         .eq(SysDept::getId, user.getDeptId()).one();
                 content = "你的主部门已调整为「" + department.getDeptName() + "」。";
             }
@@ -729,7 +734,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
      */
     private void validateUserLeadership(Long id) {
         // 完整性检查涵盖停用部门；与部门编辑共用组织锁，不自动清空操作者无权修改的部门。
-        if (Db.lambdaQuery(SysDept.class).eq(SysDept::getLeaderUserId, id).exists()) {
+        if (deptServiceProvider.getObject().lambdaQuery().eq(SysDept::getLeaderUserId, id).exists()) {
             throw new ServiceException("用户仍担任部门负责人，请先在部门管理中调整负责人");
         }
     }

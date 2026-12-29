@@ -1,7 +1,6 @@
 package com.whim.system.service.impl;
 
 import com.baomidou.lock.annotation.Lock4j;
-import com.baomidou.mybatisplus.extension.toolkit.Db;
 import com.whim.authenticator.recovery.RecoveryCodes;
 import com.whim.authenticator.totp.TotpCredential;
 import com.whim.authenticator.totp.TotpVerificationService;
@@ -56,6 +55,7 @@ import com.whim.system.service.ISecurityPolicyService;
 import com.whim.system.service.ISysConfigService;
 import com.whim.system.service.ISysNoticeService;
 import com.whim.system.service.ISysUserService;
+import com.whim.system.service.ISysUserTwoFactorService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.codec.digest.DigestUtils;
@@ -99,6 +99,7 @@ public class AuthServiceImpl implements IAuthService, SmartInitializingSingleton
     private static final String UNKNOWN_USER_PASSWORD_HASH = BCryptUtils.encode(IdUtils.uuid32());
 
     private final ISysUserService sysUserService;
+    private final ISysUserTwoFactorService userTwoFactorService;
     private final ISysConfigService configService;
     private final ISysNoticeService noticeService;
     private final ISecurityPolicyService securityPolicyService;
@@ -451,7 +452,8 @@ public class AuthServiceImpl implements IAuthService, SmartInitializingSingleton
         if (target == null) {
             throw new UserNotFoundException("目标用户不存在");
         }
-        SysUserTwoFactor binding = Db.lambdaQuery(SysUserTwoFactor.class).select(SysUserTwoFactor::getId, SysUserTwoFactor::getUserId)
+        SysUserTwoFactor binding = userTwoFactorService.lambdaQuery()
+                .select(SysUserTwoFactor::getId, SysUserTwoFactor::getUserId)
                 .eq(SysUserTwoFactor::getUserId, target.getId())
                 .eq(SysUserTwoFactor::getId, parameter.getBindingId()).one();
         // 绑定在弹窗打开后可能被替换，旧请求及重试均不能移除用户新绑定的验证器。
@@ -517,7 +519,7 @@ public class AuthServiceImpl implements IAuthService, SmartInitializingSingleton
         if (securityProperties.isRequireAdminTwoFactor() && !administrators.isEmpty()) {
             // 升级为强制绑定时，只撤销未绑定管理员和待改密账号的旧会话。
             Set<Long> unboundUserIds = administrators.stream().map(SysUser::getId).collect(Collectors.toCollection(HashSet::new));
-            Db.lambdaQuery(SysUserTwoFactor.class).select(SysUserTwoFactor::getUserId)
+            userTwoFactorService.lambdaQuery().select(SysUserTwoFactor::getUserId)
                     .in(SysUserTwoFactor::getUserId, unboundUserIds).list()
                     .forEach(binding -> unboundUserIds.remove(binding.getUserId()));
             revokedUserIds.addAll(unboundUserIds);
@@ -713,7 +715,7 @@ public class AuthServiceImpl implements IAuthService, SmartInitializingSingleton
         SysUserTwoFactor usage = new SysUserTwoFactor();
         usage.setId(bindingId);
         usage.setLastStep(step.getAsLong());
-        if (!Db.updateById(usage)) {
+        if (!userTwoFactorService.updateById(usage)) {
             throw new ServiceException("保存动态码使用状态失败");
         }
         if (Boolean.TRUE.equals(user.getInitialPassword())) {
@@ -816,7 +818,7 @@ public class AuthServiceImpl implements IAuthService, SmartInitializingSingleton
      * @return 当前绑定编号，未绑定时为空
      */
     private Long getTwoFactorBindingId(Long userId) {
-        SysUserTwoFactor binding = Db.lambdaQuery(SysUserTwoFactor.class).select(SysUserTwoFactor::getId)
+        SysUserTwoFactor binding = userTwoFactorService.lambdaQuery().select(SysUserTwoFactor::getId)
                 .eq(SysUserTwoFactor::getUserId, userId).one();
         return binding == null ? null : binding.getId();
     }
@@ -828,7 +830,7 @@ public class AuthServiceImpl implements IAuthService, SmartInitializingSingleton
      * @return 当前绑定
      */
     private SysUserTwoFactor getTwoFactorBinding(Long userId) {
-        return Db.lambdaQuery(SysUserTwoFactor.class)
+        return userTwoFactorService.lambdaQuery()
                 .select(SysUserTwoFactor::getId, SysUserTwoFactor::getUserId, SysUserTwoFactor::getLastStep,
                         SysUserTwoFactor::getEncryptedSecret, SysUserTwoFactor::getRecoveryHash)
                 .eq(SysUserTwoFactor::getUserId, userId).one();
@@ -856,7 +858,7 @@ public class AuthServiceImpl implements IAuthService, SmartInitializingSingleton
         binding.setEncryptedSecret(credential.getEncryptedSecret());
         binding.setRecoveryHash(credential.getRecoveryHash());
         binding.setLastStep(credential.getLastStep());
-        if (!Db.save(binding)) {
+        if (!userTwoFactorService.save(binding)) {
             throw new ServiceException("保存两步验证绑定失败");
         }
         noticeService.addSystemMessages(Set.of(userId), "已开启两步验证", "你的账号已绑定验证器，今后登录时需要输入动态码。");
@@ -887,7 +889,7 @@ public class AuthServiceImpl implements IAuthService, SmartInitializingSingleton
      * @param binding 已经校验第二因素的绑定
      */
     private void removeTwoFactorBinding(SysUserTwoFactor binding) {
-        if (!Db.removeById(binding.getId(), SysUserTwoFactor.class)) {
+        if (!userTwoFactorService.removeById(binding.getId())) {
             throw new ServiceException("解除两步验证绑定失败");
         }
         authenticationSession.kickoutAfterCommit(AuthUserType.SYSTEM, Set.of(binding.getUserId()));

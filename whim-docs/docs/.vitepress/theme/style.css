@@ -29,7 +29,13 @@
   margin-block: 18px 22px;
 }
 
-.whim-intro .whim-screenshot {
+.whim-architecture .vp-doc h2:first-of-type {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.vp-doc .whim-screenshot {
   display: block;
   overflow: hidden;
   border: 1px solid var(--vp-c-divider);
@@ -37,11 +43,11 @@
   cursor: zoom-in;
 }
 
-.whim-intro .whim-screenshot:is(:hover, :focus-within) {
+.vp-doc .whim-screenshot:is(:hover, :focus-within) {
   border-color: var(--vp-c-brand-1);
 }
 
-.whim-intro .whim-screenshot img {
+.vp-doc .whim-screenshot img {
   display: block;
   width: 100%;
   height: auto;

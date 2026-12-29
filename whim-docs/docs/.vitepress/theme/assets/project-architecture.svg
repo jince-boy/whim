@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="914" viewBox="0 0 1200 914" role="img" aria-labelledby="title summary" lang="zh-CN">
+  <title id="title">项目架构</title>
+  <desc id="summary">前端层经 HTTP 访问 Spring Boot 主应用。系统服务与插件宿主依赖公共框架，框架通过各自的客户端访问数据库、缓存、文件存储和可选的调度中心。</desc>
+  <defs>
+    <style>
+      text { font-family:"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif; font-size:21px; font-weight:500; text-anchor:middle; fill:#1b3650 }
+      .layer { font-size:24px; font-weight:700; fill:#163b60 }
+      .sub { font-size:17px; font-weight:500; fill:#4b6884 }
+      .band { font-size:22px; font-weight:650; fill:white }
+      .module { font-size:21px; font-weight:650; fill:#164d84 }
+      .extension { fill:#076b63 }
+      .port { font-size:18px; fill:#415c74 }
+      .frame { fill:#f4f8fd; stroke:#b2c9e1 }
+      .rail { fill:#dfecfa }
+      .box { fill:white; stroke:#a9c2dd }
+      .core { fill:#e6effc; stroke:#84a9d2 }
+      .external { fill:#f5f8fa; stroke:#bccbd8 }
+      .plugin { fill:#e2f5f1; stroke:#7ebfb5 }
+      rect { stroke-width:1.5 }
+      .link { stroke:#426584; stroke-width:2.1; fill:none; marker-end:url(#end) }
+    </style>
+    <marker id="end" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 10 5 0 10Z" fill="#426584"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="914" fill="white"/>
+  <g id="web-client">
+    <rect class="frame" x="24" y="24" width="1152" height="124" rx="4"/>
+    <rect class="rail" x="25" y="25" width="168" height="122" rx="4"/>
+    <text class="layer" x="109" y="82">前端层</text>
+    <text class="sub" x="109" y="109">whim-vue</text>
+    <rect class="box" x="210" y="39" width="228" height="44" rx="4"/><text x="324" y="68">系统管理</text>
+    <rect class="box" x="450" y="39" width="228" height="44" rx="4"/><text x="564" y="68">运行监控</text>
+    <rect class="box" x="690" y="39" width="228" height="44" rx="4"/><text x="804" y="68">插件市场</text>
+    <rect class="box" x="930" y="39" width="228" height="44" rx="4"/><text x="1044" y="68">插件工作区</text>
+    <rect class="core" x="210" y="94" width="948" height="38" rx="4"/><text class="module" x="684" y="120">Vue 3　·　Vue Router　·　Pinia　·　Naive UI</text>
+    <path class="link" d="M481 148V195"/>
+    <text class="port" x="527" y="178">HTTP</text>
+    <path class="link" d="M886 195V148"/>
+    <text class="port" x="922" y="178">SSE</text>
+  </g>
+
+  <g id="web-api">
+    <rect class="frame" x="24" y="196" width="1152" height="128" rx="4"/>
+    <rect class="rail" x="25" y="197" width="168" height="126" rx="4"/>
+    <text class="layer" x="109" y="256">接入层</text>
+    <text class="sub" x="109" y="283">whim-start</text>
+    <rect x="210" y="211" width="948" height="42" fill="#214c71" rx="4"/><text class="band" x="684" y="239">Spring Boot　·　Spring MVC</text>
+    <rect class="box" x="210" y="264" width="180" height="44" rx="4"/><text x="300" y="293">请求过滤</text>
+    <rect class="box" x="402" y="264" width="180" height="44" rx="4"/><text x="492" y="293">身份认证</text>
+    <rect class="box" x="594" y="264" width="180" height="44" rx="4"/><text x="684" y="293">权限校验</text>
+    <rect class="box" x="786" y="264" width="180" height="44" rx="4"/><text x="876" y="293">控制器分发</text>
+    <rect class="box" x="978" y="264" width="180" height="44" rx="4"/><text x="1068" y="293">统一响应</text>
+    <path class="link" d="M473 324V361"/>
+    <path class="link" d="M981 324V361"/>
+  </g>
+
+  <g id="business">
+    <rect class="frame" x="24" y="362" width="1152" height="188" rx="4"/>
+    <rect class="rail" x="25" y="363" width="168" height="186" rx="4"/>
+    <text class="layer" x="109" y="452">业务层</text>
+    <text class="sub" x="109" y="479">whim-modules</text>
+    <rect class="core" x="210" y="377" width="526" height="158" rx="4"/>
+    <text class="module" x="473" y="409">系统服务　whim-system</text>
+    <rect class="box" x="224" y="425" width="160" height="42" rx="4"/><text x="304" y="453">用户组织</text>
+    <rect class="box" x="393" y="425" width="160" height="42" rx="4"/><text x="473" y="453">角色权限</text>
+    <rect class="box" x="562" y="425" width="160" height="42" rx="4"/><text x="642" y="453">配置字典</text>
+    <rect class="box" x="224" y="479" width="160" height="42" rx="4"/><text x="304" y="507">文件管理</text>
+    <rect class="box" x="393" y="479" width="160" height="42" rx="4"/><text x="473" y="507">通知公告</text>
+    <rect class="box" x="562" y="479" width="160" height="42" rx="4"/><text x="642" y="507">审计监控</text>
+    <path class="link" d="M804 456H737"/>
+    <rect class="plugin" x="804" y="377" width="354" height="158" rx="4"/>
+    <text class="module extension" x="981" y="409">插件宿主　whim-plugin</text>
+    <rect class="box" x="818" y="425" width="158" height="42" rx="4"/><text x="897" y="453">安装授权</text>
+    <rect class="box" x="986" y="425" width="158" height="42" rx="4"/><text x="1065" y="453">版本管理</text>
+    <rect class="box" x="818" y="479" width="158" height="42" rx="4"/><text x="897" y="507">插件运行</text>
+    <rect class="box" x="986" y="479" width="158" height="42" rx="4"/><text x="1065" y="507">服务扩展</text>
+    <path class="link" d="M473 550V587"/>
+    <path class="link" d="M981 550V587"/>
+  </g>
+
+  <g id="framework">
+    <rect class="frame" x="24" y="588" width="1152" height="184" rx="4"/>
+    <rect class="rail" x="25" y="589" width="168" height="182" rx="4"/>
+    <text class="layer" x="109" y="676">框架层</text>
+    <text class="sub" x="109" y="703">whim-framework</text>
+    <rect class="box" x="210" y="603" width="148" height="42" rx="4"/><text x="284" y="631">核心接口</text>
+    <rect class="box" x="370" y="603" width="148" height="42" rx="4"/><text x="444" y="631">Web 与 JSON</text>
+    <rect class="box" x="530" y="603" width="148" height="42" rx="4"/><text x="604" y="631">操作日志</text>
+    <rect class="box" x="690" y="603" width="148" height="42" rx="4"/><text x="764" y="631">Excel</text>
+    <rect class="box" x="850" y="603" width="148" height="42" rx="4"/><text x="924" y="631">SSE</text>
+    <rect class="box" x="1010" y="603" width="148" height="42" rx="4"/><text x="1084" y="631">插件 SDK</text>
+    <rect class="box" x="210" y="657" width="228" height="42" rx="4"/><text x="324" y="685">Sa-Token</text>
+    <rect class="box" x="450" y="657" width="228" height="42" rx="4"/><text x="564" y="685">行为验证码</text>
+    <rect class="box" x="690" y="657" width="228" height="42" rx="4"/><text x="804" y="685">TOTP</text>
+    <rect class="box" x="930" y="657" width="228" height="42" rx="4"/><text x="1044" y="685">数据权限</text>
+    <rect class="core" x="210" y="711" width="228" height="44" rx="4"/><text class="module" x="324" y="740">MyBatis-Plus</text>
+    <rect class="core" x="450" y="711" width="228" height="44" rx="4"/><text class="module" x="564" y="740">Redisson</text>
+    <rect class="core" x="690" y="711" width="228" height="44" rx="4"/><text class="module" x="804" y="740">文件服务</text>
+    <rect class="core" x="930" y="711" width="228" height="44" rx="4"/><text class="module" x="1044" y="740">SnailJob 客户端</text>
+    <path class="link" d="M324 772V809"/>
+    <path class="link" d="M564 772V809"/>
+    <path class="link" d="M804 772V809"/>
+    <path class="link" stroke-dasharray="5 4" d="M1044 772V809"/>
+  </g>
+
+  <g id="infrastructure">
+    <rect class="frame" x="24" y="810" width="1152" height="80" rx="4"/>
+    <rect class="rail" x="25" y="811" width="168" height="78" rx="4"/>
+    <text class="layer" x="109" y="858">基础设施</text>
+    <rect class="external" x="210" y="825" width="228" height="50" rx="4"/><text x="324" y="857">MySQL</text>
+    <rect class="external" x="450" y="825" width="228" height="50" rx="4"/><text x="564" y="857">Redis</text>
+    <rect class="external" x="690" y="825" width="228" height="50" rx="4"/><text x="804" y="857">文件存储</text>
+    <rect class="external" x="930" y="825" width="228" height="50" rx="4"/><text x="1044" y="857">SnailJob 调度中心</text>
+  </g>
+</svg>

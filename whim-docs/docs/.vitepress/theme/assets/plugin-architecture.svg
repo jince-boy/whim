@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="982" viewBox="0 0 1200 982" role="img" aria-labelledby="title summary" lang="zh-CN">
+  <title id="title">插件化系统架构</title>
+  <desc id="summary">插件宿主在同一 JVM 内管理各插件实例。每个实例有独立类加载器和 Spring 上下文。插件通过 SDK 使用宿主及跨插件能力。</desc>
+  <defs>
+    <style>
+      text { font-family:"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif; font-size:21px; font-weight:500; text-anchor:middle; fill:#1b3650 }
+      .layer { font-size:24px; font-weight:700; fill:#163b60 }
+      .sub { font-size:17px; font-weight:500; fill:#4b6884 }
+      .band { font-size:22px; font-weight:650; fill:white }
+      .module { font-size:21px; font-weight:650; fill:#164d84 }
+      .extension { fill:#076b63 }
+      .port { font-size:18px; fill:#415c74 }
+      .frame { fill:#f4f8fd; stroke:#b2c9e1 }
+      .rail { fill:#dfecfa }
+      .box { fill:white; stroke:#a9c2dd }
+      .core { fill:#e6effc; stroke:#84a9d2 }
+      .external { fill:#f5f8fa; stroke:#bccbd8 }
+      .plugin { fill:#e2f5f1; stroke:#7ebfb5 }
+      rect { stroke-width:1.5 }
+      .link { stroke:#426584; stroke-width:2.1; fill:none; marker-end:url(#end) }
+    </style>
+    <marker id="end" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 10 5 0 10Z" fill="#426584"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="982" fill="white"/>
+  <g id="clients">
+    <rect class="external" x="24" y="24" width="372" height="60" rx="4"/><text class="module" x="210" y="61">插件市场与管理</text>
+    <rect class="external" x="414" y="24" width="372" height="60" rx="4"/><text class="module" x="600" y="61">插件工作区　·　Vue SDK</text>
+    <rect class="external" x="804" y="24" width="372" height="60" rx="4"/><text class="module" x="990" y="61">外部客户端</text>
+    <path class="link" d="M210 84V123"/>
+    <path class="link" d="M600 84V123"/>
+    <path class="link" d="M990 84V123"/>
+  </g>
+
+  <g id="host">
+    <rect class="frame" x="24" y="124" width="1152" height="672" rx="4"/>
+    <rect x="24" y="124" width="1152" height="48" fill="#214c71" rx="4"/><text class="band" x="600" y="155">插件宿主　·　whim-plugin（宿主 JVM）</text>
+    <rect class="box" x="44" y="191" width="360" height="46" rx="4"/><text x="224" y="221">安装与配置接口</text>
+    <rect class="box" x="420" y="191" width="360" height="46" rx="4"/><text x="600" y="221">工作区与业务接口</text>
+    <rect class="box" x="796" y="191" width="360" height="46" rx="4"/><text x="976" y="221">公开查询与下载接口</text>
+    <path class="link" d="M224 237V269"/>
+    <path class="link" d="M600 237V269"/>
+    <path class="link" d="M976 237V269"/>
+  </g>
+
+  <g id="services">
+    <rect class="core" x="44" y="270" width="360" height="158" rx="4"/>
+    <text class="module" x="224" y="303">插件管理</text>
+    <rect class="box" x="58" y="319" width="161" height="42" rx="4"/><text x="138.5" y="347">归档校验</text>
+    <rect class="box" x="229" y="319" width="161" height="42" rx="4"/><text x="309.5" y="347">能力授权</text>
+    <rect class="box" x="58" y="372" width="161" height="42" rx="4"/><text x="138.5" y="400">依赖解析</text>
+    <rect class="box" x="229" y="372" width="161" height="42" rx="4"/><text x="309.5" y="400">版本管理</text>
+    <rect class="core" x="436" y="270" width="720" height="158" rx="4"/>
+    <text class="module" x="796" y="303">运行管理</text>
+    <rect class="box" x="450" y="319" width="224" height="42" rx="4"/><text x="562" y="347">页面资源</text>
+    <rect class="box" x="684" y="319" width="224" height="42" rx="4"/><text x="796" y="347">操作匹配</text>
+    <rect class="box" x="918" y="319" width="224" height="42" rx="4"/><text x="1030" y="347">访问控制</text>
+    <rect class="box" x="450" y="372" width="224" height="42" rx="4"/><text x="562" y="400">并发控制</text>
+    <rect class="box" x="684" y="372" width="224" height="42" rx="4"/><text x="796" y="400">超时与熔断</text>
+    <rect class="box" x="918" y="372" width="224" height="42" rx="4"/><text x="1030" y="400">运行监控</text>
+    <path class="link" d="M224 428V471"/>
+    <text class="port" x="286" y="456">加载与卸载</text>
+    <path class="link" d="M796 428V471"/>
+    <text class="port" x="851" y="456">操作分发</text>
+  </g>
+
+  <g id="runtime">
+    <rect class="plugin" x="44" y="472" width="1112" height="224" rx="4"/>
+    <text class="module extension" x="600" y="506">插件运行器　·　JavaPluginRunner</text>
+    <rect class="box" x="64" y="524" width="526" height="154" rx="4"/>
+    <rect class="box" x="610" y="524" width="526" height="154" rx="4"/>
+    <text class="module extension" x="327" y="557">插件 A</text>
+    <text class="module extension" x="873" y="557">插件 B</text>
+    <rect class="plugin" x="80" y="573" width="242" height="40" rx="4"/><text x="201" y="600">独立类加载器</text>
+    <rect class="plugin" x="332" y="573" width="242" height="40" rx="4"/><text x="453" y="600">Spring 上下文</text>
+    <rect class="plugin" x="626" y="573" width="242" height="40" rx="4"/><text x="747" y="600">独立类加载器</text>
+    <rect class="plugin" x="878" y="573" width="242" height="40" rx="4"/><text x="999" y="600">Spring 上下文</text>
+    <rect class="external" x="80" y="624" width="158" height="38" rx="4"/><text x="159" y="650">Controller</text>
+    <rect class="external" x="248" y="624" width="158" height="38" rx="4"/><text x="327" y="650">Service</text>
+    <rect class="external" x="416" y="624" width="158" height="38" rx="4"/><text x="495" y="650">Mapper</text>
+    <rect class="external" x="626" y="624" width="158" height="38" rx="4"/><text x="705" y="650">Controller</text>
+    <rect class="external" x="794" y="624" width="158" height="38" rx="4"/><text x="873" y="650">Service</text>
+    <rect class="external" x="962" y="624" width="158" height="38" rx="4"/><text x="1041" y="650">Mapper</text>
+    <path class="link" d="M327 696V729"/>
+    <path class="link" d="M873 696V729"/>
+    <rect x="44" y="730" width="1112" height="48" fill="#214c71" rx="4"/>
+    <text class="band" x="224" y="761">whim-plugin-sdk</text>
+    <text class="band" x="600" y="761">MyBatis-Plus</text>
+    <text class="band" x="976" y="761">PluginBridge</text>
+    <path d="M412 742v24M788 742v24" stroke="#8aafc9" stroke-width="1.5"/>
+  </g>
+
+  <g id="resources">
+    <path class="link" d="M210 796V839"/>
+    <path class="link" d="M600 796V839"/>
+    <path class="link" d="M990 796V839"/>
+    <rect class="frame" x="24" y="840" width="372" height="118" rx="4"/>
+    <text class="module" x="210" y="875">宿主服务</text>
+    <rect class="box" x="38" y="893" width="166" height="48" rx="4"/><text x="121" y="924">组织与字典</text>
+    <rect class="box" x="216" y="893" width="166" height="48" rx="4"/><text x="299" y="924">缓存与通知</text>
+    <rect class="frame" x="414" y="840" width="372" height="118" rx="4"/>
+    <text class="module" x="600" y="875">数据持久化</text>
+    <rect class="box" x="428" y="893" width="166" height="48" rx="4"/><text x="511" y="924">插件业务表</text>
+    <rect class="box" x="606" y="893" width="166" height="48" rx="4"/><text x="689" y="924">表前缀映射</text>
+    <rect class="frame" x="804" y="840" width="372" height="118" rx="4"/>
+    <text class="module" x="990" y="875">插件间通信</text>
+    <rect class="box" x="818" y="893" width="166" height="48" rx="4"/><text x="901" y="924">服务调用</text>
+    <rect class="box" x="996" y="893" width="166" height="48" rx="4"/><text x="1079" y="924">事件订阅</text>
+  </g>
+</svg>
