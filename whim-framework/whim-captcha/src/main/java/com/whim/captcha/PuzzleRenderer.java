@@ -8,12 +8,10 @@ import org.apache.commons.imaging.Imaging;
 import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
-import java.awt.GradientPaint;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.geom.Area;
 import java.awt.geom.Ellipse2D;
-import java.awt.geom.Path2D;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -25,7 +23,7 @@ import java.util.concurrent.ThreadLocalRandom;
 /**
  * @author Jince
  * @date 2026/12/26
- * @description 生成共用的随机山林背景，按题型分离活动图层，不下发原图或答案。
+ * @description 在随机背景上按题型分离活动图层，不下发原图或答案。
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class PuzzleRenderer {
@@ -46,14 +44,7 @@ final class PuzzleRenderer {
      */
     static CaptchaChallenge render(String id, CaptchaType type, Map<String, String> answer,
                                    int expiresIn, SecureRandom random) throws IOException {
-        BufferedImage background = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_RGB);
-        Graphics2D landscape = background.createGraphics();
-        try {
-            landscape.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            drawLandscape(landscape, ThreadLocalRandom.current());
-        } finally {
-            landscape.dispose();
-        }
+        BufferedImage background = CaptchaBackground.random().render();
         CaptchaChallenge.CaptchaChallengeBuilder challenge = CaptchaChallenge.builder()
                 .id(id).type(type).width(WIDTH).height(HEIGHT).expiresIn(expiresIn);
         if (type.isClick()) {
@@ -85,7 +76,7 @@ final class PuzzleRenderer {
     }
 
     /**
-     * 将图心圆盘逆向旋转，外围保留用于对齐的山脊，圆盘之外使用透明像素。
+     * 将图心圆盘逆向旋转，外围保留用于对齐的图案，圆盘之外使用透明像素。
      *
      * @param background 需要遮住圆心区域的背景
      * @param target 一周对应全滑轨时的目标偏移
@@ -117,7 +108,7 @@ final class PuzzleRenderer {
     /**
      * 从底图裁出透明拼图块，并用轮廓标记目标位置。
      *
-     * @param background 山林背景
+     * @param background 原始背景
      * @param target 裁片左边缘的目标横坐标
      * @return 与原图等高的拼图块
      */
@@ -163,65 +154,6 @@ final class PuzzleRenderer {
             landscape.dispose();
         }
         return piece;
-    }
-
-    /**
-     * 在内存中绘制随机天空、日照和山林，不依赖外部图片服务或本地字体。
-     *
-     * @param graphics 原图画布
-     * @param random 仅用于背景及形状的绘图随机源
-     */
-    private static void drawLandscape(Graphics2D graphics, ThreadLocalRandom random) {
-        float hue = random.nextFloat(0.45f, 0.72f);
-        Color sky = Color.getHSBColor(hue, 0.48f, 0.78f);
-        Color horizon = Color.getHSBColor(random.nextFloat(0.055f, 0.15f), 0.34f, 1f);
-        graphics.setPaint(new GradientPaint(0, 0, sky, 0, 110, horizon));
-        graphics.fillRect(0, 0, WIDTH, HEIGHT);
-        int sunX = random.nextInt(30, WIDTH - 30);
-        int sunY = random.nextInt(27, 76);
-        for (int radius = 45; radius > 15; radius -= 6) {
-            graphics.setColor(new Color(255, 244, 205, 25));
-            graphics.fillOval(sunX - radius, sunY - radius, radius * 2, radius * 2);
-        }
-        graphics.setColor(new Color(255, 248, 215));
-        graphics.fillOval(sunX - 16, sunY - 16, 32, 32);
-        for (int i = 0; i < 24; i++) {
-            graphics.setColor(new Color(255, 252, 240, random.nextInt(22, 80)));
-            graphics.fillOval(random.nextInt(-55, WIDTH), random.nextInt(10, 90),
-                    random.nextInt(25, 95), random.nextInt(1, 5));
-        }
-
-        // 远近山脊使用不同起伏和饱和度，让拼图块跨越多层可对齐的轮廓。
-        for (int layer = 0; layer < 5; layer++) {
-            int baseline = 73 + layer * 21;
-            double phase = random.nextDouble(2 * Math.PI);
-            double frequency = random.nextDouble(0.019, 0.043);
-            Color ridge = Color.getHSBColor(hue - layer * 0.011f, 0.28f + layer * 0.11f, 0.81f - layer * 0.12f);
-            graphics.setPaint(new GradientPaint(0, baseline - 16, ridge, 0, baseline + 36, ridge.brighter()));
-            Path2D.Double hills = new Path2D.Double();
-            hills.moveTo(0, HEIGHT);
-            for (int x = 0; x <= WIDTH; x += 2) {
-                double y = baseline + Math.sin(x * frequency + phase) * (20 - layer * 2)
-                        + Math.sin(x * 0.075 + phase) * 5 + random.nextDouble(-2, 2);
-                hills.lineTo(x, y);
-                if (layer >= 2 && random.nextInt(4) == 0) {
-                    int size = random.nextInt(4, layer * 5);
-                    for (int tier = 0; tier < 3; tier++) {
-                        double top = y - size + tier * size * 0.26;
-                        double halfWidth = size * (0.12 + tier * 0.045);
-                        Path2D.Double crown = new Path2D.Double();
-                        crown.moveTo(x, top);
-                        crown.lineTo(x - halfWidth, top + size * 0.59);
-                        crown.lineTo(x + halfWidth, top + size * 0.59);
-                        crown.closePath();
-                        graphics.fill(crown);
-                    }
-                }
-            }
-            hills.lineTo(WIDTH, HEIGHT);
-            hills.closePath();
-            graphics.fill(hills);
-        }
     }
 
     /**
