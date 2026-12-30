@@ -2,27 +2,22 @@ const introduction = { text: '项目简介', link: '/guide/开发文档/开发�
 const projectStructure = { text: '项目结构', link: '/guide/开发文档/开发入门/项目结构.html' }
 const developmentStandards = { text: '开发规范', link: '/guide/开发文档/开发入门/开发规范.html' }
 const architecture = { text: '项目架构图', link: '/guide/开发文档/开发入门/项目架构图.html' }
-const frameworkOverview = { text: '组件概览', link: '/guide/开发文档/框架组件/组件概览.html' }
-const frameworkComponents = [
-  'whim-authenticator',
-  'whim-captcha',
+const componentOverview = { text: '组件概览', link: '/guide/开发文档/框架组件/组件概览.html' }
+// 公共组件只收录业务可直接复用且已有用法说明的页面，完整模块目录见项目结构。
+const sharedComponents = [
   'whim-core',
-  'whim-excel',
-  'whim-file',
   'whim-json',
   'whim-log',
-  'whim-mybatisplus',
-  'whim-plugin-sdk',
+  'whim-file',
+  'whim-excel',
+  'whim-captcha',
   'whim-redis',
-  'whim-satoken',
-  'whim-snailjob',
-  'whim-sse',
-  'whim-web'
+  'whim-sse'
 ].map(name => ({ text: name, link: `/guide/开发文档/框架组件/${name}.html` }))
 
 export const developmentSidebar = [
   { text: '开发入门', items: [introduction, projectStructure, developmentStandards, architecture] },
-  { text: '框架组件', items: [frameworkOverview, ...frameworkComponents] }
+  { text: '公共组件', items: [componentOverview, ...sharedComponents] }
 ]
 
 export const guides = {
